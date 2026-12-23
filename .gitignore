@@ -1,0 +1,66 @@
+# ==========================================
+# Secrets & Local Config (NEVER COMMIT!)
+# ==========================================
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*.p12
+*.cer
+*.p7b
+*.csr
+*.keystore
+*.jks
+local.properties
+
+# ==========================================
+# Node.js / Backend
+# ==========================================
+node_modules/
+dist/
+coverage/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# ==========================================
+# HarmonyOS / DevEco Studio
+# ==========================================
+oh_modules/
+.hvigor/
+.cxx/
+.clangd/
+.appanalyzer/
+**/build/
+**/.test/
+*.hap
+*.hsp
+*.app
+
+# ==========================================
+# Hi3861 / Embedded Firmware Build Artifacts
+# ==========================================
+hardware/out/
+*.o
+*.a
+*.elf
+*.bin
+*.asm
+*.map
+*.sconsign.dblite
+
+# ==========================================
+# IDE / AI Tools / OS Junk
+# ==========================================
+.idea/
+.vscode/
+.claude/
+.codegenie/
+.homegraph/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+*.log
+*.tmp

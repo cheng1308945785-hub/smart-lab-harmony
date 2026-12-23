@@ -1,0 +1,10 @@
+{
+  "name": "smart-lab-backend-mock",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "mock": "node mock/server.mjs",
+    "test": "node --test mock/server.test.mjs"
+  }
+}

@@ -1,0 +1,144 @@
+CREATE DATABASE IF NOT EXISTS smart_lab CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE smart_lab;
+
+CREATE TABLE IF NOT EXISTS users (
+  user_id BIGINT NOT NULL AUTO_INCREMENT,
+  username VARCHAR(64) NOT NULL,
+  password_hash VARCHAR(255) NOT NULL,
+  display_name VARCHAR(80) NOT NULL,
+  role VARCHAR(20) NOT NULL DEFAULT 'member',
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at DATETIME(3) NOT NULL,
+  PRIMARY KEY (user_id), UNIQUE KEY uq_users_username (username)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS devices (
+  device_id VARCHAR(64) NOT NULL,
+  name VARCHAR(100) NOT NULL,
+  hardware_model VARCHAR(64) NOT NULL,
+  firmware_version VARCHAR(32) NOT NULL,
+  board_profile VARCHAR(32) NOT NULL,
+  capabilities JSON NOT NULL,
+  device_token_hash VARCHAR(255) NOT NULL,
+  control_mode VARCHAR(16) NOT NULL DEFAULT 'auto',
+  status VARCHAR(16) NOT NULL DEFAULT 'offline',
+  last_seen_at DATETIME(3) NULL,
+  boot_id VARCHAR(64) NULL,
+  created_at DATETIME(3) NOT NULL,
+  updated_at DATETIME(3) NOT NULL,
+  PRIMARY KEY (device_id), KEY idx_devices_status_last_seen (status, last_seen_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS telemetry (
+  sample_id CHAR(36) NOT NULL,
+  device_id VARCHAR(64) NOT NULL,
+  boot_id VARCHAR(64) NOT NULL,
+  seq BIGINT UNSIGNED NOT NULL,
+  sensor_key VARCHAR(32) NOT NULL,
+  `value` DOUBLE NOT NULL,
+  unit VARCHAR(16) NOT NULL,
+  raw_value INT NULL,
+  quality VARCHAR(16) NOT NULL,
+  sampled_at DATETIME(3) NULL,
+  received_at DATETIME(3) NOT NULL,
+  PRIMARY KEY (sample_id, sensor_key),
+  CONSTRAINT fk_telemetry_device FOREIGN KEY (device_id) REFERENCES devices(device_id),
+  UNIQUE KEY uq_telemetry_boot_seq_sensor (device_id, boot_id, seq, sensor_key),
+  KEY idx_telemetry_device_sensor_received (device_id, sensor_key, received_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS thresholds (
+  threshold_id BIGINT NOT NULL AUTO_INCREMENT,
+  device_id VARCHAR(64) NOT NULL,
+  sensor_key VARCHAR(32) NOT NULL,
+  low_value DOUBLE NULL,
+  high_value DOUBLE NULL,
+  hysteresis DOUBLE NOT NULL DEFAULT 0,
+  debounce_samples SMALLINT NOT NULL DEFAULT 1,
+  cooldown_seconds INT NOT NULL DEFAULT 60,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  version INT NOT NULL DEFAULT 1,
+  updated_by BIGINT NULL,
+  updated_at DATETIME(3) NOT NULL,
+  PRIMARY KEY (threshold_id),
+  CONSTRAINT fk_threshold_device FOREIGN KEY (device_id) REFERENCES devices(device_id),
+  CONSTRAINT fk_threshold_user FOREIGN KEY (updated_by) REFERENCES users(user_id),
+  UNIQUE KEY uq_threshold_device_sensor (device_id, sensor_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS alarms (
+  alarm_id BIGINT NOT NULL AUTO_INCREMENT,
+  device_id VARCHAR(64) NOT NULL,
+  sensor_key VARCHAR(32) NOT NULL,
+  sample_id CHAR(36) NULL,
+  threshold_version INT NOT NULL,
+  severity VARCHAR(16) NOT NULL,
+  state VARCHAR(16) NOT NULL,
+  trigger_value DOUBLE NOT NULL,
+  message VARCHAR(255) NOT NULL,
+  opened_at DATETIME(3) NOT NULL,
+  last_seen_at DATETIME(3) NOT NULL,
+  closed_at DATETIME(3) NULL,
+  occurrence_count INT NOT NULL DEFAULT 1,
+  PRIMARY KEY (alarm_id),
+  CONSTRAINT fk_alarm_device FOREIGN KEY (device_id) REFERENCES devices(device_id),
+  KEY idx_alarms_device_opened (device_id, opened_at), KEY idx_alarms_state_opened (state, opened_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS commands (
+  cmd_id CHAR(36) NOT NULL,
+  device_id VARCHAR(64) NOT NULL,
+  actuator_key VARCHAR(32) NOT NULL,
+  desired_state JSON NOT NULL,
+  source_user_id BIGINT NULL,
+  source VARCHAR(16) NOT NULL DEFAULT 'user',
+  status VARCHAR(16) NOT NULL,
+  created_at DATETIME(3) NOT NULL,
+  expires_at DATETIME(3) NOT NULL,
+  sent_at DATETIME(3) NULL,
+  completed_at DATETIME(3) NULL,
+  result_code VARCHAR(32) NULL,
+  result_message VARCHAR(255) NULL,
+  actual_state JSON NULL,
+  PRIMARY KEY (cmd_id),
+  CONSTRAINT fk_command_device FOREIGN KEY (device_id) REFERENCES devices(device_id),
+  CONSTRAINT fk_command_user FOREIGN KEY (source_user_id) REFERENCES users(user_id),
+  KEY idx_commands_device_created (device_id, created_at), KEY idx_commands_status_expires (status, expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS event_logs (
+  event_id BIGINT NOT NULL AUTO_INCREMENT,
+  occurred_at DATETIME(3) NOT NULL,
+  level VARCHAR(12) NOT NULL,
+  actor_type VARCHAR(16) NOT NULL,
+  actor_id VARCHAR(64) NULL,
+  device_id VARCHAR(64) NULL,
+  trace_id CHAR(36) NOT NULL,
+  event_type VARCHAR(48) NOT NULL,
+  message VARCHAR(255) NOT NULL,
+  details JSON NULL,
+  PRIMARY KEY (event_id),
+  KEY idx_events_occurred (occurred_at), KEY idx_events_device_occurred (device_id, occurred_at), KEY idx_events_trace (trace_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS daily_telemetry (
+  `day` DATE NOT NULL,
+  device_id VARCHAR(64) NOT NULL,
+  sensor_key VARCHAR(32) NOT NULL,
+  min_value DOUBLE NOT NULL,
+  max_value DOUBLE NOT NULL,
+  avg_value DOUBLE NOT NULL,
+  sample_count INT NOT NULL,
+  PRIMARY KEY (`day`, device_id, sensor_key),
+  CONSTRAINT fk_daily_device FOREIGN KEY (device_id) REFERENCES devices(device_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Demo only. Replace this placeholder with a real bcrypt hash before production use.
+INSERT IGNORE INTO users (user_id, username, password_hash, display_name, role, is_active, created_at)
+VALUES (1, 'admin', '$2b$10$DEMO_ONLY_PLACEHOLDER_BCRYPT_HASH_NOT_VALID', '实验室管理员', 'admin', TRUE, UTC_TIMESTAMP(3));
+INSERT IGNORE INTO devices (device_id, name, hardware_model, firmware_version, board_profile, capabilities, device_token_hash, control_mode, status, created_at, updated_at)
+VALUES
+('lab001', 'ENV 环境监测板', 'Hi3861V100', '0.1.0', 'ENV', JSON_ARRAY('temp','humi','smoke','buzzer'), SHA2('demo-device-token-lab001', 256), 'auto', 'online', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3)),
+('lab002', 'COLORFUL 炫彩灯板', 'Hi3861V100', '0.1.0', 'COLORFUL', JSON_ARRAY('light','pir','rgb'), SHA2('demo-device-token-lab002', 256), 'auto', 'offline', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3));
+INSERT IGNORE INTO thresholds (device_id, sensor_key, low_value, high_value, hysteresis, debounce_samples, cooldown_seconds, enabled, version, updated_by, updated_at)
+VALUES ('lab001','temp',10,32,1,3,60,TRUE,1,1,UTC_TIMESTAMP(3)), ('lab001','humi',20,80,2,3,60,TRUE,1,1,UTC_TIMESTAMP(3)), ('lab001','smoke',NULL,300,20,3,60,TRUE,1,1,UTC_TIMESTAMP(3));
