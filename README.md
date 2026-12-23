@@ -1,7 +1,7 @@
 # Smart Lab Harmony — 基于鸿蒙的智慧实验室多源环境监测与边缘告警系统
 
 > 扬州大学电子信息工程专业大四校内综合实习项目仓库（默认 1 号主线案例）  
-> **架构闭环**：南向边缘感知控制（润和 Pegasus Hi3861V100） + 中间服务中枢（Node.js + MySQL 8.0 + MQTT） + 北向鸿蒙终端（HarmonyOS 26.0.1 Stage）  
+> **架构闭环**：南向边缘感知控制（润和 Pegasus Hi3861V100） + 中间服务中枢（Node.js + MySQL 8.0 + MQTT） + 北向鸿蒙真机平板（**MatePad 11.5 S / HarmonyOS 7.0.0 · API 26.0.1**）  
 > **在线进度看板（GitHub Pages，手机/电脑直开）**：https://cheng1308945785-hub.github.io/smart-lab-harmony/
 
 ---
@@ -9,7 +9,7 @@
 ## 1. 系统全链路架构
 
 ```text
-           [ 鸿蒙 App ]  （北向：HarmonyOS 26.0.1 Stage / ArkTS）
+           [ 鸿蒙 App ]  （北向：MatePad 11.5 S 真机 / API 26.0.1 · ArkTS）
                 ▲
                 │  HTTP REST（登录、实时驾驶舱、历史趋势、阈值配置、五态回执控制）
                 ▼
@@ -80,7 +80,9 @@ cd backend
 npm test
 ```
 
-> **模拟器/真机联调注意**：在鸿蒙模拟器或手机中，`localhost` 指向设备自身！请使用开发电脑的局域网 IP（通过 `ipconfig` 查看，例如 `http://192.168.43.xxx:3000`）。
+> **MatePad 11.5 S 真机联调注意**：
+> - 无线局域网（如 nova 7 2.4GHz 热点）下，平板请填写开发电脑的局域网 IP（通过 `ipconfig` 查看，例如 `http://192.168.43.xxx:3000`），不可填电脑以外的 `localhost`；
+> - 若在**校园网（存在 AP 隔离）**下插 USB 线调试，可执行 `hdc rport tcp:3000 tcp:3000` 打通反向通道，平板端直接填 `http://127.0.0.1:3000` 即可零延迟直连本机后端。
 
 ---
 

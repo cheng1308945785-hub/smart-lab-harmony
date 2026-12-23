@@ -13,7 +13,7 @@
 <header class="hero">
   <div class="eyebrow">SMART LAB HARMONY · INTERNSHIP CONTROL TOWER</div>
   <h1>智慧实验室多源环境监测与边缘告警系统 · 项目进度看板</h1>
-  <p class="subtitle">扬州大学电子信息工程专业实习 · Hi3861 + Node.js/MySQL + HarmonyOS 26.0.1</p>
+  <p class="subtitle">扬州大学电子信息工程专业实习 · Hi3861 + Node.js/MySQL + MatePad 11.5 S 真机 (HarmonyOS 26.0.1)</p>
   <div class="stage"><span class="dot"></span>当前阶段：M0 底座收口 → 准备切入 M1 闭环</div>
   <nav class="links" aria-label="项目链接">
     <a href="https://github.com/cheng1308945785-hub/smart-lab-harmony" target="_blank" rel="noreferrer">GitHub 仓库 ↗</a>
@@ -45,7 +45,7 @@ const PROJECT_DATA={
   {modules:[4],title:'传感器 / 执行器',desc:'AHT20、MQ-2、PIR、RGB、蜂鸣器、OLED',anchor:'module-4'},
   {modules:[4],title:'Hi3861 开发板',desc:'边缘采集、过滤、联动、HTTP 上报',anchor:'module-4'},
   {modules:[1,2],title:'Node.js 后端 + MySQL 8.0',desc:'REST / MQTT 中枢、鉴权、持久化与审计',anchor:'module-2'},
-  {modules:[3],title:'鸿蒙 26.0.1 App',desc:'ArkTS Stage、驾驶舱、控制、告警与历史',anchor:'module-3'}
+  {modules:[3],title:'MatePad 11.5 S (26.0.1)',desc:'真机平板 · ArkTS Stage、大屏驾驶舱、控制与历史',anchor:'module-3'}
  ],
  modules:[
   {id:0,title:'公共底座与团队协作',subtitle:'GitHub / 契约 / 热点网络',tasks:[
@@ -72,12 +72,12 @@ const PROJECT_DATA={
    {text:'远程控制与审计模块：指令五态机、同执行器并发冲突锁、超时过期扫描、event_logs 全链路追踪',milestone:'M1',done:false},
    {text:'二阶段冲优：部署本地 Mosquitto MQTT Broker 并接入后端 MQTT 通道（与 REST 共用 Service 层）',milestone:'M3',done:false}
   ]},
-  {id:3,title:'北向鸿蒙应用',subtitle:'HarmonyOS 26.0.1 / ArkTS Stage',tasks:[
+  {id:3,title:'北向鸿蒙应用',subtitle:'MatePad 11.5 S 真机 · HarmonyOS 26.0.1 Stage',tasks:[
    {text:'官方 26.0.1 模板迁入仓库 app/（包名 com.yzu.smartlab，支持 phone + tablet），hvigorw assembleHap 编包实测通过',milestone:'M0',done:true,verified:true,evidence:'编译出 .hap'},
    {text:'配置 INTERNET 权限、network_config.json 明文 HTTP、LAB_APP HiLog 日志与 Preferences 动态服务器地址',milestone:'M0',done:true},
    {text:'M0-实验 A 通关：MatePad 11.5 S (SLG-W50, API 26.0.1) 真机平板 + 模拟器双端实测调通 /api/v1/health 与 /api/sensor/latest（26.4℃ / 55%）',milestone:'M0',done:true,verified:true,evidence:'2800×1840 真机截图已归档'},
    {text:'登录 / 注册页 + Token 持久化 + 全局路由守卫（未登录自动拦截跳登录页）',milestone:'M1',done:false},
-   {text:'实时驾驶舱首页（设备在线/离线状态、温湿度/烟雾/PIR 多源卡片、前后台自适应轮询）',milestone:'M1',done:false},
+   {text:'实时驾驶舱首页（2800×1840 平板横屏多列适配、设备在线/离线状态、温湿度/烟雾/PIR 多源卡片、自适应轮询）',milestone:'M1',done:false},
    {text:'远程控制页（蜂鸣器/RGB/OLED + 二次确认 + 五态回执机）',milestone:'M1',done:false},
    {text:'阈值配置页 + 告警中心（活跃/已确认/已恢复筛选 + 人工确认 Ack）',milestone:'M2',done:false},
    {text:'历史记录查询页 + 系统审计日志页（按设备/传感器/时间段分页查账）',milestone:'M2',done:false},
