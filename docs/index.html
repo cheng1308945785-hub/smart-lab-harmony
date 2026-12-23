@@ -77,8 +77,8 @@ const PROJECT_DATA={
    {text:'配置 INTERNET 权限、network_config.json 明文 HTTP、LAB_APP HiLog 日志与 Preferences 动态服务器地址',milestone:'M0',done:true},
    {text:'M0-实验 A 通关：MatePad 11.5 S (SLG-W50, API 26.0.1) 真机平板 + 模拟器双端实测调通 /api/v1/health 与 /api/sensor/latest（26.4℃ / 55%）',milestone:'M0',done:true,verified:true,evidence:'2800×1840 真机截图已归档'},
    {text:'登录 / 注册页 + Token 持久化 + 全局路由守卫（未登录自动拦截跳登录页）',milestone:'M1',done:true,verified:true,evidence:'已签名装上 MatePad 11.5 S'},
-   {text:'实时驾驶舱首页（2800×1840 平板横屏多列适配、设备在线/离线状态、温湿度/烟雾/PIR 多源卡片、自适应轮询）',milestone:'M1',done:true,verified:true,evidence:'hvigorw 0 报错编包上机'},
-   {text:'远程控制页（蜂鸣器/RGB/OLED + 二次确认 + 五态回执机）',milestone:'M1',done:true,verified:true,evidence:'含超时刷新防重发 cmdId'},
+   {text:'实时驾驶舱首页（Apple/Google 极简高质感横竖屏自适应 Bento 驾驶舱、设备在线状态、温湿度/烟雾/PIR 卡片、5s 自适应轮询）',milestone:'M1',done:true,verified:true,evidence:'theme.ets 统一视觉 + 已装机'},
+   {text:'远程控制页（独立开/关防误触 + 二次确认 + 五态闭环回执机 + 虚拟 Hi3861 实时 1 秒变绿联调）',milestone:'M1',done:true,verified:true,evidence:'含超时刷新防重发 cmdId'},
    {text:'阈值配置页 + 告警中心（活跃/已确认/已恢复筛选 + 人工确认 Ack）',milestone:'M2',done:true,verified:true,evidence:'支持上下限/回差编辑保存'},
    {text:'历史记录查询页 + 系统审计日志页（按设备/传感器/时间段分页查账，含原生 Canvas 趋势折线图）',milestone:'M2',done:true,verified:true,evidence:'原生 Canvas 趋势图已落地'},
    {text:'二阶段冲优：自动/手动模式切换 + 多节点设备联动拓展（Canvas 趋势图已提前落地）',milestone:'M3',done:false}
@@ -87,7 +87,7 @@ const PROJECT_DATA={
    {text:'润和 6 块子板实查与引脚防撞车方案定型（避开 GPIO_09/GPIO_11 冲突 + 方案 A/B + 多板通用固件架构）',milestone:'M0',done:true,verified:true},
    {text:'本机安装 WSL2 + Ubuntu 22.04，配置 Hi3861 LiteOS-M 编译链与 Windows 端 HiBurn 烧录工具',milestone:'M0',done:false},
    {text:'M0-实验 C：核对子板背面丝印 + 烧通官方样例，串口 115200 打出 LAB_BOOT 启动标记',milestone:'M0',done:false},
-   {text:'M1 最小闭环固件：ENV 单模式（I2C0 互斥驱动 AHT20 + OLED、PWM 蜂鸣器、2.4GHz Wi-Fi + HTTP 上报与拉取指令回执）',milestone:'M1',done:false},
+   {text:'M1 最小闭环固件：ENV 单模式与南向分层 C99 源码骨架（pin_map / 滤波 / 4态边缘告警 / cmdId 去重 / 虚拟板联调）',milestone:'M1',done:false,evidence:'C99 源码与虚拟板已就绪，待 WSL2 编译烧真板'},
    {text:'M2 完整基础固件：MQ-2 预热与中值滑动滤波 + 杜邦线 PIR/RGB + 本地 4 态边缘声光联动 + cmdId 16 条环形防重',milestone:'M2',done:false},
    {text:'二阶段冲优：升级 MQTT + LWT 遗嘱离线 + 断网指数退避重连 + 多子板统一通用固件',milestone:'M3',done:false}
   ]},

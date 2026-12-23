@@ -1,223 +1,191 @@
-﻿import { getServerUrl, setServerUrl, setAccessToken, setUserProfile } from '../common/config';
+import { getServerUrl, setServerUrl, setAccessToken, setUserProfile, clearAuth } from '../common/config';
 import { checkHealth, login, register, HttpClientError } from '../services/HttpClient';
-import { LoginData, LoginRequest, RegisterRequest, User } from '../models/types';
+import { LoginRequest, RegisterRequest } from '../models/types';
+import { THEME, BrandMark, Chip } from '../common/theme';
+
+@Component
+export struct ServerPanel {
+  @Prop signedIn: boolean = false;
+  @Prop locked: boolean = false;
+  @State expanded: boolean = false;
+  @State url: string = getServerUrl();
+  @State saved: string = getServerUrl();
+  @State testing: boolean = false;
+  @State success: boolean = false;
+  @State status: string = '';
+
+  aboutToAppear(): void {
+    if (this.signedIn) {
+      this.expanded = true;
+      this.test();
+    }
+  }
+
+  private save(): boolean {
+    const next: string = this.url.trim().replace(/\/$/, '');
+    this.success = false;
+    if (!/^https?:\/\/[^\s/?#@]+$/i.test(next)) {
+      this.status = '请输入完整地址，例如 http://127.0.0.1:3000';
+      return false;
+    }
+    if (this.signedIn && next !== this.saved) {
+      this.getUIContext().showAlertDialog({
+        title: '切换服务器？',
+        message: '保存新地址后需重新登录。',
+        primaryButton: { value: '切换并退出', action: () => {
+          clearAuth();
+          setServerUrl(next);
+          AppStorage.setOrCreate<string>('authState', 'unauthenticated');
+        } },
+        secondaryButton: { value: '取消', action: () => {} }
+      });
+      return false;
+    }
+    setServerUrl(next);
+    this.saved = getServerUrl();
+    this.success = this.saved === next;
+    this.status = this.success ? '地址已保存' : '地址保存失败';
+    return this.success;
+  }
+
+  private async test(): Promise<void> {
+    if (this.url !== this.saved && !this.save()) return;
+    this.testing = true;
+    this.status = '';
+    try {
+      const result = await checkHealth();
+      this.success = result.data?.status === 'up' && result.data?.db === 'up';
+      this.status = this.success ? '连接正常 · ' + result.data?.mode + ' · 数据库在线' : '服务或数据库异常';
+    } catch (error) {
+      this.success = false;
+      this.status = '连接失败，请检查地址与网络';
+    } finally {
+      this.testing = false;
+    }
+  }
+
+  build() {
+    Column({ space: 12 }) {
+      Row() {
+        Column({ space: 5 }) {
+          Text('服务器连接配置').fontSize(15).fontWeight(FontWeight.Medium).fontColor(THEME.ink)
+          Text(this.saved.replace(/^https?:\/\//, '')).fontSize(13).fontColor(THEME.secondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+        Text(this.expanded ? '收起' : '配置  ›').fontSize(14).fontColor(THEME.primary)
+      }.width('100%').height(48).onClick(() => {
+        this.getUIContext().animateTo({ duration: 200 }, () => { this.expanded = !this.expanded; });
+      })
+      if (this.expanded) {
+        TextInput({ text: this.url, placeholder: 'http://127.0.0.1:3000' }).type(InputType.URL).height(48).fontSize(15).fontColor(THEME.ink).backgroundColor(THEME.muted).borderRadius(THEME.inner)
+          .enabled(!this.testing).onChange((v: string) => { this.url = v; this.status = ''; })
+        Row({ space: 8 }) {
+          Button('保存地址').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).layoutWeight(1).onClick(() => { this.save(); })
+          Button(this.testing ? '检测中…' : '测试 /health').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).layoutWeight(1.3).onClick(() => { this.test(); })
+        }.width('100%').enabled(!this.testing)
+        if (this.status.length > 0) {
+          Chip(this.status, this.success ? THEME.safe : THEME.critical, this.success ? THEME.safeTint : THEME.criticalTint)
+        }
+      }
+    }.width('100%').enabled(!this.locked).alignItems(HorizontalAlign.Start)
+  }
+}
 
 @Component
 export struct LoginView {
-  @State username: string = 'admin';
-  @State password: string = 'lab123456';
-  @State displayName: string = '实验室成员';
-  @State serverUrl: string = getServerUrl();
+  @State username: string = '';
+  @State password: string = '';
+  @State displayName: string = '';
   @State registerMode: boolean = false;
   @State busy: boolean = false;
   @State message: string = '';
   @State error: string = '';
+  @State wide: boolean = false;
   onAuthenticated: () => void = () => {};
 
-  build() {
-    Scroll() {
-      Column() {
-        Column({ space: 18 }) {
-          Column({ space: 6 }) {
-            Text('智慧实验室监测')
-              .fontSize(32)
-              .fontWeight(FontWeight.Bold)
-              .fontColor('#0F172A');
-            Text('Smart Lab Harmony · MatePad 11.5 S (API 26.0.1)')
-              .fontSize(14)
-              .fontColor('#64748B');
-          }
-          .alignItems(HorizontalAlign.Start)
-          .width('100%');
-
-          Column({ space: 14 }) {
-            Text(this.registerMode ? '注册实验室成员账号' : '登录实验室监控台')
-              .fontSize(22)
-              .fontWeight(FontWeight.Bold)
-              .fontColor('#0F172A')
-              .width('100%');
-
-            if (this.registerMode) {
-              TextInput({ text: this.displayName, placeholder: '显示姓名' })
-                .onChange((v: string) => {
-                  this.displayName = v;
-                })
-                .width('100%');
-            }
-
-            TextInput({ text: this.username, placeholder: '用户名' })
-              .onChange((v: string) => {
-                this.username = v;
-              })
-              .width('100%');
-
-            TextInput({ text: this.password, placeholder: '密码（至少 8 位）' })
-              .type(InputType.Password)
-              .onChange((v: string) => {
-                this.password = v;
-              })
-              .width('100%');
-
-            Button(this.busy ? '处理中…' : (this.registerMode ? '注册并返回登录' : '登录监控台'))
-              .width('100%')
-              .height(44)
-              .backgroundColor('#0A59F7')
-              .enabled(!this.busy)
-              .onClick(() => {
-                this.submit();
-              });
-
-            Row() {
-              Text(this.registerMode ? '已有账号？返回登录' : '没有账号？注册新成员')
-                .fontSize(14)
-                .fontColor('#0A59F7')
-                .onClick(() => {
-                  this.registerMode = !this.registerMode;
-                  this.error = '';
-                  this.message = '';
-                });
-              Blank();
-              Text('默认管理员：admin / lab123456')
-                .fontSize(12)
-                .fontColor('#94A3B8');
-            }
-            .width('100%');
-
-            if (this.error.length > 0) {
-              Text(this.error)
-                .fontSize(13)
-                .fontColor('#B42318')
-                .backgroundColor('#FEF3F2')
-                .padding(12)
-                .borderRadius(10)
-                .width('100%');
-            }
-          }
-          .width('100%')
-          .padding(22)
-          .backgroundColor('#FFFFFF')
-          .borderRadius(20);
-
-          Column({ space: 12 }) {
-            Text('后端服务器地址（换热点无需重编译）')
-              .fontSize(15)
-              .fontWeight(FontWeight.Medium)
-              .fontColor('#0F172A')
-              .width('100%');
-
-            TextInput({ text: this.serverUrl, placeholder: 'http://127.0.0.1:3000' })
-              .type(InputType.URL)
-              .onChange((v: string) => {
-                this.serverUrl = v;
-              })
-              .width('100%');
-
-            Row({ space: 10 }) {
-              Button('保存地址')
-                .layoutWeight(1)
-                .backgroundColor('#334155')
-                .onClick(() => {
-                  this.serverUrl = this.serverUrl.trim().replace(/\/$/, '');
-                  setServerUrl(this.serverUrl);
-                  this.error = '';
-                  this.message = `服务器地址已保存：${this.serverUrl}`;
-                });
-              Button('测试连通 /health')
-                .layoutWeight(1)
-                .backgroundColor('#0A59F7')
-                .enabled(!this.busy)
-                .onClick(() => {
-                  this.testHealth();
-                });
-            }
-            .width('100%');
-
-            if (this.message.length > 0) {
-              Text(this.message)
-                .fontSize(13)
-                .fontColor('#15803D')
-                .backgroundColor('#ECFDF3')
-                .padding(12)
-                .borderRadius(10)
-                .width('100%');
-            }
-          }
-          .width('100%')
-          .padding(18)
-          .backgroundColor('#FFFFFF')
-          .borderRadius(16);
-        }
-        .constraintSize({ maxWidth: 540 })
-        .width('100%')
-        .padding({ left: 20, right: 20, top: 36, bottom: 36 });
-      }
-      .width('100%')
-      .alignItems(HorizontalAlign.Center);
-    }
-    .width('100%')
-    .height('100%')
-    .backgroundColor('#F1F5F9');
-  }
-
-  private async testHealth(): Promise<void> {
-    this.serverUrl = this.serverUrl.trim().replace(/\/$/, '');
-    setServerUrl(this.serverUrl);
-    this.busy = true;
-    this.error = '';
-    this.message = '';
-    try {
-      const result = await checkHealth();
-      const statusText: string = result.data?.status ?? '--';
-      const modeText: string = result.data?.mode ?? '--';
-      const dbText: string = result.data?.db ?? '--';
-      this.message = `连通成功 · 状态 ${statusText} · 模式 ${modeText} · 数据库 ${dbText} · trace ${result.traceId}`;
-    } catch (error) {
-      this.error = error instanceof HttpClientError
-        ? `健康检查失败 [${error.apiError.code}]：${error.apiError.message}`
-        : '健康检查失败，请确认后端服务与 USB rport / 局域网已通';
-    } finally {
-      this.busy = false;
-    }
-  }
-
   private async submit(): Promise<void> {
-    this.serverUrl = this.serverUrl.trim().replace(/\/$/, '');
-    setServerUrl(this.serverUrl);
     this.busy = true;
     this.error = '';
     this.message = '';
     try {
       if (this.registerMode) {
-        const req: RegisterRequest = {
-          username: this.username.trim(),
-          password: this.password,
-          displayName: this.displayName.trim()
-        };
-        const result = await register(req);
-        const created: User | null = result.data;
-        if (created !== null) {
-          this.registerMode = false;
-          this.message = `账号 ${created.username} 注册成功，请直接登录`;
-        }
+        const req: RegisterRequest = { username: this.username.trim(), password: this.password,
+          displayName: this.displayName.trim() };
+        const created = await register(req);
+        if (!created.data) throw new Error();
+        this.registerMode = false;
+        this.message = '账号已创建，请登录';
       } else {
-        const req: LoginRequest = {
-          username: this.username.trim(),
-          password: this.password
-        };
+        const req: LoginRequest = { username: this.username.trim(), password: this.password };
         const result = await login(req);
-        const data: LoginData | null = result.data;
-        if (data !== null) {
-          setAccessToken(data.accessToken);
-          setUserProfile(data.user);
-          this.onAuthenticated();
-        }
+        if (!result.data) throw new Error();
+        setAccessToken(result.data.accessToken);
+        setUserProfile(result.data.user);
+        this.onAuthenticated();
       }
     } catch (error) {
-      this.error = error instanceof HttpClientError
-        ? `[${error.apiError.code}] ${error.apiError.message}`
-        : '请求失败，请检查网络连接与服务器地址';
+      this.error = error instanceof HttpClientError ? error.apiError.message : '请求失败，请检查网络与服务器地址';
     } finally {
       this.busy = false;
     }
+  }
+
+  @Builder
+  hero() {
+    Column({ space: 22 }) {
+      BrandMark()
+      Text('Smart Lab').fontSize(46).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+      Text('智慧实验室监测与控制').fontSize(21).fontColor(THEME.secondary)
+      Column({ space: 10 }) {
+        ForEach(['01   感知层   ·   Hi3861V100', '02   传输层   ·   Wi-Fi / HTTP',
+          '03   服务层   ·   API / MySQL', '04   应用层   ·   HarmonyOS'], (item: string) => {
+          Chip(item, THEME.secondary, THEME.surface)
+        })
+      }.alignItems(HorizontalAlign.Start)
+      Chip('MatePad 11.5 S   ·   HarmonyOS 26.0.1', THEME.primary, THEME.tint)
+    }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+  }
+
+  build() {
+    Scroll() {
+      Row({ space: 32 }) {
+        if (this.wide) {
+          this.hero()
+        }
+        Column({ space: 16 }) {
+          if (!this.wide) {
+            Row({ space: 12 }) {
+              BrandMark()
+              Text('Smart Lab').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+            }
+          }
+          Text(this.registerMode ? '创建成员账号' : '登录实验室').fontSize(27).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+          if (this.registerMode) {
+            TextInput({ text: this.displayName, placeholder: '显示姓名' }).type(InputType.Normal).height(48).fontSize(15).fontColor(THEME.ink).backgroundColor(THEME.muted).borderRadius(THEME.inner)
+              .onChange((v: string) => { this.displayName = v; })
+          }
+          TextInput({ text: this.username, placeholder: '用户名' }).type(InputType.Normal).height(48).fontSize(15).fontColor(THEME.ink).backgroundColor(THEME.muted).borderRadius(THEME.inner)
+            .onChange((v: string) => { this.username = v; })
+          TextInput({ text: this.password, placeholder: '密码（至少 8 位）' }).type(InputType.Password).height(48).fontSize(15).fontColor(THEME.ink).backgroundColor(THEME.muted).borderRadius(THEME.inner)
+            .onChange((v: string) => { this.password = v; })
+          if (this.error || this.message) {
+            Text(this.error || this.message).fontSize(13).fontColor(this.error ? THEME.critical : THEME.safe)
+          }
+          Button(this.busy ? '处理中…' : (this.registerMode ? '创建账号' : '登录监控台')).height(44).fontSize(15).fontColor(THEME.surface).backgroundColor(THEME.primary).width('100%').height(50)
+            .enabled(!this.busy && this.username.trim().length > 0 && this.password.length > 0)
+            .onClick(() => { this.submit(); })
+          Button(this.registerMode ? '已有账号？返回登录' : '注册新成员').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).backgroundColor(THEME.surface)
+            .width('100%').enabled(!this.busy).onClick(() => {
+              this.registerMode = !this.registerMode;
+              this.error = '';
+              this.message = '';
+              this.password = '';
+            })
+          Divider().color(THEME.line)
+          ServerPanel({ locked: this.busy })
+        }.width(this.wide ? '52%' : '100%').constraintSize({ maxWidth: 480 }).padding(this.wide ? 34 : 22)
+          .alignItems(HorizontalAlign.Start).backgroundColor(THEME.surface).borderRadius(THEME.card).shadow(THEME.shadow)
+      }.width('100%').constraintSize({ maxWidth: 1024 }).justifyContent(FlexAlign.Center).padding(20)
+    }.width('100%').height('100%').backgroundColor(THEME.canvas).align(Alignment.Center)
+      .onAreaChange((_old: Area, area: Area) => { this.wide = Number(area.width) >= 760; })
   }
 }

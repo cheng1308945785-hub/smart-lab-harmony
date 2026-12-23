@@ -1,0 +1,10 @@
+static_library("hardware_firmware") {
+  sources = [
+    "app/app_main.c",
+    "net/cmd_dedup.c",
+    "services/edge_alarm_fsm.c",
+    "services/sensor_filter.c",
+  ]
+  include_dirs = [ "drivers", "net", "services" ]
+  cflags = [ "-std=c99", "-Wall", "-Wextra" ]
+}

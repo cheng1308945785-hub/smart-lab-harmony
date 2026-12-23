@@ -1,16 +1,21 @@
-# 南向固件目录 — 润和 Pegasus (Hi3861V100 / OpenHarmony LiteOS-M)
+# Hi3861 southbound hardware
 
-## 目录规划
-```text
-hardware/
-├── drivers/    # 硬件驱动：pin_map.h / i2c_bus_mgr.c / aht20_drv.c / mq2_drv.c / pir_light_drv.c / oled_drv.c / actuator_drv.c
-├── services/   # 业务服务：sensor_filter.c / edge_alarm_fsm.c / actuator_arbiter.c
-├── net/        # 网络通信：wifi_mgr.c / transport_http.c / transport_mqtt.c / json_codec.c
-└── app/        # 入口任务：app_main.c（创建 4 任务 + 看门狗 + 串口打印 LAB_BOOT）
+## REST simulator
+
+Start the backend at `http://127.0.0.1:3000`, then run:
+
+```sh
+node hardware/sim/virtual_hi3861.mjs
 ```
 
-## 硬件与编译约束
-- **主控**：Hi3861V100（仅支持 2.4GHz Wi-Fi，352KB SRAM）
-- **引脚防撞车**：严禁将炫彩灯板/红绿灯板与环境监测板同时直插底板（`GPIO_09`、`GPIO_11` 冲突），接线细节见 [总体系统规划书.md](../docs/总体系统规划书.md) 第 6.1 节。
-- **编译环境**：WSL2 + Ubuntu 22.04 编译 `.bin`，Windows 端 HiBurn 串口烧录（波特率 `115200`）。
-- **分阶段策略**：M1 先跑通 `ENV`（AHT20 + 蜂鸣器 + OLED）单模式闭环；M2 再扩展第 6.4 节多子板通用固件。
+The simulator posts ENV telemetry every five seconds and polls pending commands every 1.5 seconds. Configure `BASE_URL`, `DEVICE_ID` (default `lab001`), and `DEVICE_TOKEN` (default `demo-device-token-lab001`) through environment variables. `--spike-smoke` injects a single smoke ADC reading of 420, while `--once` runs one telemetry and command-poll cycle. In an interactive terminal, `spike-smoke`, `sample`, and `quit` are available.
+
+## Firmware map
+
+- `drivers/pin_map.h` records the verified Pegasus GPIO assignments and high-impedance boot requirement.
+- `services/` contains bounded sensor filtering and local edge alarm state logic.
+- `net/` contains the fixed-capacity command deduplication ring.
+- `app/app_main.c` is the LiteOS-M four-task entry skeleton with safe-off startup.
+- `BUILD.gn` defines the portable C99 static library source list.
+
+The C code keeps SDK-specific calls behind adapter declarations. Bind those adapters to the matching Hi3861 LiteOS-M SDK in the target build environment.
