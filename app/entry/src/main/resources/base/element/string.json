@@ -1,0 +1,20 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "智慧实验室监测 M0 连通性验证"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "智慧实验室监测启动入口"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "智慧实验室监测"
+    },
+    {
+      "name": "m0_subtitle",
+      "value": "M0 环境验证 · HTTP 连通性"
+    }
+  ]
+}
