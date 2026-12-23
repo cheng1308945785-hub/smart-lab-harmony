@@ -1,83 +1,63 @@
 import { http } from '@kit.NetworkKit';
+import { getAccessToken, getServerUrl, clearAuth } from '../common/config';
+import { ApiEnvelope, ApiError, HealthData, LoginData, LoginRequest, RegisterRequest, User, Device, DeviceDetail, LatestTelemetry, TelemetryPoint, Threshold, ThresholdUpdate, Alarm, CommandCreate, CommandReceipt, CommandDetail, EventLog } from '../models/types';
 
-export interface HealthData {
-  status: string;
-  mode: string;
-  db: string;
-  uptimeSec?: number;
+export class HttpClientError extends Error {
+  public apiError: ApiError;
+  public statusCode: number;
+  public traceId: string;
+  constructor(apiError: ApiError, statusCode: number, traceId: string) { super(apiError.message); this.apiError = apiError; this.statusCode = statusCode; this.traceId = traceId; }
 }
-
-export interface HealthResult {
-  statusCode: number;
-  ok: boolean;
-  data: HealthData;
-  traceId: string;
-  serverTime: string;
-  raw: string;
+interface RequestHeaders { 'Content-Type': string; Authorization?: string; }
+interface QueryOptions { sensor?: string; limit?: number; deviceId?: string; state?: string; }
+export interface LogoutResult { loggedOut: boolean; }
+export interface AckResult { alarmId: number; state: string; }
+let unauthorizedHandler: (() => void) | undefined = undefined;
+export function setUnauthorizedHandler(handler: () => void): void { unauthorizedHandler = handler; }
+function endpoint(path: string): string { return `${getServerUrl().replace(/\/$/, '')}${path}`; }
+function parseEnvelope<T>(raw: string): ApiEnvelope<T> {
+  try { return JSON.parse(raw) as ApiEnvelope<T>; } catch (error) { return { ok: false, data: null, error: { code: 'PARSE_ERROR', message: 'Invalid server response' }, traceId: '', serverTime: '' }; }
 }
-
-export interface SensorResult {
-  statusCode: number;
-  deviceId: string;
-  temperatureC: number;
-  humidityPct: number;
-  sampledAt: string;
-  raw: string;
-}
-
-interface HealthEnvelope {
-  ok?: boolean;
-  data?: HealthData;
-  traceId?: string;
-  serverTime?: string;
-}
-
-function requestOptions(): http.HttpRequestOptions {
-  return {
-    method: http.RequestMethod.GET,
-    connectTimeout: 5000,
-    readTimeout: 5000,
-    expectDataType: http.HttpDataType.STRING
-  };
-}
-
-export async function checkHealth(baseUrl: string): Promise<HealthResult> {
-  const httpRequest: http.HttpRequest = http.createHttp();
+async function request<T>(path: string, method: http.RequestMethod, body?: Object): Promise<ApiEnvelope<T>> {
+  const requestObject: http.HttpRequest = http.createHttp();
   try {
-    const response: http.HttpResponse = await httpRequest.request(
-      `${baseUrl.replace(/\/$/, '')}/api/v1/health`, requestOptions());
-    const raw: string = String(response.result);
-    const parsed: HealthEnvelope = JSON.parse(raw) as HealthEnvelope;
-    const data: HealthData = parsed.data ?? { status: 'unknown', mode: 'unknown', db: 'unknown' };
-    return {
-      statusCode: response.responseCode,
-      ok: parsed.ok ?? (response.responseCode >= 200 && response.responseCode < 300),
-      data,
-      traceId: parsed.traceId ?? '',
-      serverTime: parsed.serverTime ?? '',
-      raw
-    };
-  } finally {
-    httpRequest.destroy();
-  }
+    const headers: RequestHeaders = { 'Content-Type': 'application/json' };
+    const token: string = getAccessToken();
+    if (token.length > 0) headers.Authorization = `Bearer ${token}`;
+    const options: http.HttpRequestOptions = { method, connectTimeout: 5000, readTimeout: 5000, expectDataType: http.HttpDataType.STRING, header: headers, extraData: body === undefined ? undefined : JSON.stringify(body) };
+    const response: http.HttpResponse = await requestObject.request(endpoint(path), options);
+    const envelope: ApiEnvelope<T> = parseEnvelope<T>(String(response.result));
+    if (response.responseCode === 401) { clearAuth(); if (unauthorizedHandler !== undefined) unauthorizedHandler(); }
+    if (!envelope.ok || response.responseCode < 200 || response.responseCode >= 300) {
+      const error: ApiError = envelope.error ?? { code: `HTTP_${response.responseCode}`, message: 'Request failed' };
+      throw new HttpClientError(error, response.responseCode, envelope.traceId);
+    }
+    return envelope;
+  } finally { requestObject.destroy(); }
 }
+function query(options: QueryOptions): string {
+  const values: string[] = [];
+  if (options.sensor !== undefined) values.push(`sensor=${encodeURIComponent(options.sensor)}`);
+  if (options.limit !== undefined) values.push(`limit=${options.limit}`);
+  if (options.deviceId !== undefined) values.push(`deviceId=${encodeURIComponent(options.deviceId)}`);
+  if (options.state !== undefined) values.push(`state=${encodeURIComponent(options.state)}`);
+  return values.length > 0 ? `?${values.join('&')}` : '';
+}
+export async function checkHealth(): Promise<ApiEnvelope<HealthData>> { return request<HealthData>('/api/v1/health', http.RequestMethod.GET); }
+export async function login(payload: LoginRequest): Promise<ApiEnvelope<LoginData>> { return request<LoginData>('/api/v1/auth/login', http.RequestMethod.POST, payload as Object); }
+export async function register(payload: RegisterRequest): Promise<ApiEnvelope<User>> { return request<User>('/api/v1/auth/register', http.RequestMethod.POST, payload as Object); }
+export async function logout(): Promise<ApiEnvelope<LogoutResult>> { return request<LogoutResult>('/api/v1/auth/logout', http.RequestMethod.POST); }
+export async function me(): Promise<ApiEnvelope<User>> { return request<User>('/api/v1/auth/me', http.RequestMethod.GET); }
+export async function fetchDevices(): Promise<ApiEnvelope<Device[]>> { return request<Device[]>('/api/v1/devices', http.RequestMethod.GET); }
+export async function fetchDevice(deviceId: string): Promise<ApiEnvelope<DeviceDetail>> { return request<DeviceDetail>(`/api/v1/devices/${encodeURIComponent(deviceId)}`, http.RequestMethod.GET); }
+export async function fetchLatest(deviceId: string): Promise<ApiEnvelope<LatestTelemetry[]>> { return request<LatestTelemetry[]>(`/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry/latest`, http.RequestMethod.GET); }
+export async function fetchHistory(deviceId: string, sensor: string, limit: number): Promise<ApiEnvelope<TelemetryPoint[]>> { return request<TelemetryPoint[]>(`/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry${query({ sensor, limit })}`, http.RequestMethod.GET); }
+export async function fetchThresholds(deviceId: string): Promise<ApiEnvelope<Threshold[]>> { return request<Threshold[]>(`/api/v1/devices/${encodeURIComponent(deviceId)}/thresholds`, http.RequestMethod.GET); }
+export async function updateThreshold(deviceId: string, sensor: string, payload: ThresholdUpdate): Promise<ApiEnvelope<Threshold>> { return request<Threshold>(`/api/v1/devices/${encodeURIComponent(deviceId)}/thresholds/${encodeURIComponent(sensor)}`, http.RequestMethod.PUT, payload as Object); }
+export async function fetchAlarms(deviceId?: string, state?: string): Promise<ApiEnvelope<Alarm[]>> { return request<Alarm[]>(`/api/v1/alarms${query({ deviceId, state })}`, http.RequestMethod.GET); }
+export async function ackAlarm(alarmId: number): Promise<ApiEnvelope<AckResult>> { return request<AckResult>(`/api/v1/alarms/${alarmId}/ack`, http.RequestMethod.POST); }
+export async function createCommand(deviceId: string, payload: CommandCreate): Promise<ApiEnvelope<CommandReceipt>> { return request<CommandReceipt>(`/api/v1/devices/${encodeURIComponent(deviceId)}/commands`, http.RequestMethod.POST, payload as Object); }
+export async function fetchCommand(cmdId: string): Promise<ApiEnvelope<CommandDetail>> { return request<CommandDetail>(`/api/v1/commands/${encodeURIComponent(cmdId)}`, http.RequestMethod.GET); }
+export async function fetchEvents(deviceId?: string, limit: number = 50): Promise<ApiEnvelope<EventLog[]>> { return request<EventLog[]>(`/api/v1/events${query({ deviceId, limit })}`, http.RequestMethod.GET); }
 
-export async function fetchLatestSensor(baseUrl: string, deviceId: string): Promise<SensorResult> {
-  const httpRequest: http.HttpRequest = http.createHttp();
-  try {
-    const url: string = `${baseUrl.replace(/\/$/, '')}/api/sensor/latest?deviceId=${encodeURIComponent(deviceId)}`;
-    const response: http.HttpResponse = await httpRequest.request(url, requestOptions());
-    const raw: string = String(response.result);
-    const parsed: SensorResult = JSON.parse(raw) as SensorResult;
-    return {
-      statusCode: response.responseCode,
-      deviceId: parsed.deviceId,
-      temperatureC: parsed.temperatureC,
-      humidityPct: parsed.humidityPct,
-      sampledAt: parsed.sampledAt,
-      raw
-    };
-  } finally {
-    httpRequest.destroy();
-  }
-}
+

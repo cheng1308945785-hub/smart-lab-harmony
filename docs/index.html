@@ -14,7 +14,7 @@
   <div class="eyebrow">SMART LAB HARMONY · INTERNSHIP CONTROL TOWER</div>
   <h1>智慧实验室多源环境监测与边缘告警系统 · 项目进度看板</h1>
   <p class="subtitle">扬州大学电子信息工程专业实习 · Hi3861 + Node.js/MySQL + MatePad 11.5 S 真机 (HarmonyOS 26.0.1)</p>
-  <div class="stage"><span class="dot"></span>当前阶段：M1 正式后端已连真库通关 → 推进平板大屏 App 闭环</div>
+  <div class="stage"><span class="dot"></span>当前阶段：北向平板大屏 App + 真 MySQL 后端已闭环 → 推进南向 Hi3861 固件</div>
   <nav class="links" aria-label="项目链接">
     <a href="https://github.com/cheng1308945785-hub/smart-lab-harmony" target="_blank" rel="noreferrer">GitHub 仓库 ↗</a>
     <a href="https://github.com/cheng1308945785-hub/smart-lab-harmony/blob/main/docs/%E6%80%BB%E4%BD%93%E7%B3%BB%E7%BB%9F%E8%A7%84%E5%88%92%E4%B9%A6.md" target="_blank" rel="noreferrer">总体系统规划书</a>
@@ -37,7 +37,7 @@
 const PROJECT_DATA={
  milestones:[
   {id:'M0',name:'环境点火',version:'v0.1-m0-init',state:'基本收口',deliverable:'仓库、契约、Mock、MySQL、MatePad 真机明文 HTTP 实测与硬件排雷'},
-  {id:'M1',name:'最小垂直闭环',version:'v0.2-mvp',state:'进行中',deliverable:'正式后端写库（已完成）、平板登录/驾驶舱/控制闭环与 ENV 固件'},
+  {id:'M1',name:'最小垂直闭环',version:'v0.2-mvp',state:'进行中',deliverable:'正式后端写库 + MatePad 11.5 S 大屏 App 已装机，待接 Hi3861 ENV 固件合龙'},
   {id:'M2',name:'七项基础必做全清',version:'v0.8-baseline',state:'后续',deliverable:'告警、阈值、历史、完整基础固件与工程说明书'},
   {id:'M3',name:'冲优拓展与答辩封板',version:'v1.0-release',state:'后续',deliverable:'MQTT、趋势图、多节点、验收矩阵、答辩交付'}
  ],
@@ -76,12 +76,12 @@ const PROJECT_DATA={
    {text:'官方 26.0.1 模板迁入仓库 app/（包名 com.yzu.smartlab，支持 phone + tablet），hvigorw assembleHap 编包实测通过',milestone:'M0',done:true,verified:true,evidence:'编译出 .hap'},
    {text:'配置 INTERNET 权限、network_config.json 明文 HTTP、LAB_APP HiLog 日志与 Preferences 动态服务器地址',milestone:'M0',done:true},
    {text:'M0-实验 A 通关：MatePad 11.5 S (SLG-W50, API 26.0.1) 真机平板 + 模拟器双端实测调通 /api/v1/health 与 /api/sensor/latest（26.4℃ / 55%）',milestone:'M0',done:true,verified:true,evidence:'2800×1840 真机截图已归档'},
-   {text:'登录 / 注册页 + Token 持久化 + 全局路由守卫（未登录自动拦截跳登录页）',milestone:'M1',done:false},
-   {text:'实时驾驶舱首页（2800×1840 平板横屏多列适配、设备在线/离线状态、温湿度/烟雾/PIR 多源卡片、自适应轮询）',milestone:'M1',done:false},
-   {text:'远程控制页（蜂鸣器/RGB/OLED + 二次确认 + 五态回执机）',milestone:'M1',done:false},
-   {text:'阈值配置页 + 告警中心（活跃/已确认/已恢复筛选 + 人工确认 Ack）',milestone:'M2',done:false},
-   {text:'历史记录查询页 + 系统审计日志页（按设备/传感器/时间段分页查账）',milestone:'M2',done:false},
-   {text:'二阶段冲优：原生 Canvas/Shape 趋势折线图 + 自动/手动模式切换 + 多节点设备切换',milestone:'M3',done:false}
+   {text:'登录 / 注册页 + Token 持久化 + 全局路由守卫（未登录自动拦截跳登录页）',milestone:'M1',done:true,verified:true,evidence:'已签名装上 MatePad 11.5 S'},
+   {text:'实时驾驶舱首页（2800×1840 平板横屏多列适配、设备在线/离线状态、温湿度/烟雾/PIR 多源卡片、自适应轮询）',milestone:'M1',done:true,verified:true,evidence:'hvigorw 0 报错编包上机'},
+   {text:'远程控制页（蜂鸣器/RGB/OLED + 二次确认 + 五态回执机）',milestone:'M1',done:true,verified:true,evidence:'含超时刷新防重发 cmdId'},
+   {text:'阈值配置页 + 告警中心（活跃/已确认/已恢复筛选 + 人工确认 Ack）',milestone:'M2',done:true,verified:true,evidence:'支持上下限/回差编辑保存'},
+   {text:'历史记录查询页 + 系统审计日志页（按设备/传感器/时间段分页查账，含原生 Canvas 趋势折线图）',milestone:'M2',done:true,verified:true,evidence:'原生 Canvas 趋势图已落地'},
+   {text:'二阶段冲优：自动/手动模式切换 + 多节点设备联动拓展（Canvas 趋势图已提前落地）',milestone:'M3',done:false}
   ]},
   {id:4,title:'南向嵌入式硬件与固件',subtitle:'润和 Pegasus Hi3861V100',tasks:[
    {text:'润和 6 块子板实查与引脚防撞车方案定型（避开 GPIO_09/GPIO_11 冲突 + 方案 A/B + 多板通用固件架构）',milestone:'M0',done:true,verified:true},
@@ -104,7 +104,7 @@ const state={filter:'all',query:''};
 const allTasks=()=>PROJECT_DATA.modules.flatMap(m=>m.tasks);
 const pct=(n,d)=>d?Math.round(n/d*100):0;
 function moduleStats(m){const done=m.tasks.filter(t=>t.done).length;return{done,total:m.tasks.length,pct:pct(done,m.tasks.length)}}
-function renderKpis(){const tasks=allTasks(),done=tasks.filter(t=>t.done).length,verified=tasks.filter(t=>t.verified).length,overall=pct(done,tasks.length);document.getElementById('kpis').innerHTML=`<div class="card kpi"><div class="kpi-label">总完成率</div><div class="kpi-value">${overall}%</div><div class="bar"><i style="width:${overall}%"></i></div></div><div class="card kpi"><div class="kpi-label">已完成 / 总任务数</div><div class="kpi-value">${done} / ${tasks.length}</div><small>严格按 done 字段汇总</small></div><div class="card kpi"><div class="kpi-label">当前里程碑</div><div class="kpi-value">M1 进行中</div><small>真后端已通，切入平板 App</small></div><div class="card kpi"><div class="kpi-label">已实测验证项</div><div class="kpi-value">${verified}</div><small>带明确 evidence 的条目</small></div>`}
+function renderKpis(){const tasks=allTasks(),done=tasks.filter(t=>t.done).length,verified=tasks.filter(t=>t.verified).length,overall=pct(done,tasks.length);document.getElementById('kpis').innerHTML=`<div class="card kpi"><div class="kpi-label">总完成率</div><div class="kpi-value">${overall}%</div><div class="bar"><i style="width:${overall}%"></i></div></div><div class="card kpi"><div class="kpi-label">已完成 / 总任务数</div><div class="kpi-value">${done} / ${tasks.length}</div><small>严格按 done 字段汇总</small></div><div class="card kpi"><div class="kpi-label">当前里程碑</div><div class="kpi-value">M1/M2 合龙</div><small>平板+后端+MySQL全通，待接Hi3861</small></div><div class="card kpi"><div class="kpi-label">已实测验证项</div><div class="kpi-value">${verified}</div><small>带明确 evidence 的条目</small></div>`}
 function renderRoadmap(){document.getElementById('roadmap').innerHTML=PROJECT_DATA.milestones.map((m,i)=>`<article class="card mile ${i===0?'active':i===1?'next':'future'}"><strong>${m.id} · ${m.name}</strong><div class="module-meta">${m.version}</div><p>${m.deliverable}</p><span class="state">${m.state}</span></article>`).join('')}
 function renderArchitecture(){document.getElementById('architecture').innerHTML=PROJECT_DATA.architecture.map((a,i)=>{const tasks=a.modules.flatMap(id=>PROJECT_DATA.modules[id].tasks);const done=tasks.filter(t=>t.done).length;const p=pct(done,tasks.length);return `<div class="flow"><button class="card arch" data-anchor="${a.anchor}"><div class="num">TIER 0${i+1}</div><h3>${a.title}</h3><p>${a.desc}</p><div class="pct">${p}%</div><div class="bar"><i style="width:${p}%"></i></div></button></div>`}).join('');document.querySelectorAll('[data-anchor]').forEach(b=>b.addEventListener('click',()=>document.getElementById(b.dataset.anchor)?.scrollIntoView({behavior:'smooth',block:'start'})))}
 function matches(m){const q=state.query.toLowerCase();return m.tasks.some(t=>(!q||`${m.title} ${m.subtitle} ${t.text} ${t.milestone}`.toLowerCase().includes(q))&&(state.filter==='all'||state.filter==='done'&&t.done||state.filter==='todo'&&!t.done||state.filter==='base'&&['M0','M1','M2'].includes(t.milestone)||state.filter==='priority'&&t.milestone==='M3'))}
