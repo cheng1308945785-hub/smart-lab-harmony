@@ -1,3 +1,4 @@
+import { FAST_ANIM, SPRING_ANIM, pressScale, touchKey, tabPageTransition } from '../common/motion';
 import { Device, LatestTelemetry, Alarm, TelemetryPoint } from '../models/types';
 import { fetchDevices, fetchLatest, fetchHistory } from '../services/HttpClient';
 import { formatBeijingTime } from '../common/config';
@@ -18,6 +19,8 @@ const SENSORS: SensorTile[] = [
   { key: 'light', model: '光敏', color: THEME.warn }
 ];
 
+const COLORFUL_SENSORS: SensorTile[] = [SENSORS[4], SENSORS[3], SENSORS[0], SENSORS[1], SENSORS[2]];
+
 @Component
 export struct DashboardView {
   @StorageProp('appInForeground') foreground: boolean = true;
@@ -27,6 +30,8 @@ export struct DashboardView {
   onSelect: (id: string) => void = () => {};
   onRefresh: () => void = () => {};
   onNavigateTab: (key: string) => void = () => {};
+  @StorageProp('networkOffline') @Watch('networkChanged') networkOffline: boolean = false;
+  @State pressed: string = '';
   @State devices: Device[] = [];
   @State latest: LatestTelemetry[] = [];
   @State points: TelemetryPoint[] = [];
@@ -50,7 +55,19 @@ export struct DashboardView {
     clearInterval(this.timer);
   }
 
+  networkChanged(): void {
+    // Index owns the backoff timer. Refresh immediately after a successful probe.
+    if (!this.networkOffline && this.foreground && !this.loading) this.refresh();
+  }
+
+  private colorful(): boolean {
+    const profile: string | undefined = this.device()?.boardProfile;
+    return profile ? profile === 'COLORFUL' : this.selectedDevice === 'lab002';
+  }
+
   deviceChanged(): void {
+    this.generation++;
+    this.loading = false;
     this.latest = [];
     this.points = [];
     this.updated = '--';
@@ -60,6 +77,7 @@ export struct DashboardView {
   }
 
   private async refresh(): Promise<void> {
+    if (this.networkOffline) return;
     const id: string = this.selectedDevice;
     const seq: number = ++this.generation;
     this.loading = true;
@@ -82,7 +100,7 @@ export struct DashboardView {
 
   private async loadTrend(id: string, seq: number): Promise<void> {
     try {
-      const response = await fetchHistory(id, 'temp', 30);
+      const response = await fetchHistory(id, this.colorful() ? 'light' : 'temp', 30);
       if (seq !== this.generation) return;
       this.points = response.data ?? [];
       this.chartError = false;
@@ -100,7 +118,7 @@ export struct DashboardView {
   }
 
   private safe(): boolean {
-    return this.alarmReady && !this.error && this.device()?.status === 'online' &&
+    return !this.networkOffline && this.alarmReady && !this.error && this.device()?.status === 'online' &&
       this.latest.length > 0 && this.latest.every((p: LatestTelemetry) => p.quality === 'ok');
   }
 
@@ -114,14 +132,22 @@ export struct DashboardView {
               .height(40).fontSize(13).padding({ left: 12, right: 12 })
               .backgroundColor(this.selectedDevice === d.deviceId ? THEME.primary : THEME.surface)
               .fontColor(this.selectedDevice === d.deviceId ? THEME.surface : THEME.secondary)
-              .onClick(() => { if (d.deviceId !== this.selectedDevice) this.onSelect(d.deviceId); })
+              .scale(pressScale('card', this.pressed === d.deviceId)).animation(FAST_ANIM)
+              .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, d.deviceId, this.pressed); })
+              .onClick(() => {
+                if (d.deviceId === this.selectedDevice) return;
+                this.getUIContext().animateTo(SPRING_ANIM, () => { this.onSelect(d.deviceId); });
+              })
           })
         }
       }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).layoutWeight(1).align(Alignment.Start)
-      Button('刷新').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).width(68).enabled(!this.loading).onClick(() => {
-        this.onRefresh();
-        this.refresh();
-      })
+      Button('刷新').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).width(68).enabled(!this.loading && !this.networkOffline)
+        .scale(pressScale('secondary', this.pressed === 'refresh')).animation(FAST_ANIM)
+        .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'refresh', this.pressed); })
+        .onClick(() => {
+          this.onRefresh();
+          this.refresh();
+        })
     }.width(this.compact ? '100%' : 326)
   }
 
@@ -132,6 +158,8 @@ export struct DashboardView {
         Row({ space: 6 }) {
           Text(this.alarms.length + ' 条活跃告警').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).fontColor(THEME.critical).layoutWeight(1)
           Button('前往处理 →').fontSize(14).height(40).backgroundColor(THEME.critical).fontColor(THEME.surface)
+            .scale(pressScale('card', this.pressed === 'hero')).animation(FAST_ANIM)
+            .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'hero', this.pressed); })
             .onClick(() => { this.onNavigateTab('alarms'); })
         }.width('100%')
         Text((this.alarmReady ? '' : '上次同步 · ') + this.alarms[0].message).fontSize(13).fontColor(THEME.secondary).maxLines(2)
@@ -184,6 +212,8 @@ export struct DashboardView {
       Text(name).fontSize(14).fontColor(THEME.ink).layoutWeight(1)
       Text('›').fontSize(20).fontColor(THEME.primary)
     }.width('100%').height(64).padding(10).backgroundColor(THEME.muted).borderRadius(THEME.inner)
+      .scale(pressScale('card', this.pressed === key)).animation(FAST_ANIM)
+      .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, key, this.pressed); })
       .onClick(() => { this.onNavigateTab(key); })
   }
 
@@ -196,7 +226,7 @@ export struct DashboardView {
             Row({ space: 7 }) {
               Row().width(8).height(8).borderRadius(4).backgroundColor(this.error ? THEME.warn : THEME.primary)
                 .opacity(this.loading ? 0.35 : 1).animation({ duration: 350 })
-              Text('每 5 秒刷新  ·  ' + this.updated).fontSize(13).fontColor(THEME.secondary)
+              Text((this.networkOffline ? '离线快照  ·  ' : '每 5 秒刷新  ·  ') + this.updated).fontSize(13).fontColor(THEME.secondary)
             }
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
           if (!this.compact) {
@@ -212,22 +242,22 @@ export struct DashboardView {
         this.hero()
         GridRow({ columns: { sm: 1, md: 2, lg: 3 }, gutter: 16,
           breakpoints: { value: ['0vp', '520vp', '810vp'], reference: BreakpointsReference.ComponentSize } }) {
-          ForEach(SENSORS, (tile: SensorTile) => {
+          ForEach(this.colorful() ? COLORFUL_SENSORS : SENSORS, (tile: SensorTile) => {
             GridCol() {
               this.sensor(tile)
-            }
-          }, (tile: SensorTile) => tile.key)
+            }.transition(tabPageTransition())
+          }, (tile: SensorTile) => this.selectedDevice + ':' + tile.key)
         }.width('100%')
         GridRow({ columns: { sm: 1, lg: 2 }, gutter: 16,
           breakpoints: { value: ['0vp', '520vp', '760vp'], reference: BreakpointsReference.ComponentSize } }) {
           GridCol() {
             Column({ space: 14 }) {
               Row() {
-                Text('温度趋势').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
+                Text(this.colorful() ? '光照趋势' : '温度趋势').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
                 Button('查看完整分析 →').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).onClick(() => { this.onNavigateTab('history'); })
               }.width('100%')
               if (this.chartError) {
-                Text('温度趋势加载失败').fontSize(13).fontColor(THEME.secondary).height(140)
+                Text('趋势加载失败').fontSize(13).fontColor(THEME.secondary).height(140)
               } else {
                 TrendChartCanvas({ points: this.points, chartHeight: 140 })
               }

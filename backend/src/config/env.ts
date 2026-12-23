@@ -13,6 +13,7 @@ function numberValue(key: string, fallback: number): number {
 }
 export const env = {
   host: process.env.HOST ?? '0.0.0.0', port: numberValue('PORT', 3000),
+  mqttEnabled: process.env.MQTT_ENABLED !== 'false', mqttHost: process.env.MQTT_HOST ?? '0.0.0.0', mqttPort: numberValue('MQTT_PORT', 1883),
   dbHost: process.env.DB_HOST ?? '127.0.0.1', dbPort: numberValue('DB_PORT', 3306),
   dbUser: process.env.DB_USER ?? 'root', dbPassword: process.env.DB_PASSWORD ?? '',
   dbName: process.env.DB_NAME ?? 'smart_lab', jwtSecret: process.env.JWT_SECRET ?? 'change-this-development-secret',

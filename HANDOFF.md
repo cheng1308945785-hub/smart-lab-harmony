@@ -89,13 +89,23 @@
 - [x] **本机 MySQL 8.0.45 实测就绪**：已免弹窗安装官方绿色版至 `C:\Users\cheng\Tools\mysql-8.0.45-winx64`（`bin` 已加入用户 PATH，带 `start-mysql.cmd` / `stop-mysql.cmd`，`my.ini` 锁死 `127.0.0.1:3306` + `utf8mb4` + `default-time-zone=+00:00` + Strict Mode + 128M Buffer Pool）。已成功导入 `backend/sql/init.sql`，8 张表 + 种子数据 + 复合主键 `(sample_id, sensor_key)` 批量写库全部实测通过；本地 `.env` 已配置且经 `git check-ignore` 确认不入库。
 - [x] **★ MatePad 11.5 S (`SLG-W50`, HarmonyOS 7.0.0 / API 26.0.1) 真机平板实测通关（2026-12-24）**：已将 `app/entry/src/main/module.json5` 扩展为 `["phone", "tablet"]`、修好 `Index.ets` 真实错误码显示、将 `app/.sign/` 加入 `.gitignore` 严防签名泄密；实测发现校园网 `10.135.x.x` 存在 AP 隔离（平板 `ping` 笔记本 100% 丢包），采用 `hdc -t 73ZUN26121G08744 rport tcp:3000 tcp:3000` 打通 USB 反向通道后，平板访问 `http://127.0.0.1:3000` 秒出 `/api/v1/health` 与 `/api/sensor/latest`（`26.4 °C / 55 %`），2800×1840 实机截图已归档至 `docs/evidence/day01/m0_tablet_http_pass.jpeg`（后续脱离 USB 无线联调走 nova 7 2.4GHz 热点 + 放行防火墙端口 `3000`/`1883`）。
 - [x] **★ M1/M2 正式后端（Node.js TS + Express + MySQL 8.0）实测通关（2026-12-24）**：已在 `backend/src/` 完成完整分层实现（`config/env.ts`、`db/pool.ts`、`middleware/envelope.ts`、`middleware/auth.ts`、`services/labService.ts`、`routes/api.ts`、`app.ts`、`index.ts`），全面对齐 `docs/CONTRACT.md` 与 `backend/sql/init.sql`；实测排掉 `mysql2` `allowPublicKeyRetrieval`、`alarms` INSERT 列数与 `LIMIT` 预编译 3 处真库坑，`tsc` 严格编译通过、真实 MySQL 8.0.45 端到端集成测试（`npm test`）与旧 Mock 4 组测试（`npm run test:mock`）全部通过。
-- [x] **★ MatePad 11.5 S Apple/Google 高质感 UI 重构 + 南向虚拟板与 C99 固件骨架落地（2026-12-24）**：
-  - 北向 `app/` 全面引入统一设计系统 `common/theme.ets`（浅色呼吸感底板、柔和阴影、24×24 线性图标、可扩展导航注册表 `NAV_TABS`），实现 **MatePad 横屏（2800×1840 浅色侧栏 + 3 列 Bento 驾驶舱 + 快捷操作 + 迷你趋势图）与竖屏（1840×2800 底栏 + 2 列自适应）双态高质感适配**；控制页升级为独立「开启/关闭」防误触按钮 + 五态回执进度；趋势页升级为渐变填充自适应 `TrendChartCanvas` + 5 项统计 KPI；`hvigorw assembleHap` 零报错编出签名包并通过 `hdc` 装上 MatePad 11.5 S；
-  - 南向 `hardware/` 落地零依赖虚拟开发板 `hardware/sim/virtual_hi3861.mjs`（3 组单测全过，实时连真 MySQL 后端每 5s 上报并 1.5s 轮询回执）及完整分层 C99 固件源码（`drivers/pin_map.h`、`services/sensor_filter.*`、`services/edge_alarm_fsm.*`、`net/cmd_dedup.*`、`app/app_main.c`、`BUILD.gn`）。
-- [ ] 待安装 **WSL2 + Ubuntu 22.04**（Hi3861 编译环境，需管理员 UAC 授权并大概率重启一次 Windows）。
-- [ ] M0 实测任务 B：实测 nova 7 2.4GHz 热点下笔记本、MatePad 11.5 S 平板、Hi3861 三方互通无隔离（防火墙放行 `3000`/`1883`）。
-- [ ] M0 实测任务 C：通电前花 30 秒对照手头子板背面丝印复核引脚，确认 Hi3861 烧录工具包（HiBurn）。
-- [ ] 下一步：用户在 MatePad 11.5 S 真机上验收登录/驾驶舱/五态控制/阈值告警/Canvas 趋势图后，安装 WSL2 Ubuntu 22.04 并推进 **模块 4 Hi3861 南向固件** 实现四端彻底合龙！
+- [x] **★ 2026-12-24 阶段封顶（Tag `v0.8-software-complete`）：中台后端 100% + 北向 MatePad App 100% + E1/E3/E4/E5 冲优拓展全落地**：
+  - **E1 真实 MQTT 3.1.1 通信**：`backend/src/mqtt/brokerAndBridge.ts` 内嵌 `aedes` TCP Broker（`0.0.0.0:1883`，免装外部软件），复用 `labService.ts` 零重复业务逻辑；支持设备凭据校验、QoS 1 遥测写 MySQL、严禁 Retained 的毫秒级 `commands` 推送、回执入库、以及 TCP 断连 LWT 遗嘱自动将 `devices.status` 置为 `offline`；`/api/v1/health` 实时汇报 `mqtt: { enabled, running, port: 1883 }`。
+  - **E3 自动/手动模式闭环**：后端新增 `PATCH /api/v1/devices/:deviceId/mode` 写库并同步 MQTT `state`；平板控制页实装分段开关 + `SmartModal` 确认弹窗 + 60 秒手动覆盖与烟雾安全优先说明。
+  - **E4 断网容错**：`HttpClient.ets` 自动追踪传输层断网并触发顶部优雅滑入提示条 + 指数退避重连（1s–30s）与一键立即重试。
+  - **E5 双节点 MQTT 虚拟开发板**：`hardware/sim/virtual_hi3861.mjs` 默认同时启动 `lab001`（ENV：温湿度/烟雾/蜂鸣器/OLED）与 `lab002`（COLORFUL：光照/PIR/RGB）双节点实连 MQTT `1883`，3 组单测全过；后端实库 + 真实 TCP MQTT + LWT 端到端集成测试全部通过（`npm test`）。
+  - **MatePad 11.5 S UI 5 项精修与统一动效弹窗体系**：`common/motion.ets`（按压微缩放区分 primary/secondary/card/danger/tab + 场景过渡 `TransitionEffect`）、`components/SmartModal.ets`（统一柔暗遮罩+弹簧缩放高质感自定义弹窗，彻底替换原生弹窗）、竖屏底栏 5 项 `Stack` 角标叠层像素级对齐、`ServerPanel` 默认收起点击丝滑展开；`hvigorw assembleHap` **0 报错 0 警告**编出签名包并已通过 `hdc install -r` 装上 MatePad 11.5 S（`73ZUN26121G08744`）。
+- [ ] **下一窗口接力任务清单（请新窗口按顺序推进）**：
+  1. **系统文档与成绩大头（占 70%，纯软件随时可干）**：在 `docs/deliverables/` 下生成 4 份工程说明书（项目计划表、需求分析、系统设计、数据库设计）+ 实习日记 Day 01–02 + 5000+ 字个人实习报告骨架；编写一键启停脚本与答辩保底 SQL 快照脚本。
+  2. **本机 WSL2 + Hi3861 真板编译链路（需用户先管理员跑 `wsl --install -d Ubuntu-22.04` 并重启一次）**：配齐 Ubuntu 22.04 编译链，把 `hardware/` 里已写好的 C99 分层源码（`pin_map.h`/`sensor_filter`/`edge_alarm_fsm`/`cmd_dedup`/`app_main.c`/`BUILD.gn`）接入官方 Hi3861 SDK 编译烧录，串口 `115200` 验出 `LAB_BOOT`（M0-实验 C）。
+  3. **无线真网联调（M0-实验 B）**：管理员放行 Windows 防火墙端口 `3000`/`1883`，用 **华为 nova 7 开 2.4GHz 热点**实测笔记本 + MatePad 11.5 S + Hi3861 三方脱离 USB 无线互通。
+  4. **终极收口**：执行 10 项必测验收矩阵（含 30 分钟压测）、录制 2 分钟一镜到底实物联调保底录像与答辩 PPT、打 `v1.0-release` 封板！
+- **新窗口启动本地全栈命令备忘**：
+  - 启 MySQL：`C:\Users\cheng\Tools\mysql-8.0.45-winx64\start-mysql.cmd`（停：`stop-mysql.cmd`）
+  - 启后端 + MQTT 1883：`cd C:\Users\cheng\Desktop\Antigravety\Internship\backend && node dist/index.js`
+  - 启双节点虚拟板：`cd C:\Users\cheng\Desktop\Antigravety\Internship && node hardware/sim/virtual_hi3861.mjs`
+  - 校园网插线转发：`& "C:\Program Files\Huawei\DevEco Studio\sdk\default\openharmony\toolchains\hdc.exe" -t 73ZUN26121G08744 rport tcp:3000 tcp:3000`
+  - 红线备忘：严禁删 `C:\Users\cheng\DevEcoStudioProjects\MyApplication2`（备用模拟器镜像）、严禁带电热插拔子板、严禁提交 `.env` 与 `app/.sign/`。
 
 ## 7. 第 01 天讲义精要、协作规范与自查归档（2026-12-23 补充）
 

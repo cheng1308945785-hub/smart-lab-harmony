@@ -1,0 +1,117 @@
+import { randomUUID } from 'node:crypto';
+import { createServer, type Server } from 'node:net';
+import { Aedes, type Client } from 'aedes';
+import { verifyDeviceToken } from '../middleware/auth.js';
+import * as labService from '../services/labService.js';
+
+export interface MqttBroker {
+  readonly port: number;
+  readonly isRunning: boolean;
+  close(): Promise<void>;
+  publishCommand(deviceId: string, command: unknown): Promise<void>;
+  publishThreshold(deviceId: string, threshold: unknown): Promise<void>;
+  publishState(deviceId: string, state: unknown): Promise<void>;
+}
+
+function decodeJson(payload: Buffer | string): any {
+  return JSON.parse(typeof payload === 'string' ? payload : payload.toString('utf8'));
+}
+
+function reportInboundFailure(topic: string, error: unknown): void {
+  if ((error as { code?: string } | null)?.code === 'DUPLICATE_SAMPLE') return;
+  console.error(`MQTT message handling failed for ${topic}`, error);
+}
+
+export async function startMqttBroker(options: { host?: string; port?: number } = {}): Promise<MqttBroker> {
+  const host = options.host ?? '0.0.0.0';
+  const requestedPort = options.port ?? 1883;
+  const authenticatedDevices = new WeakMap<Client, string>();
+  const broker = await Aedes.createBroker({
+    authenticate(client, username, password, done) {
+      if (!username || !password) {
+        done(null, false);
+        return;
+      }
+      void verifyDeviceToken(username, password.toString('utf8')).then(() => {
+        authenticatedDevices.set(client, username);
+        done(null, true);
+      }).catch(() => done(null, false));
+    }
+  });
+
+  broker.on('publish', (packet, client) => {
+    const match = /^lab\/v1\/devices\/([^/]+)\/(telemetry|availability|command-results)$/.exec(packet.topic);
+    if (!match) return;
+    const [, deviceId, kind] = match;
+    if (client) {
+      if (authenticatedDevices.get(client) !== deviceId) return;
+    } else if (kind !== 'availability') {
+      return;
+    }
+    const traceId = randomUUID();
+    if (kind === 'telemetry') {
+      void Promise.resolve().then(() => labService.ingestTelemetry(deviceId, decodeJson(packet.payload), traceId)).catch(error => reportInboundFailure(packet.topic, error));
+    } else if (kind === 'availability') {
+      void Promise.resolve().then(() => {
+        const raw = typeof packet.payload === 'string' ? packet.payload : packet.payload.toString('utf8');
+        const value = raw.trim().startsWith('{') ? decodeJson(packet.payload)?.status : raw.trim();
+        if (value !== 'online' && value !== 'offline') return;
+        return labService.setDeviceAvailability(deviceId, value, traceId);
+      }).catch(error => reportInboundFailure(packet.topic, error));
+    } else {
+      void Promise.resolve().then(() => {
+        const result = decodeJson(packet.payload);
+        return labService.submitCommandResult(deviceId, result.cmdId, {
+          status: result.status,
+          resultCode: result.resultCode,
+          resultMessage: result.resultMessage,
+          actualState: result.actualState
+        }, traceId);
+      }).catch(error => reportInboundFailure(packet.topic, error));
+    }
+  });
+
+  const server: Server = createServer(broker.handle);
+  await new Promise<void>((resolve, reject) => {
+    const onError = (error: Error) => reject(error);
+    server.once('error', onError);
+    server.listen(requestedPort, host, () => {
+      server.off('error', onError);
+      resolve();
+    });
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('MQTT server did not expose a TCP port');
+  const port = address.port;
+  let running = true;
+  const publisher = {
+    publishCommand: (deviceId: string, command: unknown) => publish(`lab/v1/devices/${deviceId}/commands`, command, false),
+    publishThreshold: (deviceId: string, threshold: unknown) => publish(`lab/v1/devices/${deviceId}/thresholds`, threshold, true),
+    publishState: (deviceId: string, state: unknown) => publish(`lab/v1/devices/${deviceId}/state`, state, true)
+  };
+  function publish(topic: string, value: unknown, retain: boolean): Promise<void> {
+    if (!running) return Promise.reject(new Error('MQTT broker is closed'));
+    return new Promise((resolve, reject) => broker.publish({ cmd: 'publish', dup: false, topic, payload: Buffer.from(JSON.stringify(value)), qos: 1, retain }, error => error ? reject(error) : resolve()));
+  }
+  labService.setMqttPublisher(publisher, port);
+
+  return {
+    port,
+    get isRunning() { return running; },
+    close() {
+      if (!running) return Promise.resolve();
+      running = false;
+      labService.setMqttPublisher(null);
+      return new Promise<void>((resolve, reject) => {
+        broker.close(() => {
+          if (!server.listening) {
+            resolve();
+            return;
+          }
+          server.close(error => error ? reject(error) : resolve());
+        });
+      });
+    },
+    ...publisher
+  };
+}

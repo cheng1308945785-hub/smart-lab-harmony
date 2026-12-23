@@ -1,3 +1,5 @@
+import { ModalRequest } from '../components/SmartModal';
+import { SPRING_ANIM, FAST_ANIM, panelExpandTransition, pressScale, touchKey } from '../common/motion';
 import { getServerUrl, setServerUrl, setAccessToken, setUserProfile, clearAuth } from '../common/config';
 import { checkHealth, login, register, HttpClientError } from '../services/HttpClient';
 import { LoginRequest, RegisterRequest } from '../models/types';
@@ -9,82 +11,90 @@ export struct ServerPanel {
   @Prop locked: boolean = false;
   @State expanded: boolean = false;
   @State url: string = getServerUrl();
-  @State saved: string = getServerUrl();
+  @State serverUrl: string = getServerUrl();
   @State testing: boolean = false;
   @State success: boolean = false;
   @State status: string = '';
 
-  aboutToAppear(): void {
-    if (this.signedIn) {
-      this.expanded = true;
-      this.test();
-    }
-  }
+  @State pressed: string = '';
+  @State tested: boolean = false;
+  onOpenModal: ModalRequest = () => {};
 
   private save(): boolean {
     const next: string = this.url.trim().replace(/\/$/, '');
+    this.tested = false;
     this.success = false;
     if (!/^https?:\/\/[^\s/?#@]+$/i.test(next)) {
       this.status = '请输入完整地址，例如 http://127.0.0.1:3000';
       return false;
     }
-    if (this.signedIn && next !== this.saved) {
-      this.getUIContext().showAlertDialog({
-        title: '切换服务器？',
-        message: '保存新地址后需重新登录。',
-        primaryButton: { value: '切换并退出', action: () => {
-          clearAuth();
-          setServerUrl(next);
-          AppStorage.setOrCreate<string>('authState', 'unauthenticated');
-        } },
-        secondaryButton: { value: '取消', action: () => {} }
+    if (this.signedIn && next !== this.serverUrl) {
+      this.onOpenModal({ title: '切换服务器？', message: '保存新地址后需重新登录。',
+        confirmText: '切换并退出', cancelText: '取消', tone: 'warn' }, () => {
+        clearAuth();
+        setServerUrl(next);
+        AppStorage.setOrCreate<string>('authState', 'unauthenticated');
       });
       return false;
     }
     setServerUrl(next);
-    this.saved = getServerUrl();
-    this.success = this.saved === next;
+    this.serverUrl = getServerUrl();
+    this.success = this.serverUrl === next;
     this.status = this.success ? '地址已保存' : '地址保存失败';
     return this.success;
   }
 
   private async test(): Promise<void> {
-    if (this.url !== this.saved && !this.save()) return;
+    if (this.url !== this.serverUrl && !this.save()) return;
     this.testing = true;
     this.status = '';
     try {
       const result = await checkHealth();
       this.success = result.data?.status === 'up' && result.data?.db === 'up';
       this.status = this.success ? '连接正常 · ' + result.data?.mode + ' · 数据库在线' : '服务或数据库异常';
+      if (result.data?.mqtt?.running) {
+        this.status += ' · MQTT :' + result.data.mqtt.port + ' 已就绪';
+      } else if (result.data?.mqtt?.enabled) {
+        this.status += ' · MQTT 未就绪';
+      }
     } catch (error) {
       this.success = false;
       this.status = '连接失败，请检查地址与网络';
     } finally {
+      this.tested = true;
       this.testing = false;
     }
   }
 
   build() {
     Column({ space: 12 }) {
-      Row() {
-        Column({ space: 5 }) {
-          Text('服务器连接配置').fontSize(15).fontWeight(FontWeight.Medium).fontColor(THEME.ink)
-          Text(this.saved.replace(/^https?:\/\//, '')).fontSize(13).fontColor(THEME.secondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-        Text(this.expanded ? '收起' : '配置  ›').fontSize(14).fontColor(THEME.primary)
-      }.width('100%').height(48).onClick(() => {
-        this.getUIContext().animateTo({ duration: 200 }, () => { this.expanded = !this.expanded; });
-      })
+      Row({ space: 8 }) {
+        Row().width(7).height(7).borderRadius(4)
+          .backgroundColor(this.tested ? (this.success ? THEME.safe : THEME.critical) : THEME.quiet)
+        Text(`服务器连接 · ${this.serverUrl}`).fontSize(13).fontColor(THEME.secondary).layoutWeight(1)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Chip(this.expanded ? '收起 ⌃' : '展开 ⌄', THEME.primary, THEME.tint)
+      }.width('100%').height(44).scale(pressScale('secondary', this.pressed === 'panel')).animation(FAST_ANIM)
+        .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'panel', this.pressed); })
+        .onClick(() => {
+          this.getUIContext().animateTo(SPRING_ANIM, () => { this.expanded = !this.expanded; });
+        })
       if (this.expanded) {
-        TextInput({ text: this.url, placeholder: 'http://127.0.0.1:3000' }).type(InputType.URL).height(48).fontSize(15).fontColor(THEME.ink).backgroundColor(THEME.muted).borderRadius(THEME.inner)
-          .enabled(!this.testing).onChange((v: string) => { this.url = v; this.status = ''; })
-        Row({ space: 8 }) {
-          Button('保存地址').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).layoutWeight(1).onClick(() => { this.save(); })
-          Button(this.testing ? '检测中…' : '测试 /health').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).layoutWeight(1.3).onClick(() => { this.test(); })
-        }.width('100%').enabled(!this.testing)
-        if (this.status.length > 0) {
-          Chip(this.status, this.success ? THEME.safe : THEME.critical, this.success ? THEME.safeTint : THEME.criticalTint)
-        }
+        Column({ space: 12 }) {
+          TextInput({ text: this.url, placeholder: 'http://127.0.0.1:3000' }).type(InputType.URL).height(48).fontSize(15).fontColor(THEME.ink).backgroundColor(THEME.muted).borderRadius(THEME.inner)
+            .enabled(!this.testing).onChange((v: string) => { this.url = v; this.status = ''; })
+          Row({ space: 8 }) {
+            Button('保存地址').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).layoutWeight(1).scale(pressScale('secondary', this.pressed === 'save')).animation(FAST_ANIM)
+            .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'save', this.pressed); })
+            .onClick(() => { this.save(); })
+            Button(this.testing ? '检测中…' : '测试 /health').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).layoutWeight(1.3).scale(pressScale('secondary', this.pressed === 'health')).animation(FAST_ANIM)
+            .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'health', this.pressed); })
+            .onClick(() => { this.test(); })
+          }.width('100%').enabled(!this.testing)
+          if (this.status.length > 0) {
+            Chip(this.status, this.success ? THEME.safe : THEME.critical, this.success ? THEME.safeTint : THEME.criticalTint)
+          }
+        }.width('100%').alignItems(HorizontalAlign.Start).transition(panelExpandTransition())
       }
     }.width('100%').enabled(!this.locked).alignItems(HorizontalAlign.Start)
   }
@@ -92,6 +102,7 @@ export struct ServerPanel {
 
 @Component
 export struct LoginView {
+  @State pressed: string = '';
   @State username: string = '';
   @State password: string = '';
   @State displayName: string = '';
@@ -172,9 +183,14 @@ export struct LoginView {
           }
           Button(this.busy ? '处理中…' : (this.registerMode ? '创建账号' : '登录监控台')).height(44).fontSize(15).fontColor(THEME.surface).backgroundColor(THEME.primary).width('100%').height(50)
             .enabled(!this.busy && this.username.trim().length > 0 && this.password.length > 0)
+            .scale(pressScale('primary', this.pressed === 'submit')).animation(FAST_ANIM)
+            .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'submit', this.pressed); })
             .onClick(() => { this.submit(); })
           Button(this.registerMode ? '已有账号？返回登录' : '注册新成员').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).backgroundColor(THEME.surface)
-            .width('100%').enabled(!this.busy).onClick(() => {
+            .width('100%').enabled(!this.busy)
+            .scale(pressScale('secondary', this.pressed === 'register')).animation(FAST_ANIM)
+            .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'register', this.pressed); })
+            .onClick(() => {
               this.registerMode = !this.registerMode;
               this.error = '';
               this.message = '';

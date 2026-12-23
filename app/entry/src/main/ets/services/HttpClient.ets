@@ -1,6 +1,6 @@
 import { http } from '@kit.NetworkKit';
 import { getAccessToken, getServerUrl, clearAuth } from '../common/config';
-import { ApiEnvelope, ApiError, HealthData, LoginData, LoginRequest, RegisterRequest, User, Device, DeviceDetail, LatestTelemetry, TelemetryPoint, Threshold, ThresholdUpdate, Alarm, CommandCreate, CommandReceipt, CommandDetail, EventLog } from '../models/types';
+import { ApiEnvelope, ApiError, ControlModeRequest, HealthData, LoginData, LoginRequest, RegisterRequest, User, Device, DeviceDetail, LatestTelemetry, TelemetryPoint, Threshold, ThresholdUpdate, Alarm, CommandCreate, CommandReceipt, CommandDetail, EventLog } from '../models/types';
 
 export class HttpClientError extends Error {
   public apiError: ApiError;
@@ -25,7 +25,21 @@ async function request<T>(path: string, method: http.RequestMethod, body?: Objec
     const token: string = getAccessToken();
     if (token.length > 0) headers.Authorization = `Bearer ${token}`;
     const options: http.HttpRequestOptions = { method, connectTimeout: 5000, readTimeout: 5000, expectDataType: http.HttpDataType.STRING, header: headers, extraData: body === undefined ? undefined : JSON.stringify(body) };
-    const response: http.HttpResponse = await requestObject.request(endpoint(path), options);
+    const url: string = endpoint(path);
+    let response: http.HttpResponse;
+    try {
+      response = await requestObject.request(url, options);
+    } catch (error) {
+      const count: number = AppStorage.get<number>('networkRetryCount') ?? 0;
+      AppStorage.setOrCreate<string>('networkErrorMsg', (error as Error).message || '无法连接服务器');
+      AppStorage.setOrCreate<number>('networkRetryCount', count + 1);
+      AppStorage.setOrCreate<boolean>('networkOffline', true);
+      throw error as Error;
+    }
+    // Even a rejected API request proves the server is reachable.
+    AppStorage.setOrCreate<number>('networkRetryCount', 0);
+    AppStorage.setOrCreate<string>('networkErrorMsg', '');
+    AppStorage.setOrCreate<boolean>('networkOffline', false);
     const envelope: ApiEnvelope<T> = parseEnvelope<T>(String(response.result));
     if (response.responseCode === 401) { clearAuth(); if (unauthorizedHandler !== undefined) unauthorizedHandler(); }
     if (!envelope.ok || response.responseCode < 200 || response.responseCode >= 300) {
@@ -50,6 +64,10 @@ export async function logout(): Promise<ApiEnvelope<LogoutResult>> { return requ
 export async function me(): Promise<ApiEnvelope<User>> { return request<User>('/api/v1/auth/me', http.RequestMethod.GET); }
 export async function fetchDevices(): Promise<ApiEnvelope<Device[]>> { return request<Device[]>('/api/v1/devices', http.RequestMethod.GET); }
 export async function fetchDevice(deviceId: string): Promise<ApiEnvelope<DeviceDetail>> { return request<DeviceDetail>(`/api/v1/devices/${encodeURIComponent(deviceId)}`, http.RequestMethod.GET); }
+export async function updateControlMode(deviceId: string, controlMode: string): Promise<ApiEnvelope<Device>> {
+  const payload: ControlModeRequest = { controlMode };
+  return request<Device>(`/api/v1/devices/${encodeURIComponent(deviceId)}/mode`, http.RequestMethod.PATCH, payload);
+}
 export async function fetchLatest(deviceId: string): Promise<ApiEnvelope<LatestTelemetry[]>> { return request<LatestTelemetry[]>(`/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry/latest`, http.RequestMethod.GET); }
 export async function fetchHistory(deviceId: string, sensor: string, limit: number): Promise<ApiEnvelope<TelemetryPoint[]>> { return request<TelemetryPoint[]>(`/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry${query({ sensor, limit })}`, http.RequestMethod.GET); }
 export async function fetchThresholds(deviceId: string): Promise<ApiEnvelope<Threshold[]>> { return request<Threshold[]>(`/api/v1/devices/${encodeURIComponent(deviceId)}/thresholds`, http.RequestMethod.GET); }
@@ -59,5 +77,3 @@ export async function ackAlarm(alarmId: number): Promise<ApiEnvelope<AckResult>>
 export async function createCommand(deviceId: string, payload: CommandCreate): Promise<ApiEnvelope<CommandReceipt>> { return request<CommandReceipt>(`/api/v1/devices/${encodeURIComponent(deviceId)}/commands`, http.RequestMethod.POST, payload as Object); }
 export async function fetchCommand(cmdId: string): Promise<ApiEnvelope<CommandDetail>> { return request<CommandDetail>(`/api/v1/commands/${encodeURIComponent(cmdId)}`, http.RequestMethod.GET); }
 export async function fetchEvents(deviceId?: string, limit: number = 50): Promise<ApiEnvelope<EventLog[]>> { return request<EventLog[]>(`/api/v1/events${query({ deviceId, limit })}`, http.RequestMethod.GET); }
-
-

@@ -1,7 +1,9 @@
-﻿export type CommandUiState = 'idle' | 'pending' | 'succeeded' | 'failed' | 'timeout';
+export type CommandUiState = 'idle' | 'pending' | 'succeeded' | 'failed' | 'timeout';
 export interface ApiError { code: string; message: string; }
 export interface ApiEnvelope<T> { ok: boolean; data: T | null; error: ApiError | null; traceId: string; serverTime: string; }
-export interface HealthData { status: string; mode: string; db: string; uptimeSec: number; }
+export interface MqttHealthInfo { enabled: boolean; running: boolean; port: number; }
+export interface ControlModeRequest { controlMode: string; }
+export interface HealthData { status: string; mode: string; db: string; uptimeSec: number; mqtt?: MqttHealthInfo; }
 export interface User { userId: number; username: string; displayName: string; role: string; }
 export interface LoginRequest { username: string; password: string; }
 export interface RegisterRequest { username: string; password: string; displayName: string; }
@@ -18,4 +20,3 @@ export interface CommandCreate { actuatorKey: string; desiredState: DesiredState
 export interface CommandReceipt { cmdId: string; deviceId: string; actuatorKey: string; desiredState: DesiredState; status: string; createdAt: string; expiresAt: string; }
 export interface CommandDetail extends CommandReceipt { sentAt: string | null; completedAt: string | null; resultCode: string | null; resultMessage: string | null; actualState: Record<string, Object> | null; }
 export interface EventLog { eventId: number; occurredAt: string; level: string; actorType: string; actorId: string; deviceId: string | null; traceId: string; eventType: string; message: string; details: Record<string, Object> | null; }
-
