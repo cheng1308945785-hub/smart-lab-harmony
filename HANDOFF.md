@@ -94,18 +94,22 @@
   - **E3 自动/手动模式闭环**：后端新增 `PATCH /api/v1/devices/:deviceId/mode` 写库并同步 MQTT `state`；平板控制页实装分段开关 + `SmartModal` 确认弹窗 + 60 秒手动覆盖与烟雾安全优先说明。
   - **E4 断网容错**：`HttpClient.ets` 自动追踪传输层断网并触发顶部优雅滑入提示条 + 指数退避重连（1s–30s）与一键立即重试。
   - **E5 双节点 MQTT 虚拟开发板**：`hardware/sim/virtual_hi3861.mjs` 默认同时启动 `lab001`（ENV：温湿度/烟雾/蜂鸣器/OLED）与 `lab002`（COLORFUL：光照/PIR/RGB）双节点实连 MQTT `1883`，3 组单测全过；后端实库 + 真实 TCP MQTT + LWT 端到端集成测试全部通过（`npm test`）。
-  - **MatePad 11.5 S UI 5 项精修与统一动效弹窗体系**：`common/motion.ets`（按压微缩放区分 primary/secondary/card/danger/tab + 场景过渡 `TransitionEffect`）、`components/SmartModal.ets`（统一柔暗遮罩+弹簧缩放高质感自定义弹窗，彻底替换原生弹窗）、竖屏底栏 5 项 `Stack` 角标叠层像素级对齐、`ServerPanel` 默认收起点击丝滑展开；`hvigorw assembleHap` **0 报错 0 警告**编出签名包并已通过 `hdc install -r` 装上 MatePad 11.5 S（`73ZUN26121G08744`）。
-- [ ] **下一窗口接力任务清单（请新窗口按顺序推进）**：
-  1. **系统文档与成绩大头（占 70%，纯软件随时可干）**：在 `docs/deliverables/` 下生成 4 份工程说明书（项目计划表、需求分析、系统设计、数据库设计）+ 实习日记 Day 01–02 + 5000+ 字个人实习报告骨架；编写一键启停脚本与答辩保底 SQL 快照脚本。
-  2. **本机 WSL2 + Hi3861 真板编译链路（需用户先管理员跑 `wsl --install -d Ubuntu-22.04` 并重启一次）**：配齐 Ubuntu 22.04 编译链，把 `hardware/` 里已写好的 C99 分层源码（`pin_map.h`/`sensor_filter`/`edge_alarm_fsm`/`cmd_dedup`/`app_main.c`/`BUILD.gn`）接入官方 Hi3861 SDK 编译烧录，串口 `115200` 验出 `LAB_BOOT`（M0-实验 C）。
-  3. **无线真网联调（M0-实验 B）**：管理员放行 Windows 防火墙端口 `3000`/`1883`，用 **华为 nova 7 开 2.4GHz 热点**实测笔记本 + MatePad 11.5 S + Hi3861 三方脱离 USB 无线互通。
-  4. **终极收口**：执行 10 项必测验收矩阵（含 30 分钟压测）、录制 2 分钟一镜到底实物联调保底录像与答辩 PPT、打 `v1.0-release` 封板！
-- **新窗口启动本地全栈命令备忘**：
+  - **MatePad 11.5 S UI 5 项精修与统一动效弹窗体系**：`common/motion.ets`（按压微缩放区分 primary/secondary/card/danger/tab + 场景过渡 `TransitionEffect`）、`components/SmartModal.ets`（统一柔暗遮罩+弹簧缩放高质感自定义弹窗，彻底替换原生弹窗）、`ServerPanel` 默认收起点击丝滑展开；已将原 `Path`（受 `px` 物理像素坐标坑导致高分屏缩水偏左上）彻底重构为 HarmonyOS 原生系统符号 `SymbolGlyph` 成对图标（`theme.ets` + `Index.ets`），锁死 24×24 居中盒子与横屏 `VerticalAlign.Center` / 竖屏单层胶囊对齐，`hvigorw assembleHap` **0 报错 0 警告**重装 MatePad 11.5 S（`73ZUN26121G08744`）并实拍截屏验收通过。
+- [x] **★ 本机 WSL2 `Ubuntu-20.04` + Hi3861 全套编译链实测通关（2026-12-24）**：
+  - **版本拍板实证**：改选微软官方 WSL2 **`Ubuntu-20.04`（Focal LTS，原生 `Python 3.8.10`）**（避开 24.04/26.04 Python 3.12+ 及 22.04 Python 3.10 老 `hb` 兼容坑），已配置 `C:\Users\cheng\.wslconfig`（`memory=6GB`, `processors=6`）、阿里云 apt/pip 国内源、`/bin/sh -> bash`、华为云官方 `gcc_riscv32-7.3.0` + `gn 1717` + `ninja 1.11.0`（位于 `~/tools/` 并写入 `/etc/profile.d/hi3861.sh`）以及 `scons 4.3.0` / `kconfiglib` / `pycryptodome` / `ecdsa` / `hb 0.4.3`。
+  - **首包 `.bin` 真机级编译实测通过**：已克隆海思官方精简仓 `HiSpark/hi3861_hdu_iot_application` 至 WSL 原生目录 `~/hi3861_src/hi3861_hdu_iot_application`；本仓库 `hardware/` 全部 4 个 C99 模块通过 `riscv32-unknown-elf-gcc -std=c99 -Wall -Wextra -Werror` 零报错交叉编译；`hb build -f`（目标 `wifiiot_hispark_pegasus@hisilicon`）**15 秒全量编出 672KB 真实可烧录固件 `out/hispark_pegasus/wifiiot_hispark_pegasus/Hi3861_wifiiot_app_allinone.bin`**。本机 Windows 端实查已自带 CH340（`CH341SER_A64`）与 CP210x 串口驱动。
+- [ ] **下一步接力任务清单**：
+  1. **Hi3861 固件业务接入与真板烧录（M0-实验 C + 四端合龙）**：把 `hardware/` 业务源码 + 润和 Pegasus 驱动（AHT20/MQ-2/OLED/蜂鸣器/Wi-Fi/MQTT）接入 `~/hi3861_src/hi3861_hdu_iot_application`，编出带 `LAB_BOOT` 与真传感器的 `.bin`；领到真板后 Windows 端用 HiBurn/BurnTool 串口烧录，串口 `115200` 验出 `LAB_BOOT` 并连 nova 7 2.4GHz 热点 + 防火墙放行 `3000`/`1883` 四端无线互通（M0-实验 B）。
+  2. **系统文档与成绩大头（占 70%，纯软件随时可干）**：在 `docs/deliverables/` 下生成 4 份工程说明书（项目计划表、需求分析、系统设计、数据库设计）+ 实习日记 Day 01–02 + 5000+ 字个人实习报告骨架；编写一键启停脚本与答辩保底 SQL 快照脚本。
+  3. **终极收口**：执行 10 项必测验收矩阵（含 30 分钟压测）、录制 2 分钟一镜到底实物联调保底录像与答辩 PPT、打 `v1.0-release` 封板！
+- **启动本地全栈 & 编译命令备忘**：
   - 启 MySQL：`C:\Users\cheng\Tools\mysql-8.0.45-winx64\start-mysql.cmd`（停：`stop-mysql.cmd`）
   - 启后端 + MQTT 1883：`cd C:\Users\cheng\Desktop\Antigravety\Internship\backend && node dist/index.js`
   - 启双节点虚拟板：`cd C:\Users\cheng\Desktop\Antigravety\Internship && node hardware/sim/virtual_hi3861.mjs`
   - 校园网插线转发：`& "C:\Program Files\Huawei\DevEco Studio\sdk\default\openharmony\toolchains\hdc.exe" -t 73ZUN26121G08744 rport tcp:3000 tcp:3000`
+  - WSL2 编 Hi3861 固件：`wsl -d Ubuntu-20.04 -u yyds -- bash -lc "source /etc/profile.d/hi3861.sh && cd ~/hi3861_src/hi3861_hdu_iot_application/src && hb build -f"`
   - 红线备忘：严禁删 `C:\Users\cheng\DevEcoStudioProjects\MyApplication2`（备用模拟器镜像）、严禁带电热插拔子板、严禁提交 `.env` 与 `app/.sign/`。
+  - **工作节奏硬约定（2026-12-24 用户明确要求）**：① **所有工程说明书、实习日记与报告统一放到软硬件全合龙之后最后再写**，当前全力攻克硬件固件与四端联调；② **每次完成一个有效修改/阶段成果必须立刻干净提交并推送到 GitHub**，不攒本地未推改动。
 
 ## 7. 第 01 天讲义精要、协作规范与自查归档（2026-12-23 补充）
 

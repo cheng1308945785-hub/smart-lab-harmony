@@ -26,21 +26,22 @@ export interface NavTabItem {
   key: string;
   title: string;
   shortTitle: string;
-  path: string;
+  symbol: Resource;
+  activeSymbol: Resource;
 }
 
-// Line icons on a 24 × 24 vp canvas.
+// HarmonyOS native system symbols (outline + filled pair, pixel-centered across DPIs).
 export const NAV_TABS: NavTabItem[] = [
   { key: 'dashboard', title: '实验室概览', shortTitle: '概览',
-    path: 'M3 4H10V12H3Z M14 4H21V9H14Z M3 16H10V21H3Z M14 13H21V21H14Z' },
+    symbol: $r('sys.symbol.square_grid_2x2'), activeSymbol: $r('sys.symbol.square_fill_grid_2x2') },
   { key: 'control', title: '远程控制', shortTitle: '控制',
-    path: 'M3 7H6 M12 7H21 M3 17H12 M18 17H21 M6 7a3 3 0 1 0 6 0a3 3 0 1 0 -6 0 M12 17a3 3 0 1 0 6 0a3 3 0 1 0 -6 0' },
+    symbol: $r('sys.symbol.slider_horizontal_2_square'), activeSymbol: $r('sys.symbol.slider_horizontal_2_square_fill') },
   { key: 'alarms', title: '阈值与告警', shortTitle: '告警',
-    path: 'M4 17Q6 14 6 10Q6 4 12 4Q18 4 18 10Q18 14 20 17Z M10 20Q12 23 14 20 M12 2V4' },
+    symbol: $r('sys.symbol.bell'), activeSymbol: $r('sys.symbol.bell_fill') },
   { key: 'history', title: '趋势与审计', shortTitle: '历史',
-    path: 'M3 3V21H22 M6 15L11 10L15 13L21 5' },
+    symbol: $r('sys.symbol.clock'), activeSymbol: $r('sys.symbol.clock_fill') },
   { key: 'account', title: '账号与设置', shortTitle: '设置',
-    path: 'M8 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0 M4 21Q4 14 12 14Q20 14 20 21Z' }
+    symbol: $r('sys.symbol.person'), activeSymbol: $r('sys.symbol.person_fill') }
 ];
 
 export function sensorName(key: string): string {

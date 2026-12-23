@@ -256,8 +256,13 @@ struct Index {
 
   @Builder
   icon(item: NavTabItem) {
-    Path().commands(item.path).width(24).height(24).fillOpacity(0).strokeWidth(1.8)
-      .stroke(this.tab === item.key ? THEME.primary : THEME.secondary)
+    Stack({ alignContent: Alignment.Center }) {
+      SymbolGlyph(this.tab === item.key ? item.activeSymbol : item.symbol)
+        .fontSize(21)
+        .fontColor([this.tab === item.key ? THEME.primary : THEME.secondary])
+        .fontWeight(this.tab === item.key ? FontWeight.Medium : FontWeight.Regular)
+        .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+    }.width(24).height(24)
   }
 
   @Builder
@@ -273,12 +278,15 @@ struct Index {
       ForEach(NAV_TABS, (item: NavTabItem) => {
         Row({ space: 12 }) {
           this.icon(item)
-          Text(item.title).fontSize(15).fontWeight(FontWeight.Medium).layoutWeight(1)
+          Text(item.title).fontSize(15)
+            .fontWeight(this.tab === item.key ? FontWeight.Bold : FontWeight.Medium)
+            .layoutWeight(1)
             .fontColor(this.tab === item.key ? THEME.primary : THEME.secondary)
           if (item.key === 'alarms') {
             this.badge()
           }
         }.width('100%').height(50).padding({ left: 16, right: 12 }).borderRadius(THEME.pill)
+          .alignItems(VerticalAlign.Center)
           .backgroundColor(this.tab === item.key ? THEME.tint : Color.Transparent)
           .scale(pressScale('tab', this.pressed === item.key)).opacity(opacityForPress('tab', this.pressed === item.key))
           .animation(FAST_ANIM)
@@ -304,17 +312,18 @@ struct Index {
       ForEach(NAV_TABS, (item: NavTabItem) => {
         Column({ space: 4 }) {
           Stack({ alignContent: Alignment.Center }) {
-            Row().height(30).width(this.tab === item.key ? 58 : 32).borderRadius(THEME.pill)
+            Row().height(30).width(this.tab === item.key ? 56 : 30).borderRadius(THEME.pill)
               .backgroundColor(THEME.tint).opacity(this.tab === item.key ? 1 : 0).animation(SPRING_ANIM)
-            Stack({ alignContent: Alignment.Center }) {
-              this.icon(item)
-              if (item.key === 'alarms' && this.openAlarmCount > 0) {
-                Row() { this.badge() }.position({ x: 18, y: -4 })
-              }
-            }.width(32).height(26).clip(false)
-          }.width(58).height(30)
-          Text(item.shortTitle).fontSize(12).fontColor(this.tab === item.key ? THEME.primary : THEME.secondary)
-        }.layoutWeight(1).alignItems(HorizontalAlign.Center).padding({ top: 10, bottom: 10 })
+            this.icon(item)
+            if (item.key === 'alarms' && this.openAlarmCount > 0) {
+              Row() { this.badge() }.position({ x: 34, y: -3 })
+            }
+          }.width(56).height(30).clip(false)
+          Text(item.shortTitle).fontSize(12).lineHeight(16)
+            .fontWeight(this.tab === item.key ? FontWeight.Medium : FontWeight.Regular)
+            .fontColor(this.tab === item.key ? THEME.primary : THEME.secondary)
+            .textAlign(TextAlign.Center)
+        }.layoutWeight(1).height('100%').justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
           .scale(pressScale('tab', this.pressed === item.key)).opacity(opacityForPress('tab', this.pressed === item.key))
           .animation(FAST_ANIM)
           .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, item.key, this.pressed); })
