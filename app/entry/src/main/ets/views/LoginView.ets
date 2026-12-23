@@ -81,8 +81,14 @@ export struct ServerPanel {
         })
       if (this.expanded) {
         Column({ space: 12 }) {
-          TextInput({ text: this.url, placeholder: 'http://127.0.0.1:3000' }).type(InputType.URL).height(48).fontSize(15).fontColor(THEME.ink).backgroundColor(THEME.muted).borderRadius(THEME.inner)
+          TextInput({ text: this.url, placeholder: 'https://yd.frp-cat.com:51694' }).type(InputType.URL).height(48).fontSize(15).fontColor(THEME.ink).backgroundColor(THEME.muted).borderRadius(THEME.inner)
             .enabled(!this.testing).onChange((v: string) => { this.url = v; this.status = ''; })
+          Row({ space: 8 }) {
+            Button('公网穿透 (HTTPS)').height(34).fontSize(12).fontColor(THEME.primary).backgroundColor(THEME.muted).layoutWeight(1)
+              .onClick(() => { this.url = 'https://yd.frp-cat.com:51694'; this.status = ''; })
+            Button('本机调试 (USB)').height(34).fontSize(12).fontColor(THEME.secondary).backgroundColor(THEME.muted).layoutWeight(1)
+              .onClick(() => { this.url = 'http://127.0.0.1:3000'; this.status = ''; })
+          }.width('100%').enabled(!this.testing)
           Row({ space: 8 }) {
             Button('保存地址').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).layoutWeight(1).scale(pressScale('secondary', this.pressed === 'save')).animation(FAST_ANIM)
             .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'save', this.pressed); })

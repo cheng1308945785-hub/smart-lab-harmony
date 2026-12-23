@@ -3,6 +3,21 @@
     "base-config": {
       "cleartextTrafficPermitted": true
     },
+    "domain-config": [
+      {
+        "domains": [
+          {
+            "include-subdomains": true,
+            "name": "frp-cat.com"
+          }
+        ],
+        "trust-anchors": [
+          {
+            "certificates": "/data/storage/el1/bundle/entry/resources/resfile/certs"
+          }
+        ]
+      }
+    ],
     "component-config": {
       "Request": true,
       "Network Kit": true

@@ -1,0 +1,38 @@
+static_library("smartlab_firmware") {
+  sources = [
+    "main.c",
+    "board.c",
+    "network.c",
+    "config_form.c",
+    "config_store.c",
+    "mqtt.c",
+    "services/sensor_filter.c",
+    "services/edge_alarm_fsm.c",
+    "net/cmd_dedup.c",
+    "18_environment/aht20.c",
+    "18_environment/oled_ssd1306.c",
+    "MQTTPacket.c",
+    "MQTTConnectClient.c",
+    "MQTTDeserializePublish.c",
+    "MQTTSerializePublish.c",
+    "MQTTSubscribeClient.c",
+    "MQTTUnsubscribeClient.c",
+    "MQTTFormat.c",
+  ]
+  include_dirs = [
+    "include",
+    ".",
+    "drivers",
+    "services",
+    "net",
+    "18_environment",
+    "//utils/native/lite/include",
+    "//kernel/liteos_m/kal/cmsis",
+    "//base/iot_hardware/peripheral/interfaces/kits",
+    "//foundation/communication/wifi_lite/interfaces/wifiservice",
+    "//device/hisilicon/hispark_pegasus/sdk_liteos/include",
+    "//device/hisilicon/hispark_pegasus/sdk_liteos/third_party/lwip_sack/include",
+    "//third_party/cJSON",
+  ]
+  cflags = [ "-std=c99", "-fno-builtin-printf", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-sign-compare" ]
+}

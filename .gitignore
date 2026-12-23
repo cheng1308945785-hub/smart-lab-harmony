@@ -43,6 +43,7 @@ oh_modules/
 # Hi3861 / Embedded Firmware Build Artifacts
 # ==========================================
 hardware/out/
+hardware/dist/*.bin
 *.o
 *.a
 *.elf

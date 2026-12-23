@@ -70,24 +70,26 @@
       1. 修改 `app/entry/src/main/module.json5`：将 `"deviceTypes": ["phone"]` 改为 **`["phone", "tablet"]`**（否则拒装到平板）；
       2. 协助用户开启平板开发者模式（关于本机连点软件版本 7 次）+ **USB 调试**，数据线连电脑后用 `hdc list targets` 确认识别 `SLG-W50`；
       3. 在 DevEco `Signing Configs` 勾选 **`Automatically generate signature`**（华为账号真机调试自动签名；仅装测试 `.hap`，不刷机不伤平板任何原有数据）；
-      4. 将现有 `app/` M0 连通页装上平板真机实测：验证平板在局域网 / nova 7 2.4GHz 热点下通过明文 HTTP 访问本机 `GET /api/v1/health` 与 `/api/sensor/latest`（严禁填 `localhost`，且确认 Windows 防火墙放行端口 `3000`）；
+      4. 将现有 `app/` M0 连通页装上平板真机实测：验证平板通过公网穿透 HTTPS / 2.4GHz 局域网 / USB 转发访问本机 `GET /api/v1/health` 与 `/api/sensor/latest`（非 USB 转发场景严禁填 `localhost`）；
       5. 后续 M1 页面按 **2800×1840 横屏大屏** 做响应式多列驾驶舱适配（兼容 `phone + tablet`）。
     - *备胎保留*：本机已建好的 `Mate 90 Pro (26.0.1)` 本地模拟器（镜像在 `C:\Users\cheng\DevEcoStudioProjects\MyApplication2\system-image`，**仍切记勿误删 `MyApplication2`**）当前暂不使用，仅留作平板不在手边时的备用。
-  - **南向编译环境方案（已拍板）**：采用**本机自行安装 `WSL2 + Ubuntu 22.04`** 负责编译 Hi3861 固件（源码放 WSL 原生目录 `~/hi3861_src` 以保证编译速度，编出的 `.bin` 拷贝至 Windows 目录），**Windows 端用 HiBurn 负责串口烧录**（零 Hyper-V 冲突，不与 DevEco 模拟器抢内存；避免使用 Ubuntu 24.04 以防 Python 3.12 兼容老 `hb/scons` 工具链报错）。
+  - **南向编译环境方案（已实测落地）**：采用**本机 `WSL2 + Ubuntu-20.04`（原生 Python 3.8.10）** 负责编译 Hi3861 固件（源码放 WSL 原生目录 `~/hi3861_src` 保证 15 秒全量极速编译），**Windows 端用 HiBurn 负责串口烧录**（零 Hyper-V 冲突，不与 DevEco 抢内存；避开 22.04/24.04 Python 3.10+/3.12 老 `hb/scons` 兼容坑）。
   - **接口兼容约定**：M0 Mock 与正式后端同时挂载 **Day 1 课件路由 `GET /api/sensor/latest?deviceId=lab001`** 与 **正式 REST 路由 `GET /api/v1/devices/:deviceId/telemetry/latest`**（别名复用同一处理函数），兼容作业与正式架构。
-  - **网络拓扑**：用 **华为 nova 7 开 2.4GHz 个人热点** 当专属局域网（彻底避开校园网 AP 隔离，且匹配 Hi3861 仅支持 2.4GHz Wi-Fi）。
-  - **润和 Pegasus 引脚实查与零冲突接线方案**：
+  - **网络拓扑（已升级为跨公网穿透 + 局域网双模）**：本机跑全栈服务（Node.js 后端 + 内嵌 Aedes MQTT 1883 + MySQL 8.0）+ **SakuraFrp TCP 公网穿透**（自动 HTTPS `https://yd.frp-cat.com:51694` 给平板任意 5G/Wi-Fi 跨城访问；公网 MQTT `frp-cat.com:44315` 给两块 Hi3861 接入）；两块 Hi3861 连任意能上网的 **2.4GHz Wi-Fi / 可开 2.4GHz 热点的手机或电脑移动热点 / 路由器**（配合 SoftAP 网页动态配网，换网免重烧）；同时保留纯 2.4GHz 局域网热点作为答辩断网兜底。
+  - **润和 Pegasus 双板零冲突架构（已拍板）**：
     - `GPIO_13 / 14`（I2C0）：OLED（`0x3C`/`0x78`）与 AHT20（`0x38`）共总线✅兼容；
-    - ❌ **实查冲突**：`GPIO_09`（环境板蜂鸣器 PWM0 vs 炫彩板光敏 ADC4）、`GPIO_11`（环境板 MQ-2 ADC5 vs 炫彩/红绿灯绿灯 PWM2）撞车！
-    - ✅ **零冲突方案**：底板直插 **主板 + OLED + 环境板**；如需 3 颗独立物理传感器同台，可用杜邦线单独从炫彩灯板引出 **PIR→`GPIO_07`**、**RGB红→`GPIO_10`**、**RGB蓝→`GPIO_12`**（避开撞车的 `GPIO_09/11`）；也可双板组多节点。
-    - ✅ **多子板统一通用固件（换板免重烧）**：将 OLED / 环境板 / 炫彩板 / 红绿灯板全部驱动编入同一份 `.bin`，冲突引脚高阻安全上电 → 开机扫 `I2C0` 自动识别 OLED（`0x3C`）与环境板 AHT20（`0x38`）→ 非 I2C 板通过长按用户键/串口/App 切换并写入 Flash 持久化记忆（**严禁带电热插拔，必先断电换板再上电**）。
-  - **服务端与数据库**：**`Node.js (TypeScript) + Express + MySQL 8.0`**（二阶段加本地 Mosquitto/EMQX）。
-  - **通信协议（标准双通道分步落地）**：一阶段先用 **HTTP REST** 打通全部 7 项必做；二阶段将 Hi3861 ↔ 后端升级为 **MQTT**。
+    - ❌ **实查冲突**：`GPIO_09`（环境板蜂鸣器 PWM0 vs 炫彩板光敏 ADC4）、`GPIO_11`（环境板 MQ-2 ADC5 vs 炫彩/红绿灯绿灯 PWM2）撞车；
+    - ✅ **双板多节点最终方案（0 冲突、0 飞线）**：
+      - **节点 1 (`lab001`)**：底板 + 主板 + 中间槽 OLED + 右侧槽 **环境监测板**（AHT20 温湿度 + MQ-2 烟雾 + 蜂鸣器 + OLED）
+      - **节点 2 (`lab002`)**：底板 + 主板 + 右侧槽 **炫彩灯板**（光敏电阻 + PIR 人体红外 + RGB 三色灯）
+      - 两板均内置 **SoftAP 网页动态配网（`SmartLab-001` / `SmartLab-002` + `KVStore` Flash 持久化 + 30s 防变砖回退）**。
+  - **服务端与数据库**：**`Node.js (TypeScript) + Express + 内嵌 Aedes MQTT 1883 + MySQL 8.0.45`**。
+  - **通信协议**：App ↔ 后端走 **REST (HTTPS/HTTP)**；Hi3861 ↔ 后端直接走 **MQTT 3.1.1（QoS 1 + LWT 遗嘱离线 + Non-Retained 控制下行）**。
 - [x] 已完成双脑联合评审并更新完整《总体系统规划书》：`docs/总体系统规划书.md`。
 - [x] 已建立公开 Monorepo GitHub 仓库：`https://github.com/cheng1308945785-hub/smart-lab-harmony`（初始 Tag `v0.1-m0-init`），落地 `README.md`、`.gitignore`、`.env.example`、`docs/CONTRACT.md`、`backend/sql/init.sql`（已将 `telemetry` 升级为复合主键 `(sample_id, sensor_key)`）、零依赖 `backend/mock/server.mjs`（4 组自动化测试全过）。
 - [x] **M0-实验 A（明文 HTTP 通路实测）一次通过**：已将官方 `HarmonyOS 26.0.1` 模板迁入 `app/`，配齐 `INTERNET` 权限、`network_config.json`、`LAB_APP` 日志与 M0 连通页，`hvigorw assembleHap` 12.2s 编包通过；`Mate 90 Pro (26.0.1)` 本地模拟器实测调通本机 `10.135.12.68:3000` 的 `/api/v1/health` 与 `/api/sensor/latest`，截图已归档至 `docs/evidence/day01/m0_emulator_http_pass.png`。
 - [x] **本机 MySQL 8.0.45 实测就绪**：已免弹窗安装官方绿色版至 `C:\Users\cheng\Tools\mysql-8.0.45-winx64`（`bin` 已加入用户 PATH，带 `start-mysql.cmd` / `stop-mysql.cmd`，`my.ini` 锁死 `127.0.0.1:3306` + `utf8mb4` + `default-time-zone=+00:00` + Strict Mode + 128M Buffer Pool）。已成功导入 `backend/sql/init.sql`，8 张表 + 种子数据 + 复合主键 `(sample_id, sensor_key)` 批量写库全部实测通过；本地 `.env` 已配置且经 `git check-ignore` 确认不入库。
-- [x] **★ MatePad 11.5 S (`SLG-W50`, HarmonyOS 7.0.0 / API 26.0.1) 真机平板实测通关（2026-12-24）**：已将 `app/entry/src/main/module.json5` 扩展为 `["phone", "tablet"]`、修好 `Index.ets` 真实错误码显示、将 `app/.sign/` 加入 `.gitignore` 严防签名泄密；实测发现校园网 `10.135.x.x` 存在 AP 隔离（平板 `ping` 笔记本 100% 丢包），采用 `hdc -t 73ZUN26121G08744 rport tcp:3000 tcp:3000` 打通 USB 反向通道后，平板访问 `http://127.0.0.1:3000` 秒出 `/api/v1/health` 与 `/api/sensor/latest`（`26.4 °C / 55 %`），2800×1840 实机截图已归档至 `docs/evidence/day01/m0_tablet_http_pass.jpeg`（后续脱离 USB 无线联调走 nova 7 2.4GHz 热点 + 放行防火墙端口 `3000`/`1883`）。
+- [x] **★ MatePad 11.5 S (`SLG-W50`, HarmonyOS 7.0.0 / API 26.0.1) 真机平板实测通关（2026-12-24）**：已将 `app/entry/src/main/module.json5` 扩展为 `["phone", "tablet"]`、修好 `Index.ets` 真实错误码显示、将 `app/.sign/` 加入 `.gitignore` 严防签名泄密；实测发现校园网 `10.135.x.x` 存在 AP 隔离，采用 `hdc -t 73ZUN26121G08744 rport tcp:3000 tcp:3000` 打通 USB 反向通道实测通关，2800×1840 实机截图归档至 `docs/evidence/day01/m0_tablet_http_pass.jpeg`；后续已进一步打通 **SakuraFrp 公网自动 HTTPS（`https://yd.frp-cat.com:51694`）**，App 内置公钥信任锚点（`resfile/certs/yd.frp-cat.com.pem`）与一键公网/本地切换按钮，已重新编包实装上平板。
 - [x] **★ M1/M2 正式后端（Node.js TS + Express + MySQL 8.0）实测通关（2026-12-24）**：已在 `backend/src/` 完成完整分层实现（`config/env.ts`、`db/pool.ts`、`middleware/envelope.ts`、`middleware/auth.ts`、`services/labService.ts`、`routes/api.ts`、`app.ts`、`index.ts`），全面对齐 `docs/CONTRACT.md` 与 `backend/sql/init.sql`；实测排掉 `mysql2` `allowPublicKeyRetrieval`、`alarms` INSERT 列数与 `LIMIT` 预编译 3 处真库坑，`tsc` 严格编译通过、真实 MySQL 8.0.45 端到端集成测试（`npm test`）与旧 Mock 4 组测试（`npm run test:mock`）全部通过。
 - [x] **★ 2026-12-24 阶段封顶（Tag `v0.8-software-complete`）：中台后端 100% + 北向 MatePad App 100% + E1/E3/E4/E5 冲优拓展全落地**：
   - **E1 真实 MQTT 3.1.1 通信**：`backend/src/mqtt/brokerAndBridge.ts` 内嵌 `aedes` TCP Broker（`0.0.0.0:1883`，免装外部软件），复用 `labService.ts` 零重复业务逻辑；支持设备凭据校验、QoS 1 遥测写 MySQL、严禁 Retained 的毫秒级 `commands` 推送、回执入库、以及 TCP 断连 LWT 遗嘱自动将 `devices.status` 置为 `offline`；`/api/v1/health` 实时汇报 `mqtt: { enabled, running, port: 1883 }`。
@@ -97,18 +99,26 @@
   - **MatePad 11.5 S UI 5 项精修与统一动效弹窗体系**：`common/motion.ets`（按压微缩放区分 primary/secondary/card/danger/tab + 场景过渡 `TransitionEffect`）、`components/SmartModal.ets`（统一柔暗遮罩+弹簧缩放高质感自定义弹窗，彻底替换原生弹窗）、`ServerPanel` 默认收起点击丝滑展开；已将原 `Path`（受 `px` 物理像素坐标坑导致高分屏缩水偏左上）彻底重构为 HarmonyOS 原生系统符号 `SymbolGlyph` 成对图标（`theme.ets` + `Index.ets`），锁死 24×24 居中盒子与横屏 `VerticalAlign.Center` / 竖屏单层胶囊对齐，`hvigorw assembleHap` **0 报错 0 警告**重装 MatePad 11.5 S（`73ZUN26121G08744`）并实拍截屏验收通过。
 - [x] **★ 本机 WSL2 `Ubuntu-20.04` + Hi3861 全套编译链实测通关（2026-12-24）**：
   - **版本拍板实证**：改选微软官方 WSL2 **`Ubuntu-20.04`（Focal LTS，原生 `Python 3.8.10`）**（避开 24.04/26.04 Python 3.12+ 及 22.04 Python 3.10 老 `hb` 兼容坑），已配置 `C:\Users\cheng\.wslconfig`（`memory=6GB`, `processors=6`）、阿里云 apt/pip 国内源、`/bin/sh -> bash`、华为云官方 `gcc_riscv32-7.3.0` + `gn 1717` + `ninja 1.11.0`（位于 `~/tools/` 并写入 `/etc/profile.d/hi3861.sh`）以及 `scons 4.3.0` / `kconfiglib` / `pycryptodome` / `ecdsa` / `hb 0.4.3`。
-  - **首包 `.bin` 真机级编译实测通过**：已克隆海思官方精简仓 `HiSpark/hi3861_hdu_iot_application` 至 WSL 原生目录 `~/hi3861_src/hi3861_hdu_iot_application`；本仓库 `hardware/` 全部 4 个 C99 模块通过 `riscv32-unknown-elf-gcc -std=c99 -Wall -Wextra -Werror` 零报错交叉编译；`hb build -f`（目标 `wifiiot_hispark_pegasus@hisilicon`）**15 秒全量编出 672KB 真实可烧录固件 `out/hispark_pegasus/wifiiot_hispark_pegasus/Hi3861_wifiiot_app_allinone.bin`**。本机 Windows 端实查已自带 CH340（`CH341SER_A64`）与 CP210x 串口驱动。
+  - **首包 `.bin` 真机级编译实测通过**：已克隆海思官方精简仓 `HiSpark/hi3861_hdu_iot_application` 至 WSL 原生目录 `~/hi3861_src/hi3861_hdu_iot_application`；已在 `hardware/firmware_hi3861/` 落地完整双板固件（复用官方 `18_environment` AHT20/SSD1306 驱动、`third_party/paho.mqtt.embedded-c` `MQTTPacket`、`cJSON`、`KVStore` 与 `hardware/` 本地滤波/边缘告警/cmdId 去重）并集成 **SoftAP 网页动态配网（`SmartLab-001/002` + `192.168.5.1` + 30s 防变砖回退 + USER 按键 3s 触发）**；运行 `hardware/scripts/build_hi3861_wsl.sh` 已实测编出两份即烧固件并归档至桌面 `05_鸿蒙实习_烧录与工具\01_明天烧录用固件\`：
+    - `lab001_env_oled_allinone.bin`（`725 KB`，MD5 `64fee72f754dff552d36bfd074ac4f1e`）
+    - `lab002_colorful_allinone.bin`（`717.8 KB`，MD5 `8ad7501369ad7b0308085f684b12bf5c`）
+    - 独立 Codex 盲审（`consult --mode review`）结论：`No material static defects found`；虚拟板单测 `3/3` 全绿。本机 Windows 端实查已自带 CH340（`CH341SER_A64`）与 CP210x 串口驱动。
+- [x] **★ 本机公网穿透（SakuraFrp TCP + 自动 HTTPS）实测通关（2026-12-24）**：
+  - 绿色单文件客户端归档在 `C:\Users\cheng\Tools\sakurafrp\`（MD5 校验通过，Token 仅存本地 `start-frp.cmd` 严禁入库）；加上 `--encrypt_dns` 自动绕过本机 Mihomo Fake-IP 代理直连江苏徐州三线节点；
+  - 实测公网 HTTPS API `https://yd.frp-cat.com:51694/api/v1/health` 返回 200 JSON，公网 MQTT `frp-cat.com:44315` 双节点虚拟板实连并成功写库 MySQL 8.0；
+  - 一键启停全套服务归档于 `C:\Users\cheng\Tools\smartlab\start-all.cmd` / `stop-all.cmd`。
 - [ ] **下一步接力任务清单**：
-  1. **Hi3861 固件业务接入与真板烧录（M0-实验 C + 四端合龙）**：把 `hardware/` 业务源码 + 润和 Pegasus 驱动（AHT20/MQ-2/OLED/蜂鸣器/Wi-Fi/MQTT）接入 `~/hi3861_src/hi3861_hdu_iot_application`，编出带 `LAB_BOOT` 与真传感器的 `.bin`；领到真板后 Windows 端用 HiBurn/BurnTool 串口烧录，串口 `115200` 验出 `LAB_BOOT` 并连 nova 7 2.4GHz 热点 + 防火墙放行 `3000`/`1883` 四端无线互通（M0-实验 B）。
-  2. **系统文档与成绩大头（占 70%，纯软件随时可干）**：在 `docs/deliverables/` 下生成 4 份工程说明书（项目计划表、需求分析、系统设计、数据库设计）+ 实习日记 Day 01–02 + 5000+ 字个人实习报告骨架；编写一键启停脚本与答辩保底 SQL 快照脚本。
-  3. **终极收口**：执行 10 项必测验收矩阵（含 30 分钟压测）、录制 2 分钟一镜到底实物联调保底录像与答辩 PPT、打 `v1.0-release` 封板！
+  1. **真板烧录与物理标定（明天拿到两块 Hi3861 后）**：Windows 端用桌面 `05_鸿蒙实习_烧录与工具\01_明天烧录用固件\HiBurn.exe` 分别烧录 `lab001_env_oled_allinone.bin` 与 `lab002_colorful_allinone.bin`，串口 `115200` 验 `LAB_BOOT`，实测 SoftAP 手机网页配网（连任意可开 2.4GHz 热点的手机/路由器）与跨公网四端实时合龙。
+  2. **验收留证与保底素材**：跑 10 项验收矩阵（含 30 分钟压测）、录制 2 分钟一镜到底实物录像、导出答辩保底 SQL 快照。
+  3. **终局文档收割（70% 成绩大头，全部放最后写）**：4 份工程说明书 + 实习日记 + 5000+ 字个人实习报告 + 答辩 PPT + `v1.0-release` 封板！
 - **启动本地全栈 & 编译命令备忘**：
-  - 启 MySQL：`C:\Users\cheng\Tools\mysql-8.0.45-winx64\start-mysql.cmd`（停：`stop-mysql.cmd`）
-  - 启后端 + MQTT 1883：`cd C:\Users\cheng\Desktop\Antigravety\Internship\backend && node dist/index.js`
+  - 一键启停全套（MySQL + 后端/MQTT + SakuraFrp）：`C:\Users\cheng\Tools\smartlab\start-all.cmd`（停：`stop-all.cmd`）
+  - 单独启 MySQL：`C:\Users\cheng\Tools\mysql-8.0.45-winx64\start-mysql.cmd`（停：`stop-mysql.cmd`）
+  - 单独启后端 + MQTT 1883：`cd C:\Users\cheng\Desktop\Antigravety\Internship\backend && node dist/index.js`
   - 启双节点虚拟板：`cd C:\Users\cheng\Desktop\Antigravety\Internship && node hardware/sim/virtual_hi3861.mjs`
   - 校园网插线转发：`& "C:\Program Files\Huawei\DevEco Studio\sdk\default\openharmony\toolchains\hdc.exe" -t 73ZUN26121G08744 rport tcp:3000 tcp:3000`
-  - WSL2 编 Hi3861 固件：`wsl -d Ubuntu-20.04 -u yyds -- bash -lc "source /etc/profile.d/hi3861.sh && cd ~/hi3861_src/hi3861_hdu_iot_application/src && hb build -f"`
-  - 红线备忘：严禁删 `C:\Users\cheng\DevEcoStudioProjects\MyApplication2`（备用模拟器镜像）、严禁带电热插拔子板、严禁提交 `.env` 与 `app/.sign/`。
+  - WSL2 一键编译双板固件：`wsl -d Ubuntu-20.04 -u yyds -- bash /mnt/c/Users/cheng/Desktop/Antigravety/Internship/hardware/scripts/build_hi3861_wsl.sh`
+  - 红线备忘：严禁删 `C:\Users\cheng\DevEcoStudioProjects\MyApplication2`（备用模拟器镜像）、严禁带电热插拔子板、严禁提交 `.env`、`app/.sign/` 与 SakuraFrp Token/私钥 `.key`。
   - **工作节奏硬约定（2026-12-24 用户明确要求）**：① **所有工程说明书、实习日记与报告统一放到软硬件全合龙之后最后再写**，当前全力攻克硬件固件与四端联调；② **每次完成一个有效修改/阶段成果必须立刻干净提交并推送到 GitHub**，不攒本地未推改动。
 
 ## 7. 第 01 天讲义精要、协作规范与自查归档（2026-12-23 补充）
