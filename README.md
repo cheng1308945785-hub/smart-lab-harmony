@@ -1,7 +1,8 @@
 # Smart Lab Harmony — 基于鸿蒙的智慧实验室多源环境监测与边缘告警系统
 
 > 扬州大学电子信息工程专业大四校内综合实习项目仓库（默认 1 号主线案例）  
-> **架构闭环**：南向边缘感知控制（润和 Pegasus Hi3861V100） + 中间服务中枢（Node.js + MySQL 8.0 + MQTT） + 北向鸿蒙终端（HarmonyOS 26.0.1 Stage）
+> **架构闭环**：南向边缘感知控制（润和 Pegasus Hi3861V100） + 中间服务中枢（Node.js + MySQL 8.0 + MQTT） + 北向鸿蒙终端（HarmonyOS 26.0.1 Stage）  
+> **在线进度看板（GitHub Pages，手机/电脑直开）**：https://cheng1308945785-hub.github.io/smart-lab-harmony/
 
 ---
 

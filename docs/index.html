@@ -1,0 +1,118 @@
+﻿<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>智慧实验室项目进度看板</title>
+<style>
+:root{--blue:#0A59F7;--blue-2:#eaf2ff;--green:#10B981;--green-2:#e9fbf4;--amber:#D97706;--amber-2:#fff7e8;--ink:#172033;--muted:#64748b;--line:#dce4ef;--bg:#f5f8fc;--card:#fff;--shadow:0 10px 28px rgba(15,36,70,.07);--radius:18px}*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--ink);font-family:'PingFang SC','Microsoft YaHei',system-ui,sans-serif;line-height:1.55}a{color:inherit}.wrap{max-width:1440px;margin:auto;padding:24px}.hero{background:linear-gradient(135deg,#fff 0%,#f0f6ff 100%);border:1px solid var(--line);border-radius:24px;padding:28px;box-shadow:var(--shadow);position:relative;overflow:hidden}.hero:after{content:'';position:absolute;width:360px;height:360px;border:1px solid #d6e5ff;border-radius:50%;right:-100px;top:-170px}.eyebrow{color:var(--blue);font-weight:800;letter-spacing:.08em;font-size:12px}.hero h1{margin:8px 0 8px;font-size:clamp(24px,4vw,42px);line-height:1.18}.subtitle{color:var(--muted);margin:0 0 18px}.stage{display:inline-flex;align-items:center;gap:8px;background:var(--amber-2);color:#9a5b00;border:1px solid #f5d79d;border-radius:999px;padding:8px 13px;font-weight:800;font-size:14px}.dot{width:8px;height:8px;background:var(--amber);border-radius:50%;box-shadow:0 0 0 4px #ffe9bb}.links{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px;position:relative;z-index:1}.links a{padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;text-decoration:none;font-size:13px;font-weight:700}.links a:hover{border-color:var(--blue);color:var(--blue)}.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:18px 0}.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}.kpi{padding:18px}.kpi-label{color:var(--muted);font-size:13px;font-weight:700}.kpi-value{font-size:30px;font-weight:900;margin:4px 0}.kpi small{color:var(--muted)}.bar{height:9px;background:#e8eef6;border-radius:99px;overflow:hidden}.bar>i{display:block;height:100%;background:var(--blue);border-radius:inherit;transition:width .35s}.section{margin-top:20px}.section-head{display:flex;align-items:end;justify-content:space-between;gap:15px;margin:0 0 12px}.section h2{font-size:22px;margin:0}.section-head p{margin:0;color:var(--muted);font-size:13px}.roadmap{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.mile{padding:16px;position:relative;overflow:hidden}.mile strong{font-size:16px}.mile p{font-size:13px;color:var(--muted);margin:8px 0 0}.mile .state{display:inline-block;margin-top:10px;font-size:12px;font-weight:800;padding:4px 8px;border-radius:999px}.active{border-top:4px solid var(--amber)}.active .state{background:var(--amber-2);color:var(--amber)}.next{border-top:4px solid var(--blue)}.next .state{background:var(--blue-2);color:var(--blue)}.future{border-top:4px solid #94a3b8}.future .state{background:#f1f5f9;color:#64748b}.architecture{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;align-items:stretch}.arch{padding:18px;cursor:pointer;transition:.2s;border:1px solid var(--line);background:#fff;text-align:left}.arch:hover{transform:translateY(-3px);border-color:var(--blue);box-shadow:0 12px 28px rgba(10,89,247,.13)}.arch .num{color:var(--blue);font-weight:900;font-size:12px}.arch h3{margin:6px 0;font-size:17px}.arch p{color:var(--muted);font-size:13px;margin:0 0 12px}.arch .pct{font-size:24px;font-weight:900}.flow{position:relative}.flow:not(:last-child):after{content:'→';position:absolute;right:-15px;top:42%;z-index:2;color:var(--blue);font-size:25px;font-weight:900}.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px}.filters button,.filters input{font:inherit}.filters button{border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 11px;cursor:pointer;font-weight:700;color:#475569}.filters button.active,.filters button:hover{background:var(--blue);border-color:var(--blue);color:#fff}.filters input{flex:1;min-width:190px;border:1px solid var(--line);border-radius:9px;padding:8px 11px;outline:none}.filters input:focus{border-color:var(--blue);box-shadow:0 0 0 3px #dbe8ff}.modules{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}.module{overflow:hidden}.module-head{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:17px 18px;cursor:pointer}.module-title{display:flex;align-items:center;gap:11px}.module-index{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;background:var(--blue-2);color:var(--blue);font-weight:900}.module h3{font-size:16px;margin:0}.module-meta{font-size:12px;color:var(--muted)}.module-body{padding:0 18px 16px}.module.collapsed .module-body{display:none}.module-progress{display:flex;align-items:center;gap:10px;margin-bottom:12px}.module-progress .bar{flex:1}.module-progress b{font-size:12px;color:var(--muted)}.tasks{display:grid;gap:8px}.task{display:grid;grid-template-columns:20px 1fr auto;gap:9px;align-items:start;padding:9px 0;border-top:1px solid #eef2f7;font-size:13px}.task.done .task-text{color:#334155}.task code,.redline code{background:#eef2f7;padding:1px 5px;border-radius:5px;font-family:Consolas,monospace;font-size:12px}.check{width:18px;height:18px;border:1px solid #b9c6d8;border-radius:5px;display:grid;place-items:center;font-size:12px;color:#fff;margin-top:2px}.done .check{background:var(--green);border-color:var(--green)}.task-tag{font-size:11px;color:var(--muted);white-space:nowrap}.verified{color:var(--green);font-weight:800}.empty{padding:25px;color:var(--muted);text-align:center;grid-column:1/-1}.bottom-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:14px}.evidence,.scoring{padding:18px}.evidence img{width:100%;max-height:300px;object-fit:contain;background:#f8fafc;border:1px solid var(--line);border-radius:12px;cursor:zoom-in}.caption{font-size:12px;color:var(--muted);margin-top:8px}.weights{display:grid;gap:12px;margin-top:14px}.weight-row{display:grid;grid-template-columns:110px 1fr 42px;align-items:center;gap:9px;font-size:13px}.weight-bar{height:13px;border-radius:99px;background:#eef2f6;overflow:hidden}.weight-bar i{display:block;height:100%;border-radius:inherit}.redlines{display:grid;gap:8px;margin-top:18px}.redline{background:#fff7f7;border:1px solid #ffd7d7;padding:10px 12px;border-radius:10px;font-size:13px}.redline b{color:#c24141}.lightbox{position:fixed;inset:0;background:rgba(8,18,35,.78);display:none;align-items:center;justify-content:center;padding:18px;z-index:20}.lightbox.open{display:flex}.lightbox img{max-width:96vw;max-height:92vh;border-radius:12px;background:#fff}.close{position:fixed;right:18px;top:15px;border:0;background:#fff;color:#172033;border-radius:50%;width:38px;height:38px;font-size:25px;cursor:pointer}.foot{color:var(--muted);font-size:12px;text-align:center;padding:22px 0 8px}@media(max-width:900px){.kpis,.roadmap{grid-template-columns:repeat(2,1fr)}.architecture{grid-template-columns:repeat(2,1fr)}.flow:not(:last-child):after{display:none}.modules,.bottom-grid{grid-template-columns:1fr}}@media(max-width:560px){.wrap{padding:12px}.hero{padding:20px}.kpis,.roadmap,.architecture{grid-template-columns:1fr}.hero h1{font-size:26px}.module-head{padding:14px}.module-body{padding:0 14px 14px}.task{grid-template-columns:20px 1fr}.task-tag{grid-column:2}.links a{flex:1;text-align:center}.weight-row{grid-template-columns:95px 1fr 35px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="hero">
+  <div class="eyebrow">SMART LAB HARMONY · INTERNSHIP CONTROL TOWER</div>
+  <h1>智慧实验室多源环境监测与边缘告警系统 · 项目进度看板</h1>
+  <p class="subtitle">扬州大学电子信息工程专业实习 · Hi3861 + Node.js/MySQL + HarmonyOS 26.0.1</p>
+  <div class="stage"><span class="dot"></span>当前阶段：M0 底座收口 → 准备切入 M1 闭环</div>
+  <nav class="links" aria-label="项目链接">
+    <a href="https://github.com/cheng1308945785-hub/smart-lab-harmony" target="_blank" rel="noreferrer">GitHub 仓库 ↗</a>
+    <a href="https://github.com/cheng1308945785-hub/smart-lab-harmony/blob/main/docs/%E6%80%BB%E4%BD%93%E7%B3%BB%E7%BB%9F%E8%A7%84%E5%88%92%E4%B9%A6.md" target="_blank" rel="noreferrer">总体系统规划书</a>
+    <a href="https://github.com/cheng1308945785-hub/smart-lab-harmony/blob/main/docs/CONTRACT.md" target="_blank" rel="noreferrer">CONTRACT.md</a>
+    <a href="https://github.com/cheng1308945785-hub/smart-lab-harmony/blob/main/HANDOFF.md" target="_blank" rel="noreferrer">HANDOFF.md</a>
+  </nav>
+</header>
+<section class="kpis" id="kpis"></section>
+<section class="section"><div class="section-head"><div><h2>四阶段路线图</h2><p>按项目规划书与交接事实维护，完成率由下方任务实时汇总。</p></div></div><div class="roadmap" id="roadmap"></div></section>
+<section class="section"><div class="section-head"><div><h2>四端架构流</h2><p>点击模块卡片可跳转到对应详细任务。</p></div></div><div class="architecture" id="architecture"></div></section>
+<section class="section" id="details"><div class="section-head"><div><h2>详细模块</h2><p id="resultCount"></p></div></div>
+<div class="filters"><button class="active" data-filter="all">全部</button><button data-filter="done">已完成</button><button data-filter="todo">未完成</button><button data-filter="base">M0-M2 基础必做</button><button data-filter="priority">M3 二阶段冲优</button><input id="search" type="search" placeholder="搜索任务、模块或关键词…"><button id="expandAll">全部展开</button><button id="collapseAll">全部折叠</button></div>
+<div class="modules" id="modules"></div></section>
+<section class="section bottom-grid"><div class="card evidence"><div class="section-head"><div><h2>已验证证据</h2><p>Day 1 模拟器明文 HTTP 通关截图</p></div></div><img id="evidenceImage" src="evidence/day01/m0_emulator_http_pass.png" alt="M0 模拟器 HTTP 通关证据截图"><div class="caption">点击图片放大。相对路径在本地打开和 GitHub Pages /docs 均可用。</div></div>
+<div class="card scoring"><h2>课程评分与红线</h2><div class="weights"><div class="weight-row"><span>实习总结文档</span><div class="weight-bar"><i style="width:40%;background:#0A59F7"></i></div><b>40%</b></div><div class="weight-row"><span>实习任务成果</span><div class="weight-bar"><i style="width:30%;background:#10B981"></i></div><b>30%</b></div><div class="weight-row"><span>现场答辩</span><div class="weight-bar"><i style="width:30%;background:#D97706"></i></div><b>30%</b></div></div><div class="redlines"><div class="redline"><b>01</b> 按时提交占 10%，不要把截止时间当建议。</div><div class="redline"><b>02</b> 严禁误删 <code>MyApplication2</code> 模拟器镜像。</div><div class="redline"><b>03</b> 严禁带电热插拔子板。</div><div class="redline"><b>04</b> 严禁提交 <code>.env</code> 与签名证书。</div></div></div></section>
+<div class="foot">数据口径：HANDOFF.md · docs/总体系统规划书.md · 仅展示已明确核验的项目状态</div>
+</div>
+<div class="lightbox" id="lightbox" role="dialog" aria-label="证据图片预览"><button class="close" id="closeLightbox" aria-label="关闭">×</button><img id="lightboxImage" alt="放大后的证据截图"></div>
+<script>
+const PROJECT_DATA={
+ milestones:[
+  {id:'M0',name:'环境点火',version:'v0.1-m0-init',state:'进行中',deliverable:'仓库、契约、Mock、MySQL、App 明文 HTTP 证据与硬件排雷'},
+  {id:'M1',name:'最小垂直闭环',version:'v0.2-mvp',state:'下一阶段',deliverable:'正式后端写库、登录、驾驶舱、控制闭环与 ENV 固件'},
+  {id:'M2',name:'七项基础必做全清',version:'v0.8-baseline',state:'后续',deliverable:'告警、阈值、历史、完整基础固件与工程说明书'},
+  {id:'M3',name:'冲优拓展与答辩封板',version:'v1.0-release',state:'后续',deliverable:'MQTT、趋势图、多节点、验收矩阵、答辩交付'}
+ ],
+ architecture:[
+  {modules:[4],title:'传感器 / 执行器',desc:'AHT20、MQ-2、PIR、RGB、蜂鸣器、OLED',anchor:'module-4'},
+  {modules:[4],title:'Hi3861 开发板',desc:'边缘采集、过滤、联动、HTTP 上报',anchor:'module-4'},
+  {modules:[1,2],title:'Node.js 后端 + MySQL 8.0',desc:'REST / MQTT 中枢、鉴权、持久化与审计',anchor:'module-2'},
+  {modules:[3],title:'鸿蒙 26.0.1 App',desc:'ArkTS Stage、驾驶舱、控制、告警与历史',anchor:'module-3'}
+ ],
+ modules:[
+  {id:0,title:'公共底座与团队协作',subtitle:'GitHub / 契约 / 热点网络',tasks:[
+   {text:'纯英文工作目录 & GitHub 公开 Monorepo 仓库搭建（smart-lab-harmony, v0.1-m0-init）',milestone:'M0',done:true,verified:true,evidence:'已推至 GitHub main'},
+   {text:'总体系统规划书 v1.0 定稿（四端边界、引脚排雷、12 项实战坑、多板通用固件、答辩 Runbook）',milestone:'M0',done:true},
+   {text:'四端统一接口契约 docs/CONTRACT.md 冻结（REST /api/v1 + Day 1 别名 + MQTT 主题 + 错误码）',milestone:'M0',done:true},
+   {text:'.gitignore 安全红线 + .env.example 模板 + 本机隔离 .env 配置',milestone:'M0',done:true,verified:true,evidence:'git check-ignore 验证通过'},
+   {text:'M0-实验 B：华为 nova 7 开 2.4GHz 热点实测本机与板子局域网互通 + 防火墙放行 3000/1883',milestone:'M0',done:false},
+   {text:'拉队友进 GitHub Collaborators 并确定 3～4 人模块分工',milestone:'M0',done:false}
+  ]},
+  {id:1,title:'数据库层',subtitle:'MySQL 8.0 唯一真相源',tasks:[
+   {text:'本机安装 MySQL 8.0.45 绿色版，配置 UTC +00:00、utf8mb4、Strict Mode、128M Buffer Pool 及一键启停脚本',milestone:'M0',done:true,verified:true},
+   {text:'编写建表脚本 backend/sql/init.sql（7 张核心表 + daily_telemetry + 种子数据 + telemetry 复合主键）',milestone:'M0',done:true},
+   {text:'真实导入 MySQL 8.0.45 实测通过（8 张表、种子数据与多传感器批量写入校验通过）',milestone:'M0',done:true,verified:true},
+   {text:'答辩前导出含真实历史采样、告警与控制回执的 SQL 保底快照（B 计划）',milestone:'M3',done:false}
+  ]},
+  {id:2,title:'中间服务端',subtitle:'Node.js 后端 + MQTT 中枢',tasks:[
+   {text:'M0 零依赖本地 Mock 服务 backend/mock/server.mjs（兼容 /api/v1/* 与 Day 1 /api/sensor/latest）',milestone:'M0',done:true},
+   {text:'Mock 自动化集成测试 backend/mock/server.test.mjs（健康检查/鉴权/幂等防重/告警/控制回执/审计）',milestone:'M0',done:true,verified:true,evidence:'npm.cmd test 4/4 通过'},
+   {text:'正式后端基础架构：Node.js (TS) + Express + mysql2 UTC 连接池 + 统一信封/错误码/traceId 中间件',milestone:'M1',done:false},
+   {text:'用户鉴权模块：注册、bcrypt 密码哈希、JWT 登录、登出吊销、/auth/me 路由守卫',milestone:'M1',done:false},
+   {text:'设备与遥测模块：设备 Token 校验、(bootId, seq) 幂等写库、15s 心跳自动判离线、有界历史分页查询',milestone:'M1',done:false},
+   {text:'阈值与告警模块：阈值乐观锁 version 递增、状态跃迁告警防刷屏、回差自动恢复、人工 Ack',milestone:'M2',done:false},
+   {text:'远程控制与审计模块：指令五态机、同执行器并发冲突锁、超时过期扫描、event_logs 全链路追踪',milestone:'M1',done:false},
+   {text:'二阶段冲优：部署本地 Mosquitto MQTT Broker 并接入后端 MQTT 通道（与 REST 共用 Service 层）',milestone:'M3',done:false}
+  ]},
+  {id:3,title:'北向鸿蒙应用',subtitle:'HarmonyOS 26.0.1 / ArkTS Stage',tasks:[
+   {text:'官方 26.0.1 模板迁入仓库 app/（包名 com.yzu.smartlab），hvigorw assembleHap 编包实测通过',milestone:'M0',done:true,verified:true,evidence:'12.2s 编译出 .hap'},
+   {text:'配置 INTERNET 权限、network_config.json 明文 HTTP、LAB_APP HiLog 日志与 Preferences 动态服务器地址',milestone:'M0',done:true},
+   {text:'M0-实验 A 通关：Mate 90 Pro (26.0.1) 模拟器实测调通 /api/v1/health 与 /api/sensor/latest（26.4℃ / 55%）',milestone:'M0',done:true,verified:true,evidence:'截图已归档'},
+   {text:'登录 / 注册页 + Token 持久化 + 全局路由守卫（未登录自动拦截跳登录页）',milestone:'M1',done:false},
+   {text:'实时驾驶舱首页（设备在线/离线状态、温湿度/烟雾/PIR 多源卡片、前后台自适应轮询）',milestone:'M1',done:false},
+   {text:'远程控制页（蜂鸣器/RGB/OLED + 二次确认 + 五态回执机）',milestone:'M1',done:false},
+   {text:'阈值配置页 + 告警中心（活跃/已确认/已恢复筛选 + 人工确认 Ack）',milestone:'M2',done:false},
+   {text:'历史记录查询页 + 系统审计日志页（按设备/传感器/时间段分页查账）',milestone:'M2',done:false},
+   {text:'二阶段冲优：原生 Canvas/Shape 趋势折线图 + 自动/手动模式切换 + 多节点设备切换',milestone:'M3',done:false}
+  ]},
+  {id:4,title:'南向嵌入式硬件与固件',subtitle:'润和 Pegasus Hi3861V100',tasks:[
+   {text:'润和 6 块子板实查与引脚防撞车方案定型（避开 GPIO_09/GPIO_11 冲突 + 方案 A/B + 多板通用固件架构）',milestone:'M0',done:true,verified:true},
+   {text:'本机安装 WSL2 + Ubuntu 22.04，配置 Hi3861 LiteOS-M 编译链与 Windows 端 HiBurn 烧录工具',milestone:'M0',done:false},
+   {text:'M0-实验 C：核对子板背面丝印 + 烧通官方样例，串口 115200 打出 LAB_BOOT 启动标记',milestone:'M0',done:false},
+   {text:'M1 最小闭环固件：ENV 单模式（I2C0 互斥驱动 AHT20 + OLED、PWM 蜂鸣器、2.4GHz Wi-Fi + HTTP 上报与拉取指令回执）',milestone:'M1',done:false},
+   {text:'M2 完整基础固件：MQ-2 预热与中值滑动滤波 + 杜邦线 PIR/RGB + 本地 4 态边缘声光联动 + cmdId 16 条环形防重',milestone:'M2',done:false},
+   {text:'二阶段冲优：升级 MQTT + LWT 遗嘱离线 + 断网指数退避重连 + 多子板统一通用固件',milestone:'M3',done:false}
+  ]},
+  {id:5,title:'联调测试、工程文档与答辩交付',subtitle:'总分 70% 大头',tasks:[
+   {text:'Day 1 模拟器明文 HTTP 通关证据截图归档（docs/evidence/day01/m0_emulator_http_pass.png）',milestone:'M0',done:true,verified:true},
+   {text:'10 项必测验收矩阵实测（主流程/权限拦截/断网自治/断网重连/超时防重/手动自动冲突/告警去风暴/I2C恢复/30分钟压测/冷启动复现）',milestone:'M3',done:false},
+   {text:'4 份团队工程说明书（项目计划表 3%、需求分析 4.5%、系统设计 4.5%、数据库设计 3%）',milestone:'M2',done:false},
+   {text:'个人实习日记（20%）+ 个人实习报告（20%，冲优硬门槛 ≥5000 字，每人独立撰写）',milestone:'M3',done:false},
+   {text:'答辩 PPT + 2 分钟一镜到底实物联调保底录像（B 计划，含板端+串口+App 同框）',milestone:'M3',done:false}
+  ]}
+ ]
+};
+const state={filter:'all',query:''};
+const allTasks=()=>PROJECT_DATA.modules.flatMap(m=>m.tasks);
+const pct=(n,d)=>d?Math.round(n/d*100):0;
+function moduleStats(m){const done=m.tasks.filter(t=>t.done).length;return{done,total:m.tasks.length,pct:pct(done,m.tasks.length)}}
+function renderKpis(){const tasks=allTasks(),done=tasks.filter(t=>t.done).length,verified=tasks.filter(t=>t.verified).length,overall=pct(done,tasks.length);document.getElementById('kpis').innerHTML=`<div class="card kpi"><div class="kpi-label">总完成率</div><div class="kpi-value">${overall}%</div><div class="bar"><i style="width:${overall}%"></i></div></div><div class="card kpi"><div class="kpi-label">已完成 / 总任务数</div><div class="kpi-value">${done} / ${tasks.length}</div><small>严格按 done 字段汇总</small></div><div class="card kpi"><div class="kpi-label">当前里程碑</div><div class="kpi-value">M0 → M1</div><small>底座收口，准备垂直闭环</small></div><div class="card kpi"><div class="kpi-label">已实测验证项</div><div class="kpi-value">${verified}</div><small>带明确 evidence 的条目</small></div>`}
+function renderRoadmap(){document.getElementById('roadmap').innerHTML=PROJECT_DATA.milestones.map((m,i)=>`<article class="card mile ${i===0?'active':i===1?'next':'future'}"><strong>${m.id} · ${m.name}</strong><div class="module-meta">${m.version}</div><p>${m.deliverable}</p><span class="state">${m.state}</span></article>`).join('')}
+function renderArchitecture(){document.getElementById('architecture').innerHTML=PROJECT_DATA.architecture.map((a,i)=>{const tasks=a.modules.flatMap(id=>PROJECT_DATA.modules[id].tasks);const done=tasks.filter(t=>t.done).length;const p=pct(done,tasks.length);return `<div class="flow"><button class="card arch" data-anchor="${a.anchor}"><div class="num">TIER 0${i+1}</div><h3>${a.title}</h3><p>${a.desc}</p><div class="pct">${p}%</div><div class="bar"><i style="width:${p}%"></i></div></button></div>`}).join('');document.querySelectorAll('[data-anchor]').forEach(b=>b.addEventListener('click',()=>document.getElementById(b.dataset.anchor)?.scrollIntoView({behavior:'smooth',block:'start'})))}
+function matches(m){const q=state.query.toLowerCase();return m.tasks.some(t=>(!q||`${m.title} ${m.subtitle} ${t.text} ${t.milestone}`.toLowerCase().includes(q))&&(state.filter==='all'||state.filter==='done'&&t.done||state.filter==='todo'&&!t.done||state.filter==='base'&&['M0','M1','M2'].includes(t.milestone)||state.filter==='priority'&&t.milestone==='M3'))}
+function renderModules(){let shown=0;document.getElementById('modules').innerHTML=PROJECT_DATA.modules.map(m=>{if(!matches(m))return '';shown++;const s=moduleStats(m);const rows=m.tasks.filter(t=>{const q=state.query.toLowerCase();return(!q||`${m.title} ${m.subtitle} ${t.text} ${t.milestone}`.toLowerCase().includes(q))&&(state.filter==='all'||state.filter==='done'&&t.done||state.filter==='todo'&&!t.done||state.filter==='base'&&['M0','M1','M2'].includes(t.milestone)||state.filter==='priority'&&t.milestone==='M3')}).map(t=>`<div class="task ${t.done?'done':''}"><span class="check">${t.done?'✓':''}</span><span class="task-text">${t.text}${t.evidence?` <span class="verified">· ${t.evidence}</span>`:''}</span><span class="task-tag">${t.milestone}${t.verified?' · 已验证':''}</span></div>`).join('');return `<article class="card module" id="module-${m.id}"><div class="module-head" data-toggle="${m.id}"><div class="module-title"><span class="module-index">${m.id}</span><div><h3>${m.title}</h3><div class="module-meta">${m.subtitle}</div></div></div><span class="module-meta">⌄</span></div><div class="module-body"><div class="module-progress"><div class="bar"><i style="width:${s.pct}%"></i></div><b>${s.done}/${s.total} · ${s.pct}%</b></div><div class="tasks">${rows}</div></div></article>`}).join('')||'<div class="empty">没有匹配的任务。试试换一个筛选条件或关键词。</div>';document.getElementById('resultCount').textContent=`显示 ${shown} / ${PROJECT_DATA.modules.length} 个模块`;
+ document.querySelectorAll('[data-toggle]').forEach(h=>h.addEventListener('click',()=>h.parentElement.classList.toggle('collapsed')))}
+document.querySelectorAll('.filters button[data-filter]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.filters button[data-filter]').forEach(x=>x.classList.remove('active'));b.classList.add('active');state.filter=b.dataset.filter;renderModules()}));document.getElementById('search').addEventListener('input',e=>{state.query=e.target.value;renderModules()});document.getElementById('expandAll').addEventListener('click',()=>document.querySelectorAll('.module').forEach(m=>m.classList.remove('collapsed')));document.getElementById('collapseAll').addEventListener('click',()=>document.querySelectorAll('.module').forEach(m=>m.classList.add('collapsed')));
+const lightbox=document.getElementById('lightbox'),evidenceImage=document.getElementById('evidenceImage');evidenceImage.addEventListener('click',()=>{document.getElementById('lightboxImage').src=evidenceImage.src;lightbox.classList.add('open')});document.getElementById('closeLightbox').addEventListener('click',()=>lightbox.classList.remove('open'));lightbox.addEventListener('click',e=>{if(e.target===lightbox)lightbox.classList.remove('open')});document.addEventListener('keydown',e=>{if(e.key==='Escape')lightbox.classList.remove('open')});
+renderKpis();renderRoadmap();renderArchitecture();renderModules();
+</script>
+</body></html>
+
