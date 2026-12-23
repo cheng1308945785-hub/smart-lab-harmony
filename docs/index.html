@@ -28,7 +28,7 @@
 <section class="section" id="details"><div class="section-head"><div><h2>详细模块</h2><p id="resultCount"></p></div></div>
 <div class="filters"><button class="active" data-filter="all">全部</button><button data-filter="done">已完成</button><button data-filter="todo">未完成</button><button data-filter="base">M0-M2 基础必做</button><button data-filter="priority">M3 二阶段冲优</button><input id="search" type="search" placeholder="搜索任务、模块或关键词…"><button id="expandAll">全部展开</button><button id="collapseAll">全部折叠</button></div>
 <div class="modules" id="modules"></div></section>
-<section class="section bottom-grid"><div class="card evidence"><div class="section-head"><div><h2>已验证证据</h2><p>Day 1 模拟器明文 HTTP 通关截图</p></div></div><img id="evidenceImage" src="evidence/day01/m0_emulator_http_pass.png" alt="M0 模拟器 HTTP 通关证据截图"><div class="caption">点击图片放大。相对路径在本地打开和 GitHub Pages /docs 均可用。</div></div>
+<section class="section bottom-grid"><div class="card evidence"><div class="section-head"><div><h2>已验证证据</h2><p>MatePad 11.5 S (SLG-W50, API 26.0.1) 真机明文 HTTP 通关截图（2800×1840）</p></div></div><img id="evidenceImage" src="evidence/day01/m0_tablet_http_pass.jpeg" alt="MatePad 11.5 S 真机 HTTP 通关证据截图"><div class="caption">点击图片放大。通过 hdc rport 实机联调秒出 HTTP 200 与实时温湿度（相对路径在本地和 GitHub Pages 均可用）。</div></div>
 <div class="card scoring"><h2>课程评分与红线</h2><div class="weights"><div class="weight-row"><span>实习总结文档</span><div class="weight-bar"><i style="width:40%;background:#0A59F7"></i></div><b>40%</b></div><div class="weight-row"><span>实习任务成果</span><div class="weight-bar"><i style="width:30%;background:#10B981"></i></div><b>30%</b></div><div class="weight-row"><span>现场答辩</span><div class="weight-bar"><i style="width:30%;background:#D97706"></i></div><b>30%</b></div></div><div class="redlines"><div class="redline"><b>01</b> 按时提交占 10%，不要把截止时间当建议。</div><div class="redline"><b>02</b> 严禁误删 <code>MyApplication2</code> 模拟器镜像。</div><div class="redline"><b>03</b> 严禁带电热插拔子板。</div><div class="redline"><b>04</b> 严禁提交 <code>.env</code> 与签名证书。</div></div></div></section>
 <div class="foot">数据口径：HANDOFF.md · docs/总体系统规划书.md · 仅展示已明确核验的项目状态</div>
 </div>
@@ -73,9 +73,9 @@ const PROJECT_DATA={
    {text:'二阶段冲优：部署本地 Mosquitto MQTT Broker 并接入后端 MQTT 通道（与 REST 共用 Service 层）',milestone:'M3',done:false}
   ]},
   {id:3,title:'北向鸿蒙应用',subtitle:'HarmonyOS 26.0.1 / ArkTS Stage',tasks:[
-   {text:'官方 26.0.1 模板迁入仓库 app/（包名 com.yzu.smartlab），hvigorw assembleHap 编包实测通过',milestone:'M0',done:true,verified:true,evidence:'12.2s 编译出 .hap'},
+   {text:'官方 26.0.1 模板迁入仓库 app/（包名 com.yzu.smartlab，支持 phone + tablet），hvigorw assembleHap 编包实测通过',milestone:'M0',done:true,verified:true,evidence:'编译出 .hap'},
    {text:'配置 INTERNET 权限、network_config.json 明文 HTTP、LAB_APP HiLog 日志与 Preferences 动态服务器地址',milestone:'M0',done:true},
-   {text:'M0-实验 A 通关：Mate 90 Pro (26.0.1) 模拟器实测调通 /api/v1/health 与 /api/sensor/latest（26.4℃ / 55%）',milestone:'M0',done:true,verified:true,evidence:'截图已归档'},
+   {text:'M0-实验 A 通关：MatePad 11.5 S (SLG-W50, API 26.0.1) 真机平板 + 模拟器双端实测调通 /api/v1/health 与 /api/sensor/latest（26.4℃ / 55%）',milestone:'M0',done:true,verified:true,evidence:'2800×1840 真机截图已归档'},
    {text:'登录 / 注册页 + Token 持久化 + 全局路由守卫（未登录自动拦截跳登录页）',milestone:'M1',done:false},
    {text:'实时驾驶舱首页（设备在线/离线状态、温湿度/烟雾/PIR 多源卡片、前后台自适应轮询）',milestone:'M1',done:false},
    {text:'远程控制页（蜂鸣器/RGB/OLED + 二次确认 + 五态回执机）',milestone:'M1',done:false},
@@ -92,7 +92,7 @@ const PROJECT_DATA={
    {text:'二阶段冲优：升级 MQTT + LWT 遗嘱离线 + 断网指数退避重连 + 多子板统一通用固件',milestone:'M3',done:false}
   ]},
   {id:5,title:'联调测试、工程文档与答辩交付',subtitle:'总分 70% 大头',tasks:[
-   {text:'Day 1 模拟器明文 HTTP 通关证据截图归档（docs/evidence/day01/m0_emulator_http_pass.png）',milestone:'M0',done:true,verified:true},
+   {text:'Day 1 模拟器与 MatePad 11.5 S 真机明文 HTTP 通关证据截图归档（docs/evidence/day01/）',milestone:'M0',done:true,verified:true},
    {text:'10 项必测验收矩阵实测（主流程/权限拦截/断网自治/断网重连/超时防重/手动自动冲突/告警去风暴/I2C恢复/30分钟压测/冷启动复现）',milestone:'M3',done:false},
    {text:'4 份团队工程说明书（项目计划表 3%、需求分析 4.5%、系统设计 4.5%、数据库设计 3%）',milestone:'M2',done:false},
    {text:'个人实习日记（20%）+ 个人实习报告（20%，冲优硬门槛 ≥5000 字，每人独立撰写）',milestone:'M3',done:false},

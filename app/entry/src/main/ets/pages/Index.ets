@@ -11,6 +11,17 @@ struct Index {
   @State sensorText: string = '尚未拉取';
   @State errorText: string = '';
 
+  private formatError(error: Object): string {
+    if (error instanceof Error) {
+      return error.message;
+    }
+    try {
+      return JSON.stringify(error);
+    } catch {
+      return String(error);
+    }
+  }
+
   private async testHealth(): Promise<void> {
     this.loading = true;
     this.busyAction = 'health';
@@ -19,7 +30,7 @@ struct Index {
       const result = await checkHealth(this.serverUrl.trim());
       this.healthText = `HTTP ${result.statusCode} · ${result.ok ? '成功' : '服务返回失败'}\n状态：${result.data.status}\n模式：${result.data.mode}\n数据库：${result.data.db}\n服务时间：${result.serverTime || '未提供'}\nTrace ID：${result.traceId || '未提供'}`;
     } catch (error) {
-      this.errorText = `健康检查失败：${String(error)}`;
+      this.errorText = `健康检查失败：${this.formatError(error as Object)}`;
       this.healthText = '请求未完成';
     } finally {
       this.loading = false;
@@ -35,7 +46,7 @@ struct Index {
       const result = await fetchLatestSensor(this.serverUrl.trim(), 'lab001');
       this.sensorText = `HTTP ${result.statusCode}\n设备：${result.deviceId}\n温度：${result.temperatureC} °C\n湿度：${result.humidityPct} %\n采样时间：${result.sampledAt}`;
     } catch (error) {
-      this.errorText = `实时数据请求失败：${String(error)}`;
+      this.errorText = `实时数据请求失败：${this.formatError(error as Object)}`;
       this.sensorText = '请求未完成';
     } finally {
       this.loading = false;

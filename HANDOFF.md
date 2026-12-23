@@ -62,9 +62,17 @@
 - [x] 已实锤确认硬件套件：**润和 Pegasus（Hi3861V100）**，含底板、主板、环境监测板、红绿灯板、OLED 板、炫彩灯板。
 - [x] 已吃透第 01 天讲义（1～8 节全部核心要点、排错方法、Git 协作规范与自查答案，见第 7 节）。
 - [x] 已实锤核查本机鸿蒙环境（`C:\Users\cheng\DevEcoStudioProjects\MyApplication1`）：**DevEco Studio `26.0.1.450`，SDK `26.0.1`（`runtimeOS: "HarmonyOS"`，纯血鸿蒙 Stage 模型 `@kit.*`）**；本机 RAM 15.2GB（标称 16G）、C 盘余 432GB、`hvigorw`/`ohpm`/`node` 已在 PATH、`hdc` 位于 `C:\Program Files\Huawei\DevEco Studio\sdk\default\openharmony\toolchains\hdc.exe`。
-- [x] **双脑架构拍板定型（默认单机全栈一体部署）**：
-  - **部署模式**：**默认单台笔记本全栈部署**（DevEco `26.0.1` 模拟器 + Node.js 后端 ~50MB + MySQL ~200MB + 二阶段 Mosquitto ~10MB + USB 串口，16G 可跑、扩容内存更丝滑；随时可无痛拆分至双电脑）。
-  - **客户端运行目标**：因 SDK 为 `26.0.1` 纯血鸿蒙，用户手里的 **华为 nova 7（最高 HarmonyOS 4.x / API 9）无法安装运行本 App**，直接用本地模拟器——**经实盘核实，`Mate 90 Pro`（`26.0.1`）本地模拟器已建成**（位于 `%LOCALAPPDATA%\Huawei\Emulator\deployed\Mate 90 Pro`），⚠️ **致命红线：其系统镜像存放在 `C:\Users\cheng\DevEcoStudioProjects\MyApplication2\system-image`，切记严禁误删 `MyApplication2` 文件夹！**
+- [x] **双脑架构拍板定型（2026-12-24 变更：主用 MatePad 11.5 S 纯血鸿蒙真机平板，暂不跑本地模拟器！）**：
+  - **部署模式**：**单台笔记本全栈部署 + 真机平板客户端**（笔记本只跑 DevEco `26.0.1` + Node.js 后端 ~50MB + MySQL 8.0.45 ~200MB + 二阶段 Mosquitto ~10MB + WSL2 编译/HiBurn 串口；**暂不启动本地鸿蒙模拟器，彻底解放 16GB 内存**）。
+  - **★ 客户端真机目标（已实拍核实，优先级最高）**：**`HUAWEI MatePad 11.5 S 灵动款 (SLG-W50)`**
+    - 实拍规格：**HarmonyOS `7.0.0`**（`7.0.0.130 SP8`）、**`HongMeng Kernel 1.13.0`**、**API 版本 `26.0.1`**（与本机 DevEco `26.0.1` 100% 精确匹配！）、12GB RAM、2800×1840 11.5 寸大屏。
+    - **新窗口立刻要做的平板迁移与测试事项**：
+      1. 修改 `app/entry/src/main/module.json5`：将 `"deviceTypes": ["phone"]` 改为 **`["phone", "tablet"]`**（否则拒装到平板）；
+      2. 协助用户开启平板开发者模式（关于本机连点软件版本 7 次）+ **USB 调试**，数据线连电脑后用 `hdc list targets` 确认识别 `SLG-W50`；
+      3. 在 DevEco `Signing Configs` 勾选 **`Automatically generate signature`**（华为账号真机调试自动签名；仅装测试 `.hap`，不刷机不伤平板任何原有数据）；
+      4. 将现有 `app/` M0 连通页装上平板真机实测：验证平板在局域网 / nova 7 2.4GHz 热点下通过明文 HTTP 访问本机 `GET /api/v1/health` 与 `/api/sensor/latest`（严禁填 `localhost`，且确认 Windows 防火墙放行端口 `3000`）；
+      5. 后续 M1 页面按 **2800×1840 横屏大屏** 做响应式多列驾驶舱适配（兼容 `phone + tablet`）。
+    - *备胎保留*：本机已建好的 `Mate 90 Pro (26.0.1)` 本地模拟器（镜像在 `C:\Users\cheng\DevEcoStudioProjects\MyApplication2\system-image`，**仍切记勿误删 `MyApplication2`**）当前暂不使用，仅留作平板不在手边时的备用。
   - **南向编译环境方案（已拍板）**：采用**本机自行安装 `WSL2 + Ubuntu 22.04`** 负责编译 Hi3861 固件（源码放 WSL 原生目录 `~/hi3861_src` 以保证编译速度，编出的 `.bin` 拷贝至 Windows 目录），**Windows 端用 HiBurn 负责串口烧录**（零 Hyper-V 冲突，不与 DevEco 模拟器抢内存；避免使用 Ubuntu 24.04 以防 Python 3.12 兼容老 `hb/scons` 工具链报错）。
   - **接口兼容约定**：M0 Mock 与正式后端同时挂载 **Day 1 课件路由 `GET /api/sensor/latest?deviceId=lab001`** 与 **正式 REST 路由 `GET /api/v1/devices/:deviceId/telemetry/latest`**（别名复用同一处理函数），兼容作业与正式架构。
   - **网络拓扑**：用 **华为 nova 7 开 2.4GHz 个人热点** 当专属局域网（彻底避开校园网 AP 隔离，且匹配 Hi3861 仅支持 2.4GHz Wi-Fi）。
@@ -79,10 +87,11 @@
 - [x] 已建立公开 Monorepo GitHub 仓库：`https://github.com/cheng1308945785-hub/smart-lab-harmony`（初始 Tag `v0.1-m0-init`），落地 `README.md`、`.gitignore`、`.env.example`、`docs/CONTRACT.md`、`backend/sql/init.sql`（已将 `telemetry` 升级为复合主键 `(sample_id, sensor_key)`）、零依赖 `backend/mock/server.mjs`（4 组自动化测试全过）。
 - [x] **M0-实验 A（明文 HTTP 通路实测）一次通过**：已将官方 `HarmonyOS 26.0.1` 模板迁入 `app/`，配齐 `INTERNET` 权限、`network_config.json`、`LAB_APP` 日志与 M0 连通页，`hvigorw assembleHap` 12.2s 编包通过；`Mate 90 Pro (26.0.1)` 本地模拟器实测调通本机 `10.135.12.68:3000` 的 `/api/v1/health` 与 `/api/sensor/latest`，截图已归档至 `docs/evidence/day01/m0_emulator_http_pass.png`。
 - [x] **本机 MySQL 8.0.45 实测就绪**：已免弹窗安装官方绿色版至 `C:\Users\cheng\Tools\mysql-8.0.45-winx64`（`bin` 已加入用户 PATH，带 `start-mysql.cmd` / `stop-mysql.cmd`，`my.ini` 锁死 `127.0.0.1:3306` + `utf8mb4` + `default-time-zone=+00:00` + Strict Mode + 128M Buffer Pool）。已成功导入 `backend/sql/init.sql`，8 张表 + 种子数据 + 复合主键 `(sample_id, sensor_key)` 批量写库全部实测通过；本地 `.env` 已配置且经 `git check-ignore` 确认不入库。
+- [x] **★ MatePad 11.5 S (`SLG-W50`, HarmonyOS 7.0.0 / API 26.0.1) 真机平板实测通关（2026-12-24）**：已将 `app/entry/src/main/module.json5` 扩展为 `["phone", "tablet"]`、修好 `Index.ets` 真实错误码显示、将 `app/.sign/` 加入 `.gitignore` 严防签名泄密；实测发现校园网 `10.135.x.x` 存在 AP 隔离（平板 `ping` 笔记本 100% 丢包），采用 `hdc -t 73ZUN26121G08744 rport tcp:3000 tcp:3000` 打通 USB 反向通道后，平板访问 `http://127.0.0.1:3000` 秒出 `/api/v1/health` 与 `/api/sensor/latest`（`26.4 °C / 55 %`），2800×1840 实机截图已归档至 `docs/evidence/day01/m0_tablet_http_pass.jpeg`（后续脱离 USB 无线联调走 nova 7 2.4GHz 热点 + 放行防火墙端口 `3000`/`1883`）。
 - [ ] 待安装 **WSL2 + Ubuntu 22.04**（Hi3861 编译环境，需管理员 UAC 授权并大概率重启一次 Windows）。
-- [ ] M0 实测任务 B：实测 nova 7 2.4GHz 热点下本机与 Hi3861 互通无隔离（防火墙放行 `3000`/`1883`）。
+- [ ] M0 实测任务 B：实测 nova 7 2.4GHz 热点下笔记本、MatePad 11.5 S 平板、Hi3861 三方互通无隔离（防火墙放行 `3000`/`1883`）。
 - [ ] M0 实测任务 C：通电前花 30 秒对照手头子板背面丝印复核引脚，确认 Hi3861 烧录工具包（HiBurn）。
-- [ ] 下一步：装好 MySQL 8.0 + WSL2 Ubuntu 22.04 后，立刻进入 **M1 最小垂直闭环（正式后端写库 + App 登录/驾驶舱/控制 + Hi3861 ENV 板联调）**。
+- [ ] 下一步：平板真机测试跑通 + WSL2 Ubuntu 22.04 装好后，立刻进入 **M1 最小垂直闭环（正式后端写库 + 平板真机登录/大屏驾驶舱/控制 + Hi3861 ENV 板联调）**。
 
 ## 7. 第 01 天讲义精要、协作规范与自查归档（2026-12-23 补充）
 

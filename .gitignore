@@ -12,6 +12,7 @@
 *.csr
 *.keystore
 *.jks
+**/.sign/
 local.properties
 
 # ==========================================
