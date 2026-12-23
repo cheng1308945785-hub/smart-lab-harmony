@@ -88,10 +88,11 @@
 - [x] **M0-实验 A（明文 HTTP 通路实测）一次通过**：已将官方 `HarmonyOS 26.0.1` 模板迁入 `app/`，配齐 `INTERNET` 权限、`network_config.json`、`LAB_APP` 日志与 M0 连通页，`hvigorw assembleHap` 12.2s 编包通过；`Mate 90 Pro (26.0.1)` 本地模拟器实测调通本机 `10.135.12.68:3000` 的 `/api/v1/health` 与 `/api/sensor/latest`，截图已归档至 `docs/evidence/day01/m0_emulator_http_pass.png`。
 - [x] **本机 MySQL 8.0.45 实测就绪**：已免弹窗安装官方绿色版至 `C:\Users\cheng\Tools\mysql-8.0.45-winx64`（`bin` 已加入用户 PATH，带 `start-mysql.cmd` / `stop-mysql.cmd`，`my.ini` 锁死 `127.0.0.1:3306` + `utf8mb4` + `default-time-zone=+00:00` + Strict Mode + 128M Buffer Pool）。已成功导入 `backend/sql/init.sql`，8 张表 + 种子数据 + 复合主键 `(sample_id, sensor_key)` 批量写库全部实测通过；本地 `.env` 已配置且经 `git check-ignore` 确认不入库。
 - [x] **★ MatePad 11.5 S (`SLG-W50`, HarmonyOS 7.0.0 / API 26.0.1) 真机平板实测通关（2026-12-24）**：已将 `app/entry/src/main/module.json5` 扩展为 `["phone", "tablet"]`、修好 `Index.ets` 真实错误码显示、将 `app/.sign/` 加入 `.gitignore` 严防签名泄密；实测发现校园网 `10.135.x.x` 存在 AP 隔离（平板 `ping` 笔记本 100% 丢包），采用 `hdc -t 73ZUN26121G08744 rport tcp:3000 tcp:3000` 打通 USB 反向通道后，平板访问 `http://127.0.0.1:3000` 秒出 `/api/v1/health` 与 `/api/sensor/latest`（`26.4 °C / 55 %`），2800×1840 实机截图已归档至 `docs/evidence/day01/m0_tablet_http_pass.jpeg`（后续脱离 USB 无线联调走 nova 7 2.4GHz 热点 + 放行防火墙端口 `3000`/`1883`）。
+- [x] **★ M1/M2 正式后端（Node.js TS + Express + MySQL 8.0）实测通关（2026-12-24）**：已在 `backend/src/` 完成完整分层实现（`config/env.ts`、`db/pool.ts`、`middleware/envelope.ts`、`middleware/auth.ts`、`services/labService.ts`、`routes/api.ts`、`app.ts`、`index.ts`），全面对齐 `docs/CONTRACT.md` 与 `backend/sql/init.sql`；实测排掉 `mysql2` `allowPublicKeyRetrieval`、`alarms` INSERT 列数与 `LIMIT` 预编译 3 处真库坑，`tsc` 严格编译通过、真实 MySQL 8.0.45 端到端集成测试（`npm test`）与旧 Mock 4 组测试（`npm run test:mock`）全部通过。
 - [ ] 待安装 **WSL2 + Ubuntu 22.04**（Hi3861 编译环境，需管理员 UAC 授权并大概率重启一次 Windows）。
 - [ ] M0 实测任务 B：实测 nova 7 2.4GHz 热点下笔记本、MatePad 11.5 S 平板、Hi3861 三方互通无隔离（防火墙放行 `3000`/`1883`）。
 - [ ] M0 实测任务 C：通电前花 30 秒对照手头子板背面丝印复核引脚，确认 Hi3861 烧录工具包（HiBurn）。
-- [ ] 下一步：平板真机测试跑通 + WSL2 Ubuntu 22.04 装好后，立刻进入 **M1 最小垂直闭环（正式后端写库 + 平板真机登录/大屏驾驶舱/控制 + Hi3861 ENV 板联调）**。
+- [ ] 下一步：升级 `app/` 为 **MatePad 11.5 S 真机 M1 大屏应用**（登录/注册路由拦截 + 2800×1840 横屏实时驾驶舱 + 带五态回执的远程控制 + 阈值/告警/历史），直连已通的正式 MySQL 后端实测！
 
 ## 7. 第 01 天讲义精要、协作规范与自查归档（2026-12-23 补充）
 
