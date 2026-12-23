@@ -78,7 +78,8 @@
 - [x] 已完成双脑联合评审并更新完整《总体系统规划书》：`docs/总体系统规划书.md`。
 - [x] 已建立公开 Monorepo GitHub 仓库：`https://github.com/cheng1308945785-hub/smart-lab-harmony`（初始 Tag `v0.1-m0-init`），落地 `README.md`、`.gitignore`、`.env.example`、`docs/CONTRACT.md`、`backend/sql/init.sql`（已将 `telemetry` 升级为复合主键 `(sample_id, sensor_key)`）、零依赖 `backend/mock/server.mjs`（4 组自动化测试全过）。
 - [x] **M0-实验 A（明文 HTTP 通路实测）一次通过**：已将官方 `HarmonyOS 26.0.1` 模板迁入 `app/`，配齐 `INTERNET` 权限、`network_config.json`、`LAB_APP` 日志与 M0 连通页，`hvigorw assembleHap` 12.2s 编包通过；`Mate 90 Pro (26.0.1)` 本地模拟器实测调通本机 `10.135.12.68:3000` 的 `/api/v1/health` 与 `/api/sensor/latest`，截图已归档至 `docs/evidence/day01/m0_emulator_http_pass.png`。
-- [ ] 本机基础设施补齐：安装 **MySQL 8.0**（导入 `backend/sql/init.sql` 实测）与 **WSL2 + Ubuntu 22.04**（Hi3861 编译环境）。
+- [x] **本机 MySQL 8.0.45 实测就绪**：已免弹窗安装官方绿色版至 `C:\Users\cheng\Tools\mysql-8.0.45-winx64`（`bin` 已加入用户 PATH，带 `start-mysql.cmd` / `stop-mysql.cmd`，`my.ini` 锁死 `127.0.0.1:3306` + `utf8mb4` + `default-time-zone=+00:00` + Strict Mode + 128M Buffer Pool）。已成功导入 `backend/sql/init.sql`，8 张表 + 种子数据 + 复合主键 `(sample_id, sensor_key)` 批量写库全部实测通过；本地 `.env` 已配置且经 `git check-ignore` 确认不入库。
+- [ ] 待安装 **WSL2 + Ubuntu 22.04**（Hi3861 编译环境，需管理员 UAC 授权并大概率重启一次 Windows）。
 - [ ] M0 实测任务 B：实测 nova 7 2.4GHz 热点下本机与 Hi3861 互通无隔离（防火墙放行 `3000`/`1883`）。
 - [ ] M0 实测任务 C：通电前花 30 秒对照手头子板背面丝印复核引脚，确认 Hi3861 烧录工具包（HiBurn）。
 - [ ] 下一步：装好 MySQL 8.0 + WSL2 Ubuntu 22.04 后，立刻进入 **M1 最小垂直闭环（正式后端写库 + App 登录/驾驶舱/控制 + Hi3861 ENV 板联调）**。
