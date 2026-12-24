@@ -20,3 +20,5 @@ export interface CommandCreate { actuatorKey: string; desiredState: DesiredState
 export interface CommandReceipt { cmdId: string; deviceId: string; actuatorKey: string; desiredState: DesiredState; status: string; createdAt: string; expiresAt: string; }
 export interface CommandDetail extends CommandReceipt { sentAt: string | null; completedAt: string | null; resultCode: string | null; resultMessage: string | null; actualState: Record<string, Object> | null; }
 export interface EventLog { eventId: number; occurredAt: string; level: string; actorType: string; actorId: string; deviceId: string | null; traceId: string; eventType: string; message: string; details: Record<string, Object> | null; }
+
+export interface DeviceTelemetrySnapshot { latest: LatestTelemetry[]; points: TelemetryPoint[]; updated: string; error: string; chartError: boolean; }

@@ -1,7 +1,7 @@
-import { FAST_ANIM, SPRING_ANIM, pressScale, touchKey, tabPageTransition } from '../common/motion';
-import { Device, LatestTelemetry, Alarm, TelemetryPoint } from '../models/types';
-import { fetchDevices, fetchLatest, fetchHistory } from '../services/HttpClient';
-import { formatBeijingTime } from '../common/config';
+import { FAST_ANIM, SPRING_ANIM, pressScale, touchKey, tabPageTransition,
+  panelExpandTransition, modalBackdropTransition, modalCardTransition } from '../common/motion';
+import { Device, LatestTelemetry, Alarm, DeviceTelemetrySnapshot } from '../models/types';
+import { formatBeijingTime, formatRefreshSeconds } from '../common/config';
 import { THEME, Chip, sensorName, qualityLabel } from '../common/theme';
 import { TrendChartCanvas } from '../components/TrendChartCanvas';
 
@@ -20,44 +20,31 @@ const SENSORS: SensorTile[] = [
 ];
 
 const COLORFUL_SENSORS: SensorTile[] = [SENSORS[4], SENSORS[3], SENSORS[0], SENSORS[1], SENSORS[2]];
+const REFRESH_PRESETS: number[] = [1000, 2500, 5000, 10000];
 
 @Component
 export struct DashboardView {
-  @StorageProp('appInForeground') foreground: boolean = true;
-  @Prop @Watch('deviceChanged') selectedDevice: string = 'lab001';
+  @StorageProp('networkOffline') networkOffline: boolean = false;
+  @Prop selectedDevice: string = '';
+  @Prop devices: Device[] = [];
+  @Prop snapshot: DeviceTelemetrySnapshot = { latest: [], points: [], updated: '--', error: '', chartError: false };
   @Prop alarms: Alarm[] = [];
   @Prop alarmReady: boolean = false;
+  @Prop loading: boolean = false;
+  @Prop refreshIntervalMs: number = 2500;
   onSelect: (id: string) => void = () => {};
   onRefresh: () => void = () => {};
   onNavigateTab: (key: string) => void = () => {};
-  @StorageProp('networkOffline') @Watch('networkChanged') networkOffline: boolean = false;
+  onSetRefreshInterval: (ms: number) => void = () => {};
+  onSetDeviceOrder: (order: string[]) => void = () => {};
   @State pressed: string = '';
-  @State devices: Device[] = [];
-  @State latest: LatestTelemetry[] = [];
-  @State points: TelemetryPoint[] = [];
-  @State loading: boolean = false;
-  @State error: string = '';
-  @State chartError: boolean = false;
-  @State updated: string = '--';
   @State compact: boolean = true;
-  private timer: number = -1;
-  private generation: number = 0;
+  @State quickPicker: boolean = false;
+  @State orderPicker: boolean = false;
+  @State customSeconds: string = '2.5';
 
-  aboutToAppear(): void {
-    this.refresh();
-    this.timer = setInterval(() => {
-      if (this.foreground && !this.loading) this.refresh();
-    }, 5000);
-  }
-
-  aboutToDisappear(): void {
-    this.generation++;
-    clearInterval(this.timer);
-  }
-
-  networkChanged(): void {
-    // Index owns the backoff timer. Refresh immediately after a successful probe.
-    if (!this.networkOffline && this.foreground && !this.loading) this.refresh();
+  private device(): Device | undefined {
+    return this.devices.find((d: Device) => d.deviceId === this.selectedDevice);
   }
 
   private colorful(): boolean {
@@ -65,56 +52,8 @@ export struct DashboardView {
     return profile ? profile === 'COLORFUL' : this.selectedDevice === 'lab002';
   }
 
-  deviceChanged(): void {
-    this.generation++;
-    this.loading = false;
-    this.latest = [];
-    this.points = [];
-    this.updated = '--';
-    this.error = '';
-    this.chartError = false;
-    this.refresh();
-  }
-
-  private async refresh(): Promise<void> {
-    if (this.networkOffline) return;
-    const id: string = this.selectedDevice;
-    const seq: number = ++this.generation;
-    this.loading = true;
-    this.loadTrend(id, seq);
-    try {
-      const devices = await fetchDevices();
-      if (seq !== this.generation) return;
-      this.devices = devices.data ?? [];
-      const latest = await fetchLatest(id);
-      if (seq !== this.generation) return;
-      this.latest = latest.data ?? [];
-      this.updated = formatBeijingTime(new Date().toISOString()).slice(-8);
-      this.error = '';
-    } catch (error) {
-      if (seq === this.generation) this.error = '刷新失败，已显示的数据可能过期';
-    } finally {
-      if (seq === this.generation) this.loading = false;
-    }
-  }
-
-  private async loadTrend(id: string, seq: number): Promise<void> {
-    try {
-      const response = await fetchHistory(id, this.colorful() ? 'light' : 'temp', 30);
-      if (seq !== this.generation) return;
-      this.points = response.data ?? [];
-      this.chartError = false;
-    } catch (error) {
-      if (seq === this.generation) this.chartError = true;
-    }
-  }
-
-  private device(): Device | undefined {
-    return this.devices.find((d: Device) => d.deviceId === this.selectedDevice);
-  }
-
   private point(key: string): LatestTelemetry | undefined {
-    return this.latest.find((p: LatestTelemetry) => p.sensorKey === key);
+    return this.snapshot.latest.find((p: LatestTelemetry) => p.sensorKey === key);
   }
 
   private formatReading(key: string, value?: number): string {
@@ -124,8 +63,29 @@ export struct DashboardView {
   }
 
   private safe(): boolean {
-    return !this.networkOffline && this.alarmReady && !this.error && this.device()?.status === 'online' &&
-      this.latest.length > 0 && this.latest.every((p: LatestTelemetry) => p.quality === 'ok');
+    return !this.networkOffline && this.alarmReady && this.snapshot.error.length === 0 &&
+      this.device()?.status === 'online' && this.snapshot.latest.length > 0 &&
+      this.snapshot.latest.every((p: LatestTelemetry) => p.quality === 'ok');
+  }
+
+  private pinTop(deviceId: string): void {
+    const order: string[] = this.devices.map((d: Device) => d.deviceId);
+    const idx: number = order.indexOf(deviceId);
+    if (idx > 0) {
+      order.splice(idx, 1);
+      order.unshift(deviceId);
+      this.onSetDeviceOrder(order);
+    }
+  }
+
+  private moveDevice(index: number, delta: number): void {
+    const target: number = index + delta;
+    const order: string[] = this.devices.map((d: Device) => d.deviceId);
+    if (target < 0 || target >= order.length) return;
+    const tmp: string = order[target];
+    order[target] = order[index];
+    order[index] = tmp;
+    this.onSetDeviceOrder(order);
   }
 
   @Builder
@@ -144,17 +104,56 @@ export struct DashboardView {
                 if (d.deviceId === this.selectedDevice) return;
                 this.getUIContext().animateTo(SPRING_ANIM, () => { this.onSelect(d.deviceId); });
               })
-          })
+          }, (d: Device) => d.deviceId + ':' + d.status)
         }
       }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).layoutWeight(1).align(Alignment.Start)
-      Button('刷新').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).width(68).enabled(!this.loading && !this.networkOffline)
+      Button('排序').height(40).fontSize(13).fontColor(THEME.secondary).backgroundColor(THEME.surface)
+        .padding({ left: 12, right: 12 })
+        .scale(pressScale('secondary', this.pressed === 'order')).animation(FAST_ANIM)
+        .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'order', this.pressed); })
+        .onClick(() => { this.orderPicker = true; })
+      Button('刷新').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).width(68)
+        .enabled(!this.networkOffline)
         .scale(pressScale('secondary', this.pressed === 'refresh')).animation(FAST_ANIM)
         .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'refresh', this.pressed); })
-        .onClick(() => {
-          this.onRefresh();
-          this.refresh();
-        })
-    }.width(this.compact ? '100%' : 326)
+        .onClick(() => { this.onRefresh(); })
+    }.width(this.compact ? '100%' : 420)
+  }
+
+  @Builder
+  refreshBar() {
+    Column({ space: 10 }) {
+      Row({ space: 8 }) {
+        ForEach(REFRESH_PRESETS, (ms: number) => {
+          Button(formatRefreshSeconds(ms) + '秒')
+            .height(34).fontSize(13).layoutWeight(1).borderRadius(THEME.pill)
+            .backgroundColor(this.refreshIntervalMs === ms ? THEME.primary : THEME.muted)
+            .fontColor(this.refreshIntervalMs === ms ? THEME.surface : THEME.secondary)
+            .onClick(() => {
+              this.customSeconds = formatRefreshSeconds(ms);
+              this.onSetRefreshInterval(ms);
+              this.getUIContext().animateTo(SPRING_ANIM, () => { this.quickPicker = false; });
+            })
+        }, (ms: number) => String(ms))
+      }.width('100%')
+      Row({ space: 8 }) {
+        TextInput({ text: this.customSeconds, placeholder: '自定义 1~60 秒' })
+          .type(InputType.Normal).height(38).fontSize(14).fontColor(THEME.ink)
+          .backgroundColor(THEME.muted).borderRadius(THEME.inner).layoutWeight(1)
+          .onChange((v: string) => { this.customSeconds = v; })
+        Button('应用').height(38).fontSize(13).padding({ left: 16, right: 16 })
+          .backgroundColor(THEME.primary).fontColor(THEME.surface).borderRadius(THEME.inner)
+          .onClick(() => {
+            const sec: number = Number(this.customSeconds.trim());
+            if (Number.isFinite(sec) && sec >= 1 && sec <= 60) {
+              this.onSetRefreshInterval(sec * 1000);
+              this.getUIContext().animateTo(SPRING_ANIM, () => { this.quickPicker = false; });
+            }
+          })
+      }.width('100%')
+    }.width('100%').constraintSize({ maxWidth: 420 }).padding(14)
+      .backgroundColor(THEME.surface).borderRadius(THEME.card).shadow(THEME.shadow)
+      .transition(panelExpandTransition())
   }
 
   @Builder
@@ -162,14 +161,15 @@ export struct DashboardView {
     if (this.alarms.length > 0) {
       Column({ space: 10 }) {
         Row({ space: 6 }) {
-          Text(this.alarms.length + ' 条活跃告警').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).fontColor(THEME.critical).layoutWeight(1)
+          Text(this.alarms.length + ' 条活跃告警').fontSize(17).fontWeight(FontWeight.Bold)
+            .fontColor(THEME.critical).layoutWeight(1)
           Button('前往处理 →').fontSize(14).height(40).backgroundColor(THEME.critical).fontColor(THEME.surface)
             .scale(pressScale('card', this.pressed === 'hero')).animation(FAST_ANIM)
             .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'hero', this.pressed); })
             .onClick(() => { this.onNavigateTab('alarms'); })
         }.width('100%')
-        Text((this.alarmReady ? '' : '上次同步 · ') + this.alarms[0].message).fontSize(13).fontColor(THEME.secondary).maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text((this.alarmReady ? '' : '上次同步 · ') + this.alarms[0].message).fontSize(13).fontColor(THEME.secondary)
+          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
       }.width('100%').padding(20).alignItems(HorizontalAlign.Start).backgroundColor(THEME.criticalTint)
         .borderRadius(THEME.card).onClick(() => { this.onNavigateTab('alarms'); })
     } else {
@@ -177,11 +177,20 @@ export struct DashboardView {
         Text(this.safe() ? '实验室环境安全 · 各项指标运行平稳' :
           (this.device()?.status === 'offline' ? '设备离线 · 仅显示历史读数' :
           (!this.alarmReady ? '告警状态待同步' : '暂无活跃告警 · 等待有效读数')))
-          .fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).fontColor(this.safe() ? THEME.safe : THEME.secondary)
+          .fontSize(17).fontWeight(FontWeight.Bold).fontColor(this.safe() ? THEME.safe : THEME.secondary)
         Flex({ wrap: FlexWrap.Wrap }) {
-          Chip(this.device()?.hardwareModel ?? '--', THEME.secondary, THEME.surface)
-          Chip((this.device()?.boardProfile ?? '--') + ' 模式', THEME.secondary, THEME.surface)
-          Chip('心跳 ' + formatBeijingTime(this.device()?.lastSeenAt ?? null).slice(-8), THEME.secondary, THEME.surface)
+          Text(this.device()?.hardwareModel ?? '--')
+            .fontSize(12).fontWeight(FontWeight.Medium).fontColor(THEME.secondary)
+            .padding({ left: 10, right: 10, top: 5, bottom: 5 }).margin({ right: 8, bottom: 6 })
+            .backgroundColor(THEME.surface).borderRadius(THEME.pill)
+          Text((this.device()?.boardProfile ?? '--') + ' 模式')
+            .fontSize(12).fontWeight(FontWeight.Medium).fontColor(THEME.secondary)
+            .padding({ left: 10, right: 10, top: 5, bottom: 5 }).margin({ right: 8, bottom: 6 })
+            .backgroundColor(THEME.surface).borderRadius(THEME.pill)
+          Text('心跳 ' + formatBeijingTime(this.device()?.lastSeenAt ?? null).slice(-8))
+            .fontSize(12).fontWeight(FontWeight.Medium).fontColor(THEME.secondary)
+            .padding({ left: 10, right: 10, top: 5, bottom: 5 }).margin({ right: 8, bottom: 6 })
+            .backgroundColor(THEME.surface).borderRadius(THEME.pill)
         }.width('100%')
       }.width('100%').padding(20).alignItems(HorizontalAlign.Start).borderRadius(THEME.card)
         .backgroundColor(this.safe() ? THEME.safeTint : THEME.surface)
@@ -208,8 +217,10 @@ export struct DashboardView {
           .fontColor(THEME.ink).maxLines(1).minFontSize(22).maxFontSize(36)
         Text(this.point(tile.key)?.unit ?? '').fontSize(16).fontColor(THEME.quiet)
       }.height(46)
-      Text(this.point(tile.key) ? formatBeijingTime(this.point(tile.key)?.receivedAt ?? null) : '等待传感器上报').fontSize(13).fontColor(THEME.secondary)
-    }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card).shadow(THEME.shadow).padding(22).alignItems(HorizontalAlign.Start)
+      Text(this.point(tile.key) ? formatBeijingTime(this.point(tile.key)?.receivedAt ?? null) : '等待传感器上报')
+        .fontSize(13).fontColor(THEME.secondary)
+    }.width('100%').padding(22).backgroundColor(THEME.surface).borderRadius(THEME.card)
+      .shadow(THEME.shadow).alignItems(HorizontalAlign.Start)
   }
 
   @Builder
@@ -223,66 +234,125 @@ export struct DashboardView {
       .onClick(() => { this.onNavigateTab(key); })
   }
 
+  @Builder
+  orderModal() {
+    Stack({ alignContent: Alignment.Center }) {
+      Row().width('100%').height('100%').backgroundColor('rgba(15, 23, 42, 0.38)')
+        .transition(modalBackdropTransition())
+        .onClick(() => { this.orderPicker = false; })
+      Column({ space: 14 }) {
+        Row().width(36).height(5).borderRadius(THEME.pill).backgroundColor(THEME.primary)
+        Text('实验室显示顺序').fontSize(21).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+        Text('调整后全端立即生效，且启动默认进入排在第一位的实验室。')
+          .fontSize(13).fontColor(THEME.secondary)
+        Column({ space: 8 }) {
+          ForEach(this.devices, (d: Device, index: number) => {
+            Row({ space: 6 }) {
+              Column({ space: 2 }) {
+                Text(d.deviceId).fontSize(15).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+                Text(d.boardProfile + ' · ' + (d.status === 'online' ? '在线' : '离线'))
+                  .fontSize(12).fontColor(d.status === 'online' ? THEME.safe : THEME.secondary)
+              }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+              Button('置顶').height(34).fontSize(12).padding({ left: 10, right: 10 })
+                .backgroundColor(THEME.tint).fontColor(THEME.primary).enabled(index > 0)
+                .onClick(() => { this.pinTop(d.deviceId); })
+              Button('↑').height(34).fontSize(13).padding({ left: 10, right: 10 })
+                .backgroundColor(THEME.surface).fontColor(THEME.ink).enabled(index > 0)
+                .onClick(() => { this.moveDevice(index, -1); })
+              Button('↓').height(34).fontSize(13).padding({ left: 10, right: 10 })
+                .backgroundColor(THEME.surface).fontColor(THEME.ink).enabled(index < this.devices.length - 1)
+                .onClick(() => { this.moveDevice(index, 1); })
+            }.width('100%').padding(12).backgroundColor(THEME.muted).borderRadius(THEME.inner)
+          }, (d: Device, index: number) => d.deviceId + ':' + index)
+        }.width('100%')
+        Row({ space: 12 }) {
+          Button('恢复默认').layoutWeight(1).height(44).borderRadius(THEME.pill)
+            .backgroundColor(THEME.muted).fontColor(THEME.secondary)
+            .onClick(() => { this.onSetDeviceOrder([]); })
+          Button('完成').layoutWeight(1).height(44).borderRadius(THEME.pill)
+            .backgroundColor(THEME.primary).fontColor(THEME.surface)
+            .onClick(() => { this.orderPicker = false; })
+        }.width('100%').margin({ top: 4 })
+      }.width('90%').constraintSize({ maxWidth: 440 }).padding(24).alignItems(HorizontalAlign.Start)
+        .backgroundColor(THEME.surface).borderRadius(24).shadow({ radius: 36, color: '#260F172A', offsetY: 12 })
+        .onClick(() => {}).transition(modalCardTransition())
+    }.width('100%').height('100%')
+  }
+
   build() {
-    Scroll() {
-      Column({ space: 16 }) {
-        Row() {
-          Column({ space: 6 }) {
-            Text('实验室概览').fontSize(27).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
-            Row({ space: 7 }) {
-              Row().width(8).height(8).borderRadius(4).backgroundColor(this.error ? THEME.warn : THEME.primary)
-                .opacity(this.loading ? 0.35 : 1).animation({ duration: 350 })
-              Text((this.networkOffline ? '离线快照  ·  ' : '每 5 秒刷新  ·  ') + this.updated).fontSize(13).fontColor(THEME.secondary)
+    Stack({ alignContent: Alignment.Top }) {
+      Scroll() {
+        Column({ space: 16 }) {
+          Row() {
+            Column({ space: 6 }) {
+              Text('实验室概览').fontSize(27).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+              Row({ space: 7 }) {
+                Row().width(8).height(8).borderRadius(4)
+                  .backgroundColor(this.snapshot.error.length > 0 ? THEME.warn : THEME.primary)
+                  .opacity(this.loading ? 0.35 : 1).animation({ duration: 350 })
+                Text((this.networkOffline ? '离线快照  ·  ' : `每 ${formatRefreshSeconds(this.refreshIntervalMs)} 秒刷新  ·  `) + this.snapshot.updated + ' ▾')
+                  .fontSize(13).fontColor(THEME.secondary)
+              }.padding({ top: 2, bottom: 2 }).onClick(() => {
+                this.customSeconds = formatRefreshSeconds(this.refreshIntervalMs);
+                this.getUIContext().animateTo(SPRING_ANIM, () => { this.quickPicker = !this.quickPicker; });
+              })
+            }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+            if (!this.compact) {
+              this.controls()
             }
-          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          if (!this.compact) {
+          }.width('100%')
+          if (this.quickPicker) {
+            this.refreshBar()
+          }
+          if (this.compact) {
             this.controls()
           }
-        }.width('100%')
-        if (this.compact) {
-          this.controls()
-        }
-        if (this.error) {
-          Text(this.error).fontSize(13).fontColor(THEME.critical)
-        }
-        this.hero()
-        GridRow({ columns: { sm: 1, md: 2, lg: 3 }, gutter: 16,
-          breakpoints: { value: ['0vp', '520vp', '810vp'], reference: BreakpointsReference.ComponentSize } }) {
-          ForEach(this.colorful() ? COLORFUL_SENSORS : SENSORS, (tile: SensorTile) => {
+          if (this.snapshot.error.length > 0) {
+            Text(this.snapshot.error).fontSize(13).fontColor(THEME.critical)
+          }
+          this.hero()
+          GridRow({ columns: { sm: 1, md: 2, lg: 3 }, gutter: 16,
+            breakpoints: { value: ['0vp', '520vp', '810vp'], reference: BreakpointsReference.ComponentSize } }) {
+            ForEach(this.colorful() ? COLORFUL_SENSORS : SENSORS, (tile: SensorTile) => {
+              GridCol() {
+                this.sensor(tile)
+              }.transition(tabPageTransition())
+            }, (tile: SensorTile) => this.selectedDevice + ':' + tile.key)
+          }.width('100%')
+          GridRow({ columns: { sm: 1, lg: 2 }, gutter: 16,
+            breakpoints: { value: ['0vp', '520vp', '760vp'], reference: BreakpointsReference.ComponentSize } }) {
             GridCol() {
-              this.sensor(tile)
-            }.transition(tabPageTransition())
-          }, (tile: SensorTile) => this.selectedDevice + ':' + tile.key)
-        }.width('100%')
-        GridRow({ columns: { sm: 1, lg: 2 }, gutter: 16,
-          breakpoints: { value: ['0vp', '520vp', '760vp'], reference: BreakpointsReference.ComponentSize } }) {
-          GridCol() {
-            Column({ space: 14 }) {
-              Row() {
-                Text(this.colorful() ? '光照趋势' : '温度趋势').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
-                Button('查看完整分析 →').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).onClick(() => { this.onNavigateTab('history'); })
-              }.width('100%')
-              if (this.chartError) {
-                Text('趋势加载失败').fontSize(13).fontColor(THEME.secondary).height(140)
-              } else {
-                TrendChartCanvas({ points: this.points, chartHeight: 140 })
-              }
-            }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card).shadow(THEME.shadow)
-          }
-          GridCol() {
-            Column({ space: 14 }) {
-              Text('快捷操作').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).width('100%').height(40)
-              GridRow({ columns: 2, gutter: 12 }) {
-                GridCol() { this.shortcut('远程控制执行器', 'control') }
-                GridCol() { this.shortcut('调整告警阈值', 'rules') }
-                GridCol() { this.shortcut('查看系统审计', 'audit') }
-                GridCol() { this.shortcut('多节点设备状态', 'account') }
-              }.width('100%')
-            }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card).shadow(THEME.shadow)
-          }
-        }.width('100%')
-      }.width('100%').padding(20)
-    }.width('100%').height('100%').align(Alignment.Top)
-      .onAreaChange((_old: Area, area: Area) => { this.compact = Number(area.width) < 590; })
+              Column({ space: 14 }) {
+                Row() {
+                  Text(this.colorful() ? '光照趋势' : '温度趋势').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
+                  Button('查看完整分析 →').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint)
+                    .onClick(() => { this.onNavigateTab('history'); })
+                }.width('100%')
+                if (this.snapshot.chartError) {
+                  Text('趋势加载失败').fontSize(13).fontColor(THEME.secondary).height(140)
+                } else {
+                  TrendChartCanvas({ points: this.snapshot.points, chartHeight: 140 })
+                }
+              }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card).shadow(THEME.shadow)
+            }
+            GridCol() {
+              Column({ space: 14 }) {
+                Text('快捷操作').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).width('100%').height(40)
+                GridRow({ columns: 2, gutter: 12 }) {
+                  GridCol() { this.shortcut('远程控制执行器', 'control') }
+                  GridCol() { this.shortcut('调整告警阈值', 'rules') }
+                  GridCol() { this.shortcut('查看系统审计', 'audit') }
+                  GridCol() { this.shortcut('多节点设备状态', 'account') }
+                }.width('100%')
+              }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card).shadow(THEME.shadow)
+            }
+          }.width('100%')
+        }.width('100%').padding(20).alignItems(HorizontalAlign.Start)
+      }.width('100%').height('100%').align(Alignment.Top)
+        .onAreaChange((_old: Area, area: Area) => { this.compact = Number(area.width) < 640; })
+      if (this.orderPicker) {
+        this.orderModal()
+      }
+    }.width('100%').height('100%')
   }
 }

@@ -1,37 +1,57 @@
 import { SmartModal, ModalRequest, ModalSpec } from '../components/SmartModal';
 import { FAST_ANIM, SPRING_ANIM, pressScale, touchKey, opacityForPress,
   sceneTransition, tabPageTransition, bannerSlideTransition } from '../common/motion';
-import { getAccessToken, clearAuth, getUserProfile, formatBeijingTime } from '../common/config';
+import { getAccessToken, clearAuth, getUserProfile, formatBeijingTime,
+  getRefreshIntervalMs, setRefreshIntervalMs, formatRefreshSeconds,
+  getDeviceOrder, setDeviceOrder, sortDevicesByOrder } from '../common/config';
 import { THEME, NAV_TABS, NavTabItem, BrandMark, Chip } from '../common/theme';
-import { setUnauthorizedHandler, checkHealth, logout, fetchAlarms, fetchDevices } from '../services/HttpClient';
-import { User, Device, Alarm } from '../models/types';
+import { setUnauthorizedHandler, checkHealth, logout, fetchAlarms, fetchDevices,
+  fetchLatest, fetchHistory } from '../services/HttpClient';
+import { User, Device, Alarm, LatestTelemetry, TelemetryPoint, DeviceTelemetrySnapshot } from '../models/types';
 import { LoginView, ServerPanel } from '../views/LoginView';
 import { DashboardView } from '../views/DashboardView';
 import { ControlView } from '../views/ControlView';
 import { ThresholdsAlarmsView } from '../views/ThresholdsAlarmsView';
 import { HistoryLogsView } from '../views/HistoryLogsView';
 
+const REFRESH_PRESETS: number[] = [1000, 2500, 5000, 10000];
+
+function emptySnapshot(): DeviceTelemetrySnapshot {
+  return { latest: [], points: [], updated: '--', error: '', chartError: false };
+}
+
 @Component
 struct AccountView {
   @Prop deviceId: string = '';
-  @State devices: Device[] = [];
-  @State error: string = '';
+  @Prop devices: Device[] = [];
+  @Prop refreshIntervalMs: number = 2500;
+  onRefresh: () => void = () => {};
+  onSetRefreshInterval: (ms: number) => void = () => {};
+  onSetDeviceOrder: (order: string[]) => void = () => {};
   @State busy: boolean = false;
   @State pressed: string = '';
+  @State customSeconds: string = formatRefreshSeconds(getRefreshIntervalMs());
   onOpenModal: ModalRequest = () => {};
   private user: User | null = getUserProfile();
 
-  aboutToAppear(): void {
-    this.load();
+  private pinTop(targetId: string): void {
+    const order: string[] = this.devices.map((d: Device) => d.deviceId);
+    const idx: number = order.indexOf(targetId);
+    if (idx > 0) {
+      order.splice(idx, 1);
+      order.unshift(targetId);
+      this.onSetDeviceOrder(order);
+    }
   }
 
-  private async load(): Promise<void> {
-    try {
-      this.devices = (await fetchDevices()).data ?? [];
-      this.error = '';
-    } catch (error) {
-      this.error = '无法获取节点状态';
-    }
+  private moveDevice(index: number, delta: number): void {
+    const target: number = index + delta;
+    const order: string[] = this.devices.map((d: Device) => d.deviceId);
+    if (target < 0 || target >= order.length) return;
+    const tmp: string = order[target];
+    order[target] = order[index];
+    order[index] = tmp;
+    this.onSetDeviceOrder(order);
   }
 
   private async signOut(): Promise<void> {
@@ -51,7 +71,7 @@ struct AccountView {
       Column({ space: 16 }) {
         Text('账号与设置').fontSize(27).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
         Row({ space: 14 }) {
-          Text(this.user?.displayName.slice(0, 1) || 'S').fontSize(27).fontWeight(FontWeight.Bold).fontColor(THEME.ink).fontColor(THEME.primary)
+          Text(this.user?.displayName.slice(0, 1) || 'S').fontSize(27).fontWeight(FontWeight.Bold).fontColor(THEME.primary)
             .width(54).height(54).textAlign(TextAlign.Center).backgroundColor(THEME.tint).borderRadius(THEME.pill)
           Column({ space: 5 }) {
             Text(this.user?.displayName ?? '实验室成员').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
@@ -62,31 +82,83 @@ struct AccountView {
         Column() {
           ServerPanel({ signedIn: true, onOpenModal: this.onOpenModal })
         }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card).shadow(THEME.shadow)
-        Column({ space: 14 }) {
+        Column({ space: 12 }) {
           Row() {
-            Text('设备与系统架构').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
-            Button('刷新').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).onClick(() => { this.load(); })
+            Text('数据刷新频率').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
+            Chip(`当前 ${formatRefreshSeconds(this.refreshIntervalMs)} 秒`, THEME.primary, THEME.tint)
           }.width('100%')
-          Text('Hi3861V100  /  Wi-Fi  /  API · MySQL  /  HarmonyOS').fontSize(13).fontColor(THEME.secondary)
-          if (this.error) {
-            Text(this.error).fontSize(13).fontColor(THEME.critical)
-          }
-          ForEach(this.devices, (d: Device) => {
+          Text('选中设备后将在后台持续保活刷新，切换标签页回概览无需重读。')
+            .fontSize(13).fontColor(THEME.secondary)
+          Row({ space: 8 }) {
+            ForEach(REFRESH_PRESETS, (ms: number) => {
+              Button(formatRefreshSeconds(ms) + '秒')
+                .height(38).fontSize(13).layoutWeight(1).borderRadius(THEME.pill)
+                .backgroundColor(this.refreshIntervalMs === ms ? THEME.primary : THEME.muted)
+                .fontColor(this.refreshIntervalMs === ms ? THEME.surface : THEME.secondary)
+                .onClick(() => {
+                  this.customSeconds = formatRefreshSeconds(ms);
+                  this.onSetRefreshInterval(ms);
+                })
+            }, (ms: number) => String(ms))
+          }.width('100%')
+          Row({ space: 8 }) {
+            TextInput({ text: this.customSeconds, placeholder: '自定义 1~60 秒' })
+              .type(InputType.Normal).height(44).fontSize(14).fontColor(THEME.ink)
+              .backgroundColor(THEME.muted).borderRadius(THEME.inner).layoutWeight(1)
+              .onChange((v: string) => { this.customSeconds = v; })
+            Button('应用').height(44).fontSize(14).padding({ left: 18, right: 18 })
+              .backgroundColor(THEME.primary).fontColor(THEME.surface).borderRadius(THEME.inner)
+              .onClick(() => {
+                const sec: number = Number(this.customSeconds.trim());
+                if (Number.isFinite(sec) && sec >= 1 && sec <= 60) {
+                  this.onSetRefreshInterval(sec * 1000);
+                  this.customSeconds = formatRefreshSeconds(sec * 1000);
+                }
+              })
+          }.width('100%')
+        }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card)
+          .shadow(THEME.shadow).alignItems(HorizontalAlign.Start)
+        Column({ space: 14 }) {
+          Row({ space: 8 }) {
+            Text('设备与系统架构').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
+            Button('恢复默认').height(36).fontSize(13).fontColor(THEME.secondary).backgroundColor(THEME.muted)
+              .onClick(() => { this.onSetDeviceOrder([]); })
+            Button('刷新').height(36).fontSize(13).fontColor(THEME.primary).backgroundColor(THEME.tint)
+              .onClick(() => { this.onRefresh(); })
+          }.width('100%')
+          Text('Hi3861V100  /  Wi-Fi · MQTT  /  API · MySQL  /  HarmonyOS').fontSize(13).fontColor(THEME.secondary)
+          ForEach(this.devices, (d: Device, index: number) => {
             Divider().color(THEME.line)
-            Row({ space: 8 }) {
-              Column({ space: 6 }) {
-                Text(d.deviceId + (d.deviceId === this.deviceId ? '  ·  当前设备' : '')).fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
-                Text(d.hardwareModel + '  ·  ' + d.boardProfile + '  ·  ' + d.firmwareVersion).fontSize(13).fontColor(THEME.secondary)
-                Text('心跳  ' + formatBeijingTime(d.lastSeenAt)).fontSize(13).fontColor(THEME.secondary)
-              }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-              if (d.status === 'online') {
-                Chip('在线', THEME.safe, THEME.safeTint)
-              } else {
-                Chip('离线', THEME.secondary, THEME.muted)
-              }
-            }.width('100%')
-          })
-        }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card).shadow(THEME.shadow).alignItems(HorizontalAlign.Start)
+            Column({ space: 10 }) {
+              Row({ space: 8 }) {
+                Column({ space: 6 }) {
+                  Text(d.deviceId + (d.deviceId === this.deviceId ? '  ·  当前设备' : ''))
+                    .fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+                  Text(d.hardwareModel + '  ·  ' + d.boardProfile + '  ·  ' + d.firmwareVersion)
+                    .fontSize(13).fontColor(THEME.secondary)
+                  Text('心跳  ' + formatBeijingTime(d.lastSeenAt)).fontSize(13).fontColor(THEME.secondary)
+                }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+                if (d.status === 'online') {
+                  Chip('在线', THEME.safe, THEME.safeTint)
+                } else {
+                  Chip('离线', THEME.secondary, THEME.muted)
+                }
+              }.width('100%')
+              Row({ space: 8 }) {
+                Button('置顶').height(32).fontSize(12).padding({ left: 12, right: 12 })
+                  .backgroundColor(THEME.tint).fontColor(THEME.primary).enabled(index > 0)
+                  .onClick(() => { this.pinTop(d.deviceId); })
+                Button('↑ 上移').height(32).fontSize(12).padding({ left: 12, right: 12 })
+                  .backgroundColor(THEME.muted).fontColor(THEME.secondary).enabled(index > 0)
+                  .onClick(() => { this.moveDevice(index, -1); })
+                Button('↓ 下移').height(32).fontSize(12).padding({ left: 12, right: 12 })
+                  .backgroundColor(THEME.muted).fontColor(THEME.secondary).enabled(index < this.devices.length - 1)
+                  .onClick(() => { this.moveDevice(index, 1); })
+              }.width('100%')
+            }.width('100%').alignItems(HorizontalAlign.Start)
+          }, (d: Device, index: number) => d.deviceId + ':' + d.status + ':' + index)
+        }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card)
+          .shadow(THEME.shadow).alignItems(HorizontalAlign.Start)
         Column({ space: 12 }) {
           Text('扩展模块').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
           ForEach(['报告导出'], (name: string) => {
@@ -96,7 +168,8 @@ struct AccountView {
               Chip('Phase-2 · 规划中', THEME.secondary, THEME.muted)
             }.width('100%')
           })
-        }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card).shadow(THEME.shadow).alignItems(HorizontalAlign.Start)
+        }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card)
+          .shadow(THEME.shadow).alignItems(HorizontalAlign.Start)
         Button('退出当前登录').width('100%').height(50).borderRadius(THEME.inner)
           .fontColor(THEME.critical).backgroundColor(THEME.criticalTint).enabled(!this.busy)
           .scale(pressScale('danger', this.pressed === 'logout')).animation(FAST_ANIM)
@@ -128,30 +201,40 @@ struct Index {
   @State tab: string = 'dashboard';
   @State audit: boolean = false;
   @State rulesFirst: boolean = false;
-  @State selectedDevice: string = 'lab001';
+  @State selectedDevice: string = '';
   @State isLandscape: boolean = false;
   @State user: User | null = getUserProfile();
   @State openAlarms: Alarm[] = [];
   @State alarmReady: boolean = false;
   @State openAlarmCount: number = 0;
+  @State refreshIntervalMs: number = getRefreshIntervalMs();
+  @State devices: Device[] = [];
+  @State currentSnapshot: DeviceTelemetrySnapshot = emptySnapshot();
+  @State pollingNow: boolean = false;
   private timer: number = -1;
-  private sequence: number = 0;
+  private rawDevices: Device[] = [];
+  private deviceOrder: string[] = getDeviceOrder();
+  private explicitDevice: boolean = false;
+  private telemetryCache: Map<string, DeviceTelemetrySnapshot> = new Map<string, DeviceTelemetrySnapshot>();
+  private alarmCache: Map<string, Alarm[]> = new Map<string, Alarm[]>();
+  private inflight: Set<string> = new Set<string>();
 
   aboutToAppear(): void {
     this.disposed = false;
+    this.refreshIntervalMs = getRefreshIntervalMs();
+    this.deviceOrder = getDeviceOrder();
     if (this.networkOffline) this.scheduleProbe();
     setUnauthorizedHandler(() => { this.authState = 'unauthenticated'; });
-    this.refreshAlarms();
-    this.timer = setInterval(() => {
-      if (this.foreground) this.refreshAlarms();
-    }, 5000);
+    if (this.authState === 'authenticated') {
+      this.fullPoll();
+      this.restartPolling();
+    }
   }
 
   aboutToDisappear(): void {
     this.disposed = true;
     clearTimeout(this.retryTimer);
     clearInterval(this.timer);
-    this.sequence++;
   }
 
   networkChanged(): void {
@@ -159,8 +242,8 @@ struct Index {
     this.delayMs = 1000;
     if (this.networkOffline) {
       this.scheduleProbe();
-    } else if (this.foreground) {
-      this.refreshAlarms();
+    } else if (this.foreground && this.authState === 'authenticated') {
+      this.fullPoll();
     }
   }
 
@@ -211,30 +294,162 @@ struct Index {
     this.closeModal(false);
     this.tab = 'dashboard';
     this.user = getUserProfile();
-    this.selectDevice('lab001');
-  }
-
-  private selectDevice(id: string): void {
-    this.sequence++;
-    this.selectedDevice = id;
+    this.explicitDevice = false;
+    this.selectedDevice = '';
+    this.currentSnapshot = emptySnapshot();
     this.openAlarms = [];
     this.openAlarmCount = 0;
     this.alarmReady = false;
-    this.refreshAlarms();
+    if (this.authState === 'authenticated') {
+      this.fullPoll();
+      this.restartPolling();
+    } else {
+      clearInterval(this.timer);
+    }
+  }
+
+  private restartPolling(): void {
+    clearInterval(this.timer);
+    this.timer = setInterval(() => {
+      if (this.foreground && !this.networkOffline && this.authState === 'authenticated') {
+        this.fullPoll();
+      }
+    }, this.refreshIntervalMs);
+  }
+
+  private setRefreshInterval(ms: number): void {
+    const clamped: number = Math.max(1000, Math.min(60000, Math.round(ms)));
+    this.refreshIntervalMs = clamped;
+    setRefreshIntervalMs(clamped);
+    this.restartPolling();
+  }
+
+  private setOrder(order: string[]): void {
+    this.deviceOrder = order;
+    setDeviceOrder(order);
+    this.devices = sortDevicesByOrder(this.rawDevices, order);
+  }
+
+  private async fullPoll(): Promise<void> {
+    if (this.networkOffline || this.authState !== 'authenticated') return;
+    await this.loadDevices();
+    const id: string = this.selectedDevice;
+    if (id.length > 0) {
+      this.fetchTelemetry(id);
+      this.fetchOpenAlarms(id);
+    }
+  }
+
+  private async loadDevices(): Promise<void> {
+    try {
+      const result = await fetchDevices();
+      if (this.disposed) return;
+      this.rawDevices = result.data ?? [];
+      const ordered: Device[] = sortDevicesByOrder(this.rawDevices, this.deviceOrder);
+      this.devices = ordered;
+      const exists: boolean = this.rawDevices.some((d: Device) => d.deviceId === this.selectedDevice);
+      if ((!this.explicitDevice || this.selectedDevice.length === 0 || !exists) && ordered.length > 0) {
+        const firstId: string = ordered[0].deviceId;
+        if (firstId !== this.selectedDevice) {
+          this.selectedDevice = firstId;
+          const snap: DeviceTelemetrySnapshot | undefined = this.telemetryCache.get(firstId);
+          this.currentSnapshot = snap !== undefined ? snap : emptySnapshot();
+          const cachedAlarms: Alarm[] | undefined = this.alarmCache.get(firstId);
+          if (cachedAlarms !== undefined) {
+            this.openAlarms = cachedAlarms;
+            this.openAlarmCount = cachedAlarms.length;
+            this.alarmReady = true;
+          }
+        }
+      }
+    } catch (error) {
+      // Keep existing device list on transient failure.
+    }
+  }
+
+  private async fetchTelemetry(id: string): Promise<void> {
+    if (this.inflight.has(id) || id.length === 0 || this.networkOffline) return;
+    this.inflight.add(id);
+    if (id === this.selectedDevice) this.pollingNow = true;
+    const old: DeviceTelemetrySnapshot = this.telemetryCache.get(id) ?? emptySnapshot();
+    const dev: Device | undefined = this.devices.find((d: Device) => d.deviceId === id);
+    const sensorKey: string = (dev ? dev.boardProfile === 'COLORFUL' : id === 'lab002') ? 'light' : 'temp';
+
+    let nextLatest: LatestTelemetry[] = old.latest;
+    let nextUpdated: string = old.updated;
+    let nextError: string = '';
+    try {
+      const latestResult = await fetchLatest(id);
+      nextLatest = latestResult.data ?? [];
+      nextUpdated = formatBeijingTime(new Date().toISOString()).slice(-8);
+    } catch (error) {
+      nextError = '刷新失败，已显示的数据可能过期';
+    }
+
+    let nextPoints: TelemetryPoint[] = old.points;
+    let nextChartError: boolean = false;
+    try {
+      const historyResult = await fetchHistory(id, sensorKey, 30);
+      nextPoints = historyResult.data ?? [];
+    } catch (error) {
+      nextChartError = old.points.length === 0;
+    }
+
+    const updatedSnap: DeviceTelemetrySnapshot = {
+      latest: nextLatest,
+      points: nextPoints,
+      updated: nextUpdated,
+      error: nextError,
+      chartError: nextChartError
+    };
+    this.telemetryCache.set(id, updatedSnap);
+    if (!this.disposed && id === this.selectedDevice) {
+      this.currentSnapshot = updatedSnap;
+      this.pollingNow = false;
+    }
+    this.inflight.delete(id);
+  }
+
+  private async fetchOpenAlarms(id: string): Promise<void> {
+    if (id.length === 0 || this.networkOffline) return;
+    try {
+      const result = await fetchAlarms(id, 'open');
+      if (this.disposed) return;
+      const alarms: Alarm[] = result.data ?? [];
+      this.alarmCache.set(id, alarms);
+      if (id === this.selectedDevice) {
+        this.openAlarms = alarms;
+        this.openAlarmCount = alarms.length;
+        this.alarmReady = result.data !== null;
+      }
+    } catch (error) {
+      if (!this.disposed && id === this.selectedDevice && !this.alarmCache.has(id)) {
+        this.alarmReady = false;
+      }
+    }
+  }
+
+  private selectDevice(id: string): void {
+    this.explicitDevice = true;
+    this.selectedDevice = id;
+    const cachedSnap: DeviceTelemetrySnapshot | undefined = this.telemetryCache.get(id);
+    this.currentSnapshot = cachedSnap !== undefined ? cachedSnap : emptySnapshot();
+    const cachedAlarms: Alarm[] | undefined = this.alarmCache.get(id);
+    if (cachedAlarms !== undefined) {
+      this.openAlarms = cachedAlarms;
+      this.openAlarmCount = cachedAlarms.length;
+      this.alarmReady = true;
+    } else {
+      this.openAlarms = [];
+      this.openAlarmCount = 0;
+      this.alarmReady = false;
+    }
+    this.fetchTelemetry(id);
+    this.fetchOpenAlarms(id);
   }
 
   private async refreshAlarms(): Promise<void> {
-    if (this.networkOffline || this.authState !== 'authenticated') return;
-    const seq: number = ++this.sequence;
-    try {
-      const result = await fetchAlarms(this.selectedDevice, 'open');
-      if (seq !== this.sequence) return;
-      this.openAlarms = result.data ?? [];
-      this.openAlarmCount = this.openAlarms.length;
-      this.alarmReady = result.data !== null;
-    } catch (error) {
-      if (seq === this.sequence) this.alarmReady = false;
-    }
+    if (this.selectedDevice.length > 0) await this.fetchOpenAlarms(this.selectedDevice);
   }
 
   private onNavigateTab(key: string): void {
@@ -336,27 +551,51 @@ struct Index {
   content() {
     if (this.tab === 'dashboard') {
       Column() {
-        DashboardView({ selectedDevice: this.selectedDevice, alarms: this.openAlarms, alarmReady: this.alarmReady,
+        DashboardView({
+          selectedDevice: this.selectedDevice,
+          devices: this.devices,
+          snapshot: this.currentSnapshot,
+          alarms: this.openAlarms,
+          alarmReady: this.alarmReady,
+          loading: this.pollingNow,
+          refreshIntervalMs: this.refreshIntervalMs,
           onSelect: (id: string) => { this.selectDevice(id); },
-          onRefresh: () => { this.refreshAlarms(); },
-          onNavigateTab: (key: string) => { this.onNavigateTab(key); } })
+          onRefresh: () => { this.fullPoll(); },
+          onSetRefreshInterval: (ms: number) => { this.setRefreshInterval(ms); },
+          onSetDeviceOrder: (order: string[]) => { this.setOrder(order); },
+          onNavigateTab: (key: string) => { this.onNavigateTab(key); }
+        })
       }.width('100%').height('100%').transition(tabPageTransition())
     } else if (this.tab === 'control') {
       Column() {
-        ControlView({ deviceId: this.selectedDevice, onRequestModal: (spec: ModalSpec, confirm: () => void) => { this.onOpenModal(spec, confirm); } })
+        ControlView({
+          deviceId: this.selectedDevice || 'lab001',
+          onRequestModal: (spec: ModalSpec, confirm: () => void) => { this.onOpenModal(spec, confirm); }
+        })
       }.width('100%').height('100%').transition(tabPageTransition())
     } else if (this.tab === 'alarms') {
       Column() {
-        ThresholdsAlarmsView({ deviceId: this.selectedDevice, rulesFirst: this.rulesFirst,
-          onUpdate: () => { this.refreshAlarms(); } })
+        ThresholdsAlarmsView({
+          deviceId: this.selectedDevice || 'lab001',
+          rulesFirst: this.rulesFirst,
+          onUpdate: () => { this.refreshAlarms(); }
+        })
       }.width('100%').height('100%').transition(tabPageTransition())
     } else if (this.tab === 'history') {
       Column() {
-        HistoryLogsView({ deviceId: this.selectedDevice, audit: this.audit })
+        HistoryLogsView({ deviceId: this.selectedDevice || 'lab001', audit: this.audit })
       }.width('100%').height('100%').transition(tabPageTransition())
     } else if (this.tab === 'account') {
       Column() {
-        AccountView({ deviceId: this.selectedDevice, onOpenModal: (spec: ModalSpec, confirm: () => void) => { this.onOpenModal(spec, confirm); } })
+        AccountView({
+          deviceId: this.selectedDevice,
+          devices: this.devices,
+          refreshIntervalMs: this.refreshIntervalMs,
+          onRefresh: () => { this.fullPoll(); },
+          onSetRefreshInterval: (ms: number) => { this.setRefreshInterval(ms); },
+          onSetDeviceOrder: (order: string[]) => { this.setOrder(order); },
+          onOpenModal: (spec: ModalSpec, confirm: () => void) => { this.onOpenModal(spec, confirm); }
+        })
       }.width('100%').height('100%').transition(tabPageTransition())
     }
   }
@@ -394,7 +633,10 @@ struct Index {
               Row({ space: 10 }) {
                 BrandMark()
                 Text('Smart Lab').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
-                Chip(this.selectedDevice, THEME.primary, THEME.tint)
+                Text(this.selectedDevice.length > 0 ? this.selectedDevice : '--')
+                  .fontSize(12).fontWeight(FontWeight.Medium).fontColor(THEME.primary)
+                  .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+                  .backgroundColor(THEME.tint).borderRadius(THEME.pill)
               }.width('100%').height(60).padding({ left: 18, right: 18 }).backgroundColor(THEME.surface)
             }
             Column() {
