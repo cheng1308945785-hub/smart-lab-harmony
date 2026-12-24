@@ -93,6 +93,14 @@ export interface TelemetryPoint {
   receivedAt: string;
 }
 
+export interface DeviceTelemetrySnapshot {
+  latest: LatestTelemetry[];
+  points: TelemetryPoint[];
+  updatedAt: string;
+  error: string;
+  chartError: boolean;
+}
+
 export interface LatestTelemetry {
   sensorKey: string;
   value: number;

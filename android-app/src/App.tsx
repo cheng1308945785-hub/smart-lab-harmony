@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
-import { getAccessToken, getUserProfile } from './config';
-import { checkHealth, fetchAlarms, setNetworkListener, setUnauthorizedHandler } from './services/httpClient';
+import { formatBeijingTime, getAccessToken, getDeviceOrder, getRefreshIntervalMs, getUserProfile, setDeviceOrder, setRefreshIntervalMs, sortDevicesByOrder } from './config';
+import { checkHealth, fetchAlarms, fetchDevices, fetchHistory, fetchLatest, setNetworkListener, setUnauthorizedHandler } from './services/httpClient';
 import { BrandMark, Chip, NAV_TABS, NavIcon } from './components/Icons';
 import { SmartModal } from './components/SmartModal';
 import { LoginView } from './views/LoginView';
@@ -10,7 +10,7 @@ import { ControlView } from './views/ControlView';
 import { ThresholdsAlarmsView } from './views/ThresholdsAlarmsView';
 import { HistoryLogsView } from './views/HistoryLogsView';
 import { AccountView } from './views/AccountView';
-import type { Alarm, ModalSpec, TabKey, User } from './types';
+import type { Alarm, Device, DeviceTelemetrySnapshot, ModalSpec, TabKey, User } from './types';
 
 export default function App() {
   const [authenticated, setAuthenticated] = useState(() => getAccessToken().length > 0);
@@ -19,12 +19,18 @@ export default function App() {
   const [audit, setAudit] = useState(false);
   const [rulesFirst, setRulesFirst] = useState(false);
   const [selectedDevice, setSelectedDevice] = useState('lab001');
+  const [devices, setDevices] = useState<Device[]>([]);
+  const [deviceOrder, setDeviceOrderState] = useState<string[]>(() => getDeviceOrder());
+  const [telemetry, setTelemetry] = useState<Record<string, DeviceTelemetrySnapshot>>({});
+  const [refreshIntervalMs, setRefreshIntervalState] = useState(() => getRefreshIntervalMs());
   const [isLandscape, setIsLandscape] = useState(
     () => window.innerWidth >= 760 && window.innerWidth > window.innerHeight,
   );
 
   const [openAlarms, setOpenAlarms] = useState<Alarm[]>([]);
   const [alarmReady, setAlarmReady] = useState(false);
+  const alarmsCacheRef = useRef<Record<string, Alarm[]>>({});
+  const rawDevicesRef = useRef<Device[]>([]);
 
   const [networkOffline, setNetworkOffline] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
@@ -38,6 +44,72 @@ export default function App() {
   const delayMsRef = useRef(1000);
   const probingRef = useRef(false);
   const offlineRef = useRef(false);
+  const selectedRef = useRef(selectedDevice);
+  const explicitDeviceRef = useRef(false);
+  const inFlightRef = useRef<Set<string>>(new Set());
+  const refreshIntervalRef = useRef(refreshIntervalMs);
+  const devicesRef = useRef(devices);
+  const deviceOrderRef = useRef(deviceOrder);
+
+  const updateRefreshInterval = useCallback((ms: number) => {
+    const value = Math.min(60000, Math.max(1000, Math.round(ms)));
+    setRefreshIntervalMs(value);
+    refreshIntervalRef.current = value;
+    setRefreshIntervalState(value);
+  }, []);
+
+  const updateDeviceOrder = useCallback((order: string[]) => {
+    setDeviceOrder(order);
+    deviceOrderRef.current = order;
+    setDeviceOrderState(order);
+    if (rawDevicesRef.current.length > 0) {
+      setDevices(sortDevicesByOrder(rawDevicesRef.current, order));
+    }
+  }, []);
+
+  useEffect(() => { selectedRef.current = selectedDevice; }, [selectedDevice]);
+  useEffect(() => { devicesRef.current = devices; }, [devices]);
+  useEffect(() => { deviceOrderRef.current = deviceOrder; }, [deviceOrder]);
+
+  const pollSelected = useCallback(async (deviceId: string) => {
+    if (!authenticated || offlineRef.current || document.hidden || inFlightRef.current.has(deviceId)) return;
+    inFlightRef.current.add(deviceId);
+    try {
+      const devPromise = fetchDevices();
+      const device = devicesRef.current.find((d) => d.deviceId === deviceId);
+      const colorful = device ? device.boardProfile === 'COLORFUL' : deviceId === 'lab002';
+      const [devRes, latestRes, historyRes, alarmRes] = await Promise.allSettled([
+        devPromise, fetchLatest(deviceId), fetchHistory(deviceId, colorful ? 'light' : 'temp', 30), fetchAlarms(deviceId, 'open'),
+      ]);
+      if (devRes.status === 'fulfilled') {
+        const list = devRes.value.data ?? [];
+        rawDevicesRef.current = list;
+        const ordered = sortDevicesByOrder(list, deviceOrderRef.current);
+        setDevices(ordered);
+        if ((!explicitDeviceRef.current || !list.some((d) => d.deviceId === selectedRef.current)) && ordered.length > 0) {
+          setSelectedDevice(ordered[0].deviceId);
+        }
+      }
+      setTelemetry((prev) => {
+        const old = prev[deviceId] ?? { latest: [], points: [], updatedAt: '--', error: '', chartError: false };
+        return { ...prev, [deviceId]: {
+          latest: latestRes.status === 'fulfilled' ? latestRes.value.data ?? [] : old.latest,
+          points: historyRes.status === 'fulfilled' ? historyRes.value.data ?? [] : old.points,
+          updatedAt: latestRes.status === 'fulfilled' ? formatBeijingTime(new Date().toISOString()).slice(-8) : old.updatedAt,
+          error: latestRes.status === 'rejected' ? '刷新失败，已显示的数据可能过期' : '',
+          chartError: historyRes.status === 'rejected',
+        } };
+      });
+      if (alarmRes.status === 'fulfilled') {
+        const alarmList = alarmRes.value.data ?? [];
+        alarmsCacheRef.current[deviceId] = alarmList;
+        if (deviceId === selectedRef.current) {
+          setOpenAlarms(alarmList);
+          setAlarmReady(alarmRes.value.data !== null);
+        }
+      }
+    } finally { inFlightRef.current.delete(deviceId); }
+  }, [authenticated]);
 
   useEffect(() => {
     offlineRef.current = networkOffline;
@@ -131,12 +203,12 @@ export default function App() {
 
   useEffect(() => {
     if (!authenticated) return;
-    void refreshAlarms();
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void refreshAlarms();
-    }, 5000);
-    return () => window.clearInterval(timer);
-  }, [authenticated, refreshAlarms]);
+    void pollSelected(selectedDevice);
+    const timer = window.setInterval(() => void pollSelected(selectedRef.current), refreshIntervalMs);
+    const onVisible = () => { if (!document.hidden) void pollSelected(selectedRef.current); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
+  }, [authenticated, pollSelected, refreshIntervalMs, selectedDevice]);
 
   useEffect(() => {
     let handle: { remove: () => Promise<void> } | undefined;
@@ -182,11 +254,20 @@ export default function App() {
   }, []);
 
   const selectDevice = useCallback((deviceId: string) => {
+    explicitDeviceRef.current = true;
     alarmSeqRef.current += 1;
+    selectedRef.current = deviceId;
     setSelectedDevice(deviceId);
-    setOpenAlarms([]);
-    setAlarmReady(false);
-  }, []);
+    const cachedAlarms = alarmsCacheRef.current[deviceId];
+    if (cachedAlarms) {
+      setOpenAlarms(cachedAlarms);
+      setAlarmReady(true);
+    } else {
+      setOpenAlarms([]);
+      setAlarmReady(false);
+    }
+    void pollSelected(deviceId);
+  }, [pollSelected]);
 
   const alarmBadgeText = openAlarms.length > 99 ? '99+' : String(openAlarms.length);
 
@@ -259,11 +340,16 @@ export default function App() {
                 {tab === 'dashboard' && (
                   <DashboardView
                     selectedDevice={selectedDevice}
+                    devices={devices}
+                    snapshot={telemetry[selectedDevice]}
+                    refreshIntervalMs={refreshIntervalMs}
+                    onSetRefreshInterval={updateRefreshInterval}
+                    onSetDeviceOrder={updateDeviceOrder}
                     alarms={openAlarms}
                     alarmReady={alarmReady}
                     networkOffline={networkOffline}
                     onSelect={selectDevice}
-                    onRefreshAlarms={() => void refreshAlarms()}
+                    onRefreshAlarms={() => { void pollSelected(selectedDevice); }}
                     onNavigateTab={navigateTab}
                   />
                 )}
@@ -285,6 +371,10 @@ export default function App() {
                 {tab === 'account' && (
                   <AccountView
                     deviceId={selectedDevice}
+                    devices={devices}
+                    refreshIntervalMs={refreshIntervalMs}
+                    onSetRefreshInterval={updateRefreshInterval}
+                    onSetDeviceOrder={updateDeviceOrder}
                     onOpenModal={openModal}
                     onSignedOut={() => {
                       setAuthenticated(false);

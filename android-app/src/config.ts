@@ -1,4 +1,4 @@
-import type { User } from './types';
+import type { Device, User } from './types';
 
 export const PUBLIC_SERVER_URL = 'https://yd.frp-cat.com:51694';
 export const LOCAL_SERVER_URL = 'http://127.0.0.1:3000';
@@ -6,6 +6,41 @@ export const LOCAL_SERVER_URL = 'http://127.0.0.1:3000';
 const SERVER_URL_KEY = 'smart_lab_server_url';
 const ACCESS_TOKEN_KEY = 'smart_lab_access_token';
 const USER_PROFILE_KEY = 'smart_lab_user_profile';
+const REFRESH_INTERVAL_KEY = 'smart_lab_refresh_interval_ms';
+const DEVICE_ORDER_KEY = 'smart_lab_device_order';
+
+export function getRefreshIntervalMs(): number {
+  try {
+    const value = Number(localStorage.getItem(REFRESH_INTERVAL_KEY));
+    return Number.isFinite(value) && value >= 1000 && value <= 60000 ? value : 2500;
+  } catch { return 2500; }
+}
+
+export function setRefreshIntervalMs(ms: number): void {
+  const value = Math.min(60000, Math.max(1000, Math.round(ms)));
+  try { localStorage.setItem(REFRESH_INTERVAL_KEY, String(value)); } catch { /* ignore */ }
+}
+
+export function getDeviceOrder(): string[] {
+  try {
+    const raw = localStorage.getItem(DEVICE_ORDER_KEY);
+    const value: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+  } catch { return []; }
+}
+
+export function setDeviceOrder(order: string[]): void {
+  try { localStorage.setItem(DEVICE_ORDER_KEY, JSON.stringify(order)); } catch { /* ignore */ }
+}
+
+export function sortDevicesByOrder(devices: Device[], order: string[]): Device[] {
+  const ranks = new Map(order.map((id, index) => [id, index]));
+  return [...devices].sort((a, b) => (ranks.get(a.deviceId) ?? Number.MAX_SAFE_INTEGER) - (ranks.get(b.deviceId) ?? Number.MAX_SAFE_INTEGER));
+}
+
+export function formatRefreshSeconds(ms: number): string {
+  return String(Number((ms / 1000).toFixed(1)));
+}
 
 export function getServerUrl(): string {
   try {
