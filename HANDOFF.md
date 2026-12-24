@@ -107,8 +107,11 @@
   - 绿色单文件客户端归档在 `C:\Users\cheng\Tools\sakurafrp\`（MD5 校验通过，Token 仅存本地 `start-frp.cmd` 严禁入库）；加上 `--encrypt_dns` 自动绕过本机 Mihomo Fake-IP 代理直连江苏徐州三线节点；
   - 实测公网 HTTPS API `https://yd.frp-cat.com:51694/api/v1/health` 返回 200 JSON，公网 MQTT `frp-cat.com:44315` 双节点虚拟板实连并成功写库 MySQL 8.0；
   - 一键启停全套服务归档于 `C:\Users\cheng\Tools\smartlab\start-all.cmd` / `stop-all.cmd`。
+- [x] **★ 真机四端合龙实测通关（2026-12-24，Tag `v0.95-real-hardware-online`）**：
+  - **真板烧录 + 现场排雷实证**：`lab001`（润和 Pegasus Hi3861V100 + OLED + 环境板）已用 HiBurn 烧录实测跑通；现场排查并根治 4 个真实嵌入式/网络硬坑：① `frpc` 加 `--hosts` 锁死江苏移动直连 IP 绕过 Mihomo Fake-IP 断线；② HarmonyOS App 显式传 `caPath` 信任公网自签 HTTPS 证书；③ Hi3861 SoftAP 补齐 `RegisterWifiEvent` 等 `WIFI_HOTSPOT_ACTIVE` + `dhcps_stop/start` + `netifapi_netif_get_addr()` 避开 `liblwip.a` `struct netif` 偏移错位坑；④ 修复 `mqtt.c` 接收缓冲区 `sizeof(指针)=4` 导致频繁断连与浮点尾数过长问题（同步升级平板首页/历史页小数格式化）。
+  - **真机实测结果**：`lab001` 经 SoftAP 手机浏览器动态配网接入 2.4GHz 热点 → 穿透公网 MQTT (`frp-cat.com:44315`) 持续稳定在线写入 MySQL 8.0 → **MatePad 11.5 S 经公网 HTTPS (`https://yd.frp-cat.com:51694`) 实时查看真温湿度/烟雾并隔空操控蜂鸣器与 OLED 屏幕 100% 通关**！
 - [ ] **下一步接力任务清单**：
-  1. **真板烧录与物理标定（明天拿到两块 Hi3861 后）**：Windows 端用桌面 `05_鸿蒙实习_烧录与工具\01_明天烧录用固件\HiBurn.exe` 分别烧录 `lab001_env_oled_allinone.bin` 与 `lab002_colorful_allinone.bin`，串口 `115200` 验 `LAB_BOOT`，实测 SoftAP 手机网页配网（连任意可开 2.4GHz 热点的手机/路由器）与跨公网四端实时合龙。
+  1. **补齐第 2 块真板 `lab002`（炫彩灯板）烧录配网**：烧入桌面 `lab002_colorful_allinone.bin`，连 `SmartLab-002` 进 `192.168.5.1` 15 秒配网，实测双真板同时在线（光照/PIR/RGB 隔空变色）。
   2. **验收留证与保底素材**：跑 10 项验收矩阵（含 30 分钟压测）、录制 2 分钟一镜到底实物录像、导出答辩保底 SQL 快照。
   3. **终局文档收割（70% 成绩大头，全部放最后写）**：4 份工程说明书 + 实习日记 + 5000+ 字个人实习报告 + 答辩 PPT + `v1.0-release` 封板！
 - **启动本地全栈 & 编译命令备忘**：

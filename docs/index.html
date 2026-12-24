@@ -14,7 +14,7 @@
   <div class="eyebrow">SMART LAB HARMONY · INTERNSHIP CONTROL TOWER</div>
   <h1>智慧实验室多源环境监测与边缘告警系统 · 项目进度看板</h1>
   <p class="subtitle">扬州大学电子信息工程专业实习 · Hi3861 + Node.js/MySQL + MatePad 11.5 S 真机 (HarmonyOS 26.0.1)</p>
-  <div class="stage"><span class="dot"></span>当前阶段：全栈代码 + 公网 HTTPS/MQTT 穿透 + 双板 Hi3861 真固件（含 SoftAP 配网）全部编通 → 明日领板直烧合龙</div>
+  <div class="stage"><span class="dot"></span>当前阶段：真机四端合龙（Hi3861 真板 + SoftAP 动态配网 + 公网 HTTPS/MQTT + MatePad 11.5 S）已实测通关！</div>
   <nav class="links" aria-label="项目链接">
     <a href="https://github.com/cheng1308945785-hub/smart-lab-harmony" target="_blank" rel="noreferrer">GitHub 仓库 ↗</a>
     <a href="https://github.com/cheng1308945785-hub/smart-lab-harmony/blob/main/docs/%E6%80%BB%E4%BD%93%E7%B3%BB%E7%BB%9F%E8%A7%84%E5%88%92%E4%B9%A6.md" target="_blank" rel="noreferrer">总体系统规划书</a>
@@ -37,8 +37,8 @@
 const PROJECT_DATA={
  milestones:[
   {id:'M0',name:'环境点火',version:'v0.1-m0-init',state:'已完成',deliverable:'仓库、契约、Mock、MySQL、MatePad 真机、WSL2 Ubuntu-20.04 与公网穿透实测全通'},
-  {id:'M1',name:'最小垂直闭环',version:'v0.2-mvp',state:'软件+固件就绪',deliverable:'正式后端 + MatePad 大屏 App + 双板 Hi3861 固件 .bin 均已编通，待真板烧录合龙'},
-  {id:'M2',name:'七项基础必做全清',version:'v0.9-pre-hardware',state:'软件+固件就绪',deliverable:'7 项必做 + E1/E3/E4/E5 + SoftAP 动态配网均已代码落地，明日真板实测'},
+  {id:'M1',name:'最小垂直闭环',version:'v0.2-mvp',state:'已真机通关',deliverable:'Hi3861 lab001 真板烧录 + 跨公网写库 + MatePad 11.5 S 实时监控与遥控全通'},
+  {id:'M2',name:'七项基础必做全清',version:'v0.95-real-hardware-online',state:'已真机通关',deliverable:'7 项必做 + E1/E3/E4/E5 + SoftAP 动态配网已真板实测通过，待补 lab002 与文档'},
   {id:'M3',name:'真机合龙与文档封板',version:'v1.0-release',state:'下一步',deliverable:'双板烧录标定、跨网实测录像、4 份说明书 + 5000+ 字报告（放最后写）与答辩交付'}
  ],
  architecture:[
@@ -86,9 +86,9 @@ const PROJECT_DATA={
   {id:4,title:'南向嵌入式硬件与固件',subtitle:'润和 Pegasus Hi3861V100',tasks:[
    {text:'润和 6 块子板实查与引脚防撞车方案定型（避开 GPIO_09/GPIO_11 冲突 + 方案 A/B + 多板通用固件架构）',milestone:'M0',done:true,verified:true},
    {text:'本机安装 WSL2 + Ubuntu-20.04（原生 Python 3.8.10），配齐 gcc_riscv32 / gn / ninja / hb 编译链与 Windows HiBurn 工具',milestone:'M0',done:true,verified:true,evidence:'15 秒全量编出真 .bin'},
-   {text:'M0-实验 C：明日领板后用 HiBurn 烧录 lab001 / lab002 固件，串口 115200 验出 LAB_BOOT 与实测传感器读数',milestone:'M0',done:false},
-   {text:'M1/M2 双板业务固件源码落地并编出真 .bin（lab001 ENV+OLED 725KB / lab002 COLORFUL 718KB，复用原厂 AHT20/SSD1306/Paho MQTT + 本地烟雾安全状态机）',milestone:'M2',done:true,verified:true,evidence:'WSL2 双包编通 + Codex 盲审零缺陷'},
-   {text:'二阶段冲优：SoftAP 网页动态配网（SmartLab-001/002 + 192.168.5.1 + KVStore Flash 持久化 + 30s 防变砖回退）+ MQTT LWT 遗嘱离线',milestone:'M3',done:true,verified:true,evidence:'已编入双板 .bin，待真板实测'}
+   {text:'M0-实验 C：HiBurn 烧录 lab001 真板并实测 SoftAP 手机配网、公网 MQTT 稳定在线与真传感器上云',milestone:'M0',done:true,verified:true,evidence:'lab001 真板持续在线 + 平板隔空操控通关'},
+   {text:'M1/M2 双板业务固件源码落地并编出真 .bin（lab001 ENV+OLED / lab002 COLORFUL，复用原厂 AHT20/SSD1306/Paho MQTT + 本地烟雾安全状态机）',milestone:'M2',done:true,verified:true,evidence:'lab001 已真板实测稳连，待烧 lab002'},
+   {text:'二阶段冲优：SoftAP 网页动态配网（SmartLab-001/002 + 192.168.5.1 + KVStore Flash 持久化 + 30s 防变砖回退）+ MQTT LWT 遗嘱离线',milestone:'M3',done:true,verified:true,evidence:'真机手机配网与稳定长连接实测通关'}
   ]},
   {id:5,title:'联调测试、工程文档与答辩交付',subtitle:'总分 70% 大头',tasks:[
    {text:'Day 1 模拟器与 MatePad 11.5 S 真机明文 HTTP 通关证据截图归档（docs/evidence/day01/）',milestone:'M0',done:true,verified:true},
@@ -103,7 +103,7 @@ const state={filter:'all',query:''};
 const allTasks=()=>PROJECT_DATA.modules.flatMap(m=>m.tasks);
 const pct=(n,d)=>d?Math.round(n/d*100):0;
 function moduleStats(m){const done=m.tasks.filter(t=>t.done).length;return{done,total:m.tasks.length,pct:pct(done,m.tasks.length)}}
-function renderKpis(){const tasks=allTasks(),done=tasks.filter(t=>t.done).length,verified=tasks.filter(t=>t.verified).length,overall=pct(done,tasks.length);document.getElementById('kpis').innerHTML=`<div class="card kpi"><div class="kpi-label">总完成率</div><div class="kpi-value">${overall}%</div><div class="bar"><i style="width:${overall}%"></i></div></div><div class="card kpi"><div class="kpi-label">已完成 / 总任务数</div><div class="kpi-value">${done} / ${tasks.length}</div><small>严格按 done 字段汇总</small></div><div class="card kpi"><div class="kpi-label">当前里程碑</div><div class="kpi-value">v0.9 固件+公网就绪</div><small>全栈+双板.bin+穿透已通·待明日烧板</small></div><div class="card kpi"><div class="kpi-label">已实测验证项</div><div class="kpi-value">${verified}</div><small>带明确 evidence 的条目</small></div>`}
+function renderKpis(){const tasks=allTasks(),done=tasks.filter(t=>t.done).length,verified=tasks.filter(t=>t.verified).length,overall=pct(done,tasks.length);document.getElementById('kpis').innerHTML=`<div class="card kpi"><div class="kpi-label">总完成率</div><div class="kpi-value">${overall}%</div><div class="bar"><i style="width:${overall}%"></i></div></div><div class="card kpi"><div class="kpi-label">已完成 / 总任务数</div><div class="kpi-value">${done} / ${tasks.length}</div><small>严格按 done 字段汇总</small></div><div class="card kpi"><div class="kpi-label">当前里程碑</div><div class="kpi-value">v0.95 真板合龙</div><small>lab001真板+公网+平板全通·待烧lab002与文档</small></div><div class="card kpi"><div class="kpi-label">已实测验证项</div><div class="kpi-value">${verified}</div><small>带明确 evidence 的条目</small></div>`}
 function renderRoadmap(){document.getElementById('roadmap').innerHTML=PROJECT_DATA.milestones.map((m,i)=>`<article class="card mile ${i===0?'active':i===1?'next':'future'}"><strong>${m.id} · ${m.name}</strong><div class="module-meta">${m.version}</div><p>${m.deliverable}</p><span class="state">${m.state}</span></article>`).join('')}
 function renderArchitecture(){document.getElementById('architecture').innerHTML=PROJECT_DATA.architecture.map((a,i)=>{const tasks=a.modules.flatMap(id=>PROJECT_DATA.modules[id].tasks);const done=tasks.filter(t=>t.done).length;const p=pct(done,tasks.length);return `<div class="flow"><button class="card arch" data-anchor="${a.anchor}"><div class="num">TIER 0${i+1}</div><h3>${a.title}</h3><p>${a.desc}</p><div class="pct">${p}%</div><div class="bar"><i style="width:${p}%"></i></div></button></div>`}).join('');document.querySelectorAll('[data-anchor]').forEach(b=>b.addEventListener('click',()=>document.getElementById(b.dataset.anchor)?.scrollIntoView({behavior:'smooth',block:'start'})))}
 function matches(m){const q=state.query.toLowerCase();return m.tasks.some(t=>(!q||`${m.title} ${m.subtitle} ${t.text} ${t.milestone}`.toLowerCase().includes(q))&&(state.filter==='all'||state.filter==='done'&&t.done||state.filter==='todo'&&!t.done||state.filter==='base'&&['M0','M1','M2'].includes(t.milestone)||state.filter==='priority'&&t.milestone==='M3'))}
