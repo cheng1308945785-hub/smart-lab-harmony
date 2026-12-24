@@ -64,13 +64,12 @@ static int mqtt_read_packet(int fd, unsigned char *packet, size_t capacity, size
 static int mqtt_publish(int fd, const char *topic, const void *payload, size_t payload_length,
                         int qos, int retained, unsigned short id)
 {
-    unsigned char packet[SL_MQTT_BUFFER];
     MQTTString name = MQTTString_initializer;
     int length;
     name.cstring = (char *)topic;
-    length = MQTTSerialize_publish(packet, sizeof(packet), 0, qos, retained, id,
+    length = MQTTSerialize_publish(g_mqtt_packet, sizeof(g_mqtt_packet), 0, qos, retained, id,
                                    name, (unsigned char *)payload, (int)payload_length);
-    return length > 0 ? sl_send_all(fd, packet, (size_t)length) : -1;
+    return length > 0 ? sl_send_all(fd, g_mqtt_packet, (size_t)length) : -1;
 }
 
 static int mqtt_publish_json(int fd, const char *topic, cJSON *object, int qos, int retained)
@@ -88,11 +87,17 @@ static void add_reading(cJSON *array, const char *key, const char *unit, const s
     cJSON *item = cJSON_CreateObject();
     const char *quality = reading->quality == SENSOR_QUALITY_OK ? "ok" :
                           reading->quality == SENSOR_QUALITY_WARMING_UP ? "warming_up" : "invalid";
+    double rounded = (!strcmp(key, "temp") || !strcmp(key, "humi"))
+        ? ((double)((long)(reading->value * 10.0f + (reading->value >= 0.0f ? 0.5f : -0.5f))) / 10.0)
+        : (double)((long)(reading->value + (reading->value >= 0.0f ? 0.5f : -0.5f)));
+    double raw_rounded = (!strcmp(key, "temp") || !strcmp(key, "humi"))
+        ? ((double)((long)(reading->raw * 10.0f + (reading->raw >= 0.0f ? 0.5f : -0.5f))) / 10.0)
+        : (double)((long)(reading->raw + (reading->raw >= 0.0f ? 0.5f : -0.5f)));
     if (!item) return;
     cJSON_AddStringToObject(item, "sensorKey", key);
-    cJSON_AddNumberToObject(item, "value", reading->value);
+    cJSON_AddNumberToObject(item, "value", rounded);
     cJSON_AddStringToObject(item, "unit", unit);
-    cJSON_AddNumberToObject(item, "rawValue", reading->raw);
+    cJSON_AddNumberToObject(item, "rawValue", raw_rounded);
     cJSON_AddStringToObject(item, "quality", quality);
     cJSON_AddItemToArray(array, item);
 }
@@ -240,6 +245,7 @@ void sl_mqtt_run(void)
     fd = mqtt_connect_socket();
     if (fd < 0 || mqtt_handshake(fd)) { if (fd >= 0) closesocket(fd); g_sl.mqtt_up = 0; return; }
     osMutexAcquire(g_sl.mutex, osWaitForever); g_sl.mqtt_up = 1; osMutexRelease(g_sl.mutex);
+    printf("SmartLab MQTT connected to %s:%s as %s\n", g_config.mqtt_host, g_config.mqtt_port, g_config.device_id);
     next_telemetry = sl_millis();
     while (!g_sl.provision_requested && sl_wifi_alive()) {
         uint32_t now = sl_millis();
@@ -254,7 +260,7 @@ void sl_mqtt_run(void)
             cJSON_Delete(telemetry); next_telemetry = now + SL_TELEMETRY_MS;
         }
         if ((uint32_t)(now - last_ping) >= 15000U) {
-            int n = MQTTSerialize_pingreq(packet, sizeof(packet));
+            int n = MQTTSerialize_pingreq(packet, SL_MQTT_BUFFER);
             if (n <= 0 || sl_send_all(fd, packet, (size_t)n)) break;
             last_ping = now;
         }
@@ -263,7 +269,7 @@ void sl_mqtt_run(void)
         if (ready < 0 && errno != EINTR) break;
         if (ready > 0 && FD_ISSET(fd, &readfds)) {
             size_t received = 0;
-            if (mqtt_read_packet(fd, packet, sizeof(packet), &received)) break;
+            if (mqtt_read_packet(fd, packet, SL_MQTT_BUFFER, &received)) break;
             if ((packet[0] >> 4) != PINGRESP && (packet[0] >> 4) != PUBACK && (packet[0] >> 4) != SUBACK && handle_publish(fd, packet, received)) break;
         }
     }

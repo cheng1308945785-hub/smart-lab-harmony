@@ -206,7 +206,7 @@ export struct HistoryLogsView {
               ForEach(this.points, (point: TelemetryPoint, idx: number) => {
                 Row() {
                   Text(formatBeijingTime(point.receivedAt)).fontSize(13).fontColor(THEME.secondary).layoutWeight(2);
-                  Text(`${point.value} ${point.unit}`).fontSize(14).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1);
+                  Text(`${(this.sensor === 'temp' || this.sensor === 'humi') ? point.value.toFixed(1) : Math.round(point.value)} ${point.unit}`).fontSize(14).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1);
                   Row() {
                     Chip(qualityLabel(point.quality), point.quality === 'ok' ? THEME.safe : THEME.warn, point.quality === 'ok' ? THEME.safeTint : THEME.warnTint);
                   }

@@ -117,6 +117,12 @@ export struct DashboardView {
     return this.latest.find((p: LatestTelemetry) => p.sensorKey === key);
   }
 
+  private formatReading(key: string, value?: number): string {
+    if (value === undefined || value === null || Number.isNaN(value)) return '--';
+    if (key === 'temp' || key === 'humi') return value.toFixed(1);
+    return String(Math.round(value));
+  }
+
   private safe(): boolean {
     return !this.networkOffline && this.alarmReady && !this.error && this.device()?.status === 'online' &&
       this.latest.length > 0 && this.latest.every((p: LatestTelemetry) => p.quality === 'ok');
@@ -198,7 +204,7 @@ export struct DashboardView {
         }
       }.width('100%')
       Row({ space: 7 }) {
-        Text(String(this.point(tile.key)?.value ?? '--')).fontSize(36).fontWeight(FontWeight.Bold)
+        Text(this.formatReading(tile.key, this.point(tile.key)?.value)).fontSize(36).fontWeight(FontWeight.Bold)
           .fontColor(THEME.ink).maxLines(1).minFontSize(22).maxFontSize(36)
         Text(this.point(tile.key)?.unit ?? '').fontSize(16).fontColor(THEME.quiet)
       }.height(46)
