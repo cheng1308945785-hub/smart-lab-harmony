@@ -11,6 +11,33 @@
 
 static int network_id = -1;
 static struct netif *sta_netif;
+static volatile int g_ap_active = 0;
+
+static void on_hotspot_state(int state)
+{
+    printf("SmartLab SoftAP state=%d\n", state);
+    g_ap_active = (state == WIFI_HOTSPOT_ACTIVE) ? 1 : 0;
+}
+
+static void on_hotspot_join(StationInfo *info)
+{
+    if (!info) return;
+    printf("SmartLab SoftAP client joined %02X:%02X:%02X:%02X:%02X:%02X\n",
+           info->macAddress[0], info->macAddress[1], info->macAddress[2],
+           info->macAddress[3], info->macAddress[4], info->macAddress[5]);
+}
+
+static void on_hotspot_leave(StationInfo *info)
+{
+    if (!info) return;
+    printf("SmartLab SoftAP client left reason=%d\n", info->disconnectedReason);
+}
+
+static WifiEvent g_ap_events = {
+    .OnHotspotStateChanged = on_hotspot_state,
+    .OnHotspotStaJoin = on_hotspot_join,
+    .OnHotspotStaLeave = on_hotspot_leave,
+};
 
 int sl_send_all(int fd, const void *data, size_t size)
 {
@@ -217,27 +244,38 @@ void sl_provision(void)
     ap.securityType = WIFI_SEC_TYPE_PSK;
     ap.band = HOTSPOT_BAND_TYPE_2G;
     ap.channelNum = 6;
+    g_ap_active = 0;
+    RegisterWifiEvent(&g_ap_events);
     if (SetHotspotConfig(&ap) != WIFI_SUCCESS || EnableHotspot() != WIFI_SUCCESS) {
         printf("SoftAP initialization failed, retrying\n");
+        UnRegisterWifiEvent(&g_ap_events);
         return;
     }
-    sl_sleep(300);
-    netif = netifapi_netif_find("ap0");
-    if (!netif) { printf("SoftAP ap0 interface missing\n"); DisableHotspot(); return; }
-    if (ip4_addr_isany_val(*netif_ip4_addr(netif))) {
-        IP4_ADDR(&ip, 192, 168, 5, 1);
-        IP4_ADDR(&mask, 255, 255, 255, 0);
-        gateway = ip;
-        if (netifapi_netif_set_addr(netif, &ip, &mask, &gateway) != ERR_OK) {
-            printf("SoftAP address setup failed\n");
-            DisableHotspot();
-            return;
+    {
+        uint32_t ap_wait = sl_millis();
+        while (!g_ap_active && (uint32_t)(sl_millis() - ap_wait) < 5000U) {
+            sl_sleep(100);
         }
     }
+    sl_sleep(200);
+    netif = netifapi_netif_find("ap0");
+    if (!netif) { printf("SoftAP ap0 interface missing\n"); DisableHotspot(); UnRegisterWifiEvent(&g_ap_events); return; }
+    IP4_ADDR(&ip, 192, 168, 5, 1);
+    IP4_ADDR(&mask, 255, 255, 255, 0);
+    gateway = ip;
+    if (netifapi_netif_set_addr(netif, &ip, &mask, &gateway) != ERR_OK) {
+        printf("SoftAP address setup failed\n");
+        DisableHotspot();
+        UnRegisterWifiEvent(&g_ap_events);
+        return;
+    }
     ip4addr_ntoa_r(netif_ip4_addr(netif), address, sizeof(address));
+    /* Hi3861 lwIP requires dhcps_stop before dhcps_start after updating ap0 IP. */
+    netifapi_dhcps_stop(netif);
     if (netifapi_dhcps_start(netif, NULL, 0) != ERR_OK) {
         printf("SoftAP DHCP server failed\n");
         DisableHotspot();
+        UnRegisterWifiEvent(&g_ap_events);
         return;
     }
     osMutexAcquire(g_sl.mutex, osWaitForever);
@@ -251,7 +289,7 @@ void sl_provision(void)
     memset(&local, 0, sizeof(local));
     local.sin_family = AF_INET;
     local.sin_port = htons(80);
-    local.sin_addr.s_addr = netif_ip4_addr(netif)->addr;
+    local.sin_addr.s_addr = INADDR_ANY;
     if (bind(server, (struct sockaddr *)&local, sizeof(local)) || listen(server, 2)) {
         printf("Provisioning HTTP listen failed\n");
         closesocket(server);
@@ -276,4 +314,5 @@ void sl_provision(void)
 stop_ap:
     netifapi_dhcps_stop(netif);
     DisableHotspot();
+    UnRegisterWifiEvent(&g_ap_events);
 }
