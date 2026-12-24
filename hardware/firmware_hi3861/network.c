@@ -59,9 +59,15 @@ int sl_send_all(int fd, const void *data, size_t size)
 int sl_wifi_alive(void)
 {
     WifiLinkedInfo info;
+    ip4_addr_t ip = {0}, mask = {0}, gw = {0};
     memset(&info, 0, sizeof(info));
-    return GetLinkedInfo(&info) == WIFI_SUCCESS && info.connState == WIFI_CONNECTED &&
-           sta_netif && !ip4_addr_isany_val(*netif_ip4_addr(sta_netif));
+    if (GetLinkedInfo(&info) != WIFI_SUCCESS || info.connState != WIFI_CONNECTED || !sta_netif) {
+        return 0;
+    }
+    if (netifapi_netif_get_addr(sta_netif, &ip, &mask, &gw) != ERR_OK) {
+        return 0;
+    }
+    return !ip4_addr_isany_val(ip);
 }
 
 int sl_wifi_connect(void)
@@ -269,7 +275,7 @@ void sl_provision(void)
         UnRegisterWifiEvent(&g_ap_events);
         return;
     }
-    ip4addr_ntoa_r(netif_ip4_addr(netif), address, sizeof(address));
+    ip4addr_ntoa_r(&ip, address, sizeof(address));
     /* Hi3861 lwIP requires dhcps_stop before dhcps_start after updating ap0 IP. */
     netifapi_dhcps_stop(netif);
     if (netifapi_dhcps_start(netif, NULL, 0) != ERR_OK) {
