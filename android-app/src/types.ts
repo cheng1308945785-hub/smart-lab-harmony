@@ -1,0 +1,184 @@
+export type CommandUiState = 'idle' | 'pending' | 'succeeded' | 'failed' | 'timeout';
+export type ModalTone = 'primary' | 'warn' | 'critical';
+export type TabKey = 'dashboard' | 'control' | 'alarms' | 'history' | 'account';
+
+export interface ModalSpec {
+  title: string;
+  message: string;
+  confirmText: string;
+  cancelText: string;
+  tone: ModalTone;
+}
+
+export type ModalRequest = (spec: ModalSpec, confirm: () => void) => void;
+
+export interface ApiError {
+  code: string;
+  message: string;
+}
+
+export interface ApiEnvelope<T> {
+  ok: boolean;
+  data: T | null;
+  error: ApiError | null;
+  traceId: string;
+  serverTime: string;
+}
+
+export interface MqttHealthInfo {
+  enabled: boolean;
+  running: boolean;
+  port: number;
+}
+
+export interface HealthData {
+  status: string;
+  mode: string;
+  db: string;
+  uptimeSec: number;
+  mqtt?: MqttHealthInfo;
+}
+
+export interface User {
+  userId: number;
+  username: string;
+  displayName: string;
+  role: string;
+}
+
+export interface LoginRequest {
+  username: string;
+  password: string;
+}
+
+export interface RegisterRequest {
+  username: string;
+  password: string;
+  displayName: string;
+}
+
+export interface LoginData {
+  accessToken: string;
+  expiresInSec: number;
+  tokenType: string;
+  user: User;
+}
+
+export interface Device {
+  deviceId: string;
+  name: string;
+  hardwareModel: string;
+  firmwareVersion: string;
+  boardProfile: string;
+  capabilities: string[];
+  controlMode: string;
+  status: string;
+  lastSeenAt: string | null;
+}
+
+export interface DeviceDetail extends Device {
+  actualState: Record<string, Record<string, unknown>>;
+}
+
+export interface TelemetryPoint {
+  sampleId: string;
+  bootId: string;
+  seq: number;
+  sensorKey: string;
+  value: number;
+  unit: string;
+  rawValue: number | null;
+  quality: string;
+  sampledAt: string | null;
+  receivedAt: string;
+}
+
+export interface LatestTelemetry {
+  sensorKey: string;
+  value: number;
+  unit: string;
+  rawValue: number | null;
+  quality: string;
+  sampledAt: string | null;
+  receivedAt: string;
+}
+
+export interface Threshold {
+  sensorKey: string;
+  lowValue: number | null;
+  highValue: number | null;
+  hysteresis: number;
+  debounceSamples: number;
+  cooldownSeconds: number;
+  enabled: boolean;
+  version: number;
+  updatedAt: string;
+}
+
+export interface ThresholdUpdate {
+  lowValue: number | null;
+  highValue: number | null;
+  hysteresis: number;
+  debounceSamples: number;
+  cooldownSeconds: number;
+  enabled: boolean;
+}
+
+export interface Alarm {
+  alarmId: number;
+  deviceId: string;
+  sensorKey: string;
+  sampleId: string;
+  thresholdVersion: number;
+  severity: string;
+  state: string;
+  triggerValue: number;
+  message: string;
+  openedAt: string;
+  lastSeenAt: string;
+  closedAt: string | null;
+  occurrenceCount: number;
+}
+
+export interface DesiredState {
+  on?: boolean;
+  color?: string;
+  text?: string;
+}
+
+export interface CommandCreate {
+  actuatorKey: string;
+  desiredState: DesiredState;
+  ttlSec: number;
+}
+
+export interface CommandReceipt {
+  cmdId: string;
+  deviceId: string;
+  actuatorKey: string;
+  desiredState: DesiredState;
+  status: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface CommandDetail extends CommandReceipt {
+  sentAt: string | null;
+  completedAt: string | null;
+  resultCode: string | null;
+  resultMessage: string | null;
+  actualState: Record<string, unknown> | null;
+}
+
+export interface EventLog {
+  eventId: number;
+  occurredAt: string;
+  level: string;
+  actorType: string;
+  actorId: string;
+  deviceId: string | null;
+  traceId: string;
+  eventType: string;
+  message: string;
+  details: Record<string, unknown> | null;
+}

@@ -1,0 +1,70 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'android-app/**'
+      - '.github/workflows/build-android.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: android-app/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install dependencies
+        working-directory: android-app
+        run: npm ci
+
+      - name: Build web bundle
+        working-directory: android-app
+        run: npm run build
+
+      - name: Ensure bundled TLS cert and sync Capacitor
+        working-directory: android-app
+        run: |
+          mkdir -p android/app/src/main/res/raw
+          cp certs/yd_frp_cat_com.pem android/app/src/main/res/raw/yd_frp_cat_com.pem
+          npx cap sync android
+
+      - name: Build debug APK
+        working-directory: android-app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Prepare named APK
+        run: cp android-app/android/app/build/outputs/apk/debug/app-debug.apk SmartLab-Android.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: smart-lab-android-apk
+          path: SmartLab-Android.apk
+          if-no-files-found: error
+
+      - name: Publish latest APK release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view android-latest >/dev/null 2>&1; then
+            gh release upload android-latest SmartLab-Android.apk --clobber
+          else
+            gh release create android-latest SmartLab-Android.apk \
+              --title "Smart Lab Android APK (Latest)" \
+              --notes "Cross-platform Android client with 1:1 HarmonyOS UI parity and bundled yd.frp-cat.com TLS trust anchor."
+          fi

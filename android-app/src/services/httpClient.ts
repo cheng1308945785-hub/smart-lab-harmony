@@ -1,0 +1,194 @@
+import { Capacitor, CapacitorHttp, type HttpOptions } from '@capacitor/core';
+import { clearAuth, getAccessToken, getServerUrl } from '../config';
+import type {
+  Alarm,
+  ApiEnvelope,
+  ApiError,
+  CommandCreate,
+  CommandDetail,
+  CommandReceipt,
+  Device,
+  DeviceDetail,
+  EventLog,
+  HealthData,
+  LatestTelemetry,
+  LoginData,
+  LoginRequest,
+  RegisterRequest,
+  TelemetryPoint,
+  Threshold,
+  ThresholdUpdate,
+  User,
+} from '../types';
+
+export class HttpClientError extends Error {
+  public readonly apiError: ApiError;
+  public readonly statusCode: number;
+  public readonly traceId: string;
+
+  constructor(apiError: ApiError, statusCode: number, traceId: string) {
+    super(apiError.message);
+    this.apiError = apiError;
+    this.statusCode = statusCode;
+    this.traceId = traceId;
+  }
+}
+
+export interface LogoutResult {
+  loggedOut: boolean;
+}
+
+export interface AckResult {
+  alarmId: number;
+  state: string;
+}
+
+type NetworkListener = (offline: boolean, message: string) => void;
+type UnauthorizedListener = () => void;
+
+let networkListener: NetworkListener | undefined;
+let unauthorizedListener: UnauthorizedListener | undefined;
+
+export function setNetworkListener(listener?: NetworkListener): void {
+  networkListener = listener;
+}
+
+export function setUnauthorizedHandler(listener?: UnauthorizedListener): void {
+  unauthorizedListener = listener;
+}
+
+function endpoint(path: string): string {
+  return `${getServerUrl().replace(/\/$/, '')}${path}`;
+}
+
+function parseEnvelope<T>(raw: unknown): ApiEnvelope<T> {
+  if (raw && typeof raw === 'object' && 'ok' in (raw as Record<string, unknown>)) {
+    return raw as ApiEnvelope<T>;
+  }
+  if (typeof raw === 'string') {
+    try {
+      return JSON.parse(raw) as ApiEnvelope<T>;
+    } catch {
+      // fall through
+    }
+  }
+  return {
+    ok: false,
+    data: null,
+    error: { code: 'PARSE_ERROR', message: '服务器响应格式无效' },
+    traceId: '',
+    serverTime: '',
+  };
+}
+
+async function request<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH', body?: unknown): Promise<ApiEnvelope<T>> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const token = getAccessToken();
+  if (token.length > 0) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const url = endpoint(path);
+
+  let statusCode = 0;
+  let rawData: unknown;
+
+  try {
+    if (Capacitor.isNativePlatform()) {
+      const options: HttpOptions = {
+        url,
+        method,
+        headers,
+        connectTimeout: 8000,
+        readTimeout: 8000,
+        responseType: 'text',
+      };
+      if (body !== undefined) {
+        options.data = body;
+      }
+      const res = await CapacitorHttp.request(options);
+      statusCode = res.status;
+      rawData = res.data;
+    } else {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 8000);
+      try {
+        const res = await fetch(url, {
+          method,
+          headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
+          signal: controller.signal,
+        });
+        statusCode = res.status;
+        rawData = await res.text();
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '无法连接服务器';
+    networkListener?.(true, msg);
+    throw err instanceof Error ? err : new Error(msg);
+  }
+
+  // Reaching the server (even with 4xx/5xx) clears offline status.
+  networkListener?.(false, '');
+
+  const envelope = parseEnvelope<T>(rawData);
+  if (statusCode === 401) {
+    clearAuth();
+    unauthorizedListener?.();
+  }
+  if (!envelope.ok || statusCode < 200 || statusCode >= 300) {
+    const apiError: ApiError = envelope.error ?? {
+      code: `HTTP_${statusCode}`,
+      message: `请求失败 (${statusCode})`,
+    };
+    throw new HttpClientError(apiError, statusCode, envelope.traceId);
+  }
+  return envelope;
+}
+
+function buildQuery(params: Record<string, string | number | undefined>): string {
+  const pairs: string[] = [];
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== '') {
+      pairs.push(`${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
+    }
+  }
+  return pairs.length > 0 ? `?${pairs.join('&')}` : '';
+}
+
+export const checkHealth = () => request<HealthData>('/api/v1/health', 'GET');
+export const login = (payload: LoginRequest) => request<LoginData>('/api/v1/auth/login', 'POST', payload);
+export const register = (payload: RegisterRequest) => request<User>('/api/v1/auth/register', 'POST', payload);
+export const logout = () => request<LogoutResult>('/api/v1/auth/logout', 'POST');
+export const me = () => request<User>('/api/v1/auth/me', 'GET');
+export const fetchDevices = () => request<Device[]>('/api/v1/devices', 'GET');
+export const fetchDevice = (deviceId: string) =>
+  request<DeviceDetail>(`/api/v1/devices/${encodeURIComponent(deviceId)}`, 'GET');
+export const updateControlMode = (deviceId: string, controlMode: string) =>
+  request<Device>(`/api/v1/devices/${encodeURIComponent(deviceId)}/mode`, 'PATCH', { controlMode });
+export const fetchLatest = (deviceId: string) =>
+  request<LatestTelemetry[]>(`/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry/latest`, 'GET');
+export const fetchHistory = (deviceId: string, sensor: string, limit: number) =>
+  request<TelemetryPoint[]>(
+    `/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry${buildQuery({ sensor, limit })}`,
+    'GET',
+  );
+export const fetchThresholds = (deviceId: string) =>
+  request<Threshold[]>(`/api/v1/devices/${encodeURIComponent(deviceId)}/thresholds`, 'GET');
+export const updateThreshold = (deviceId: string, sensor: string, payload: ThresholdUpdate) =>
+  request<Threshold>(
+    `/api/v1/devices/${encodeURIComponent(deviceId)}/thresholds/${encodeURIComponent(sensor)}`,
+    'PUT',
+    payload,
+  );
+export const fetchAlarms = (deviceId?: string, state?: string) =>
+  request<Alarm[]>(`/api/v1/alarms${buildQuery({ deviceId, state })}`, 'GET');
+export const ackAlarm = (alarmId: number) => request<AckResult>(`/api/v1/alarms/${alarmId}/ack`, 'POST');
+export const createCommand = (deviceId: string, payload: CommandCreate) =>
+  request<CommandReceipt>(`/api/v1/devices/${encodeURIComponent(deviceId)}/commands`, 'POST', payload);
+export const fetchCommand = (cmdId: string) =>
+  request<CommandDetail>(`/api/v1/commands/${encodeURIComponent(cmdId)}`, 'GET');
+export const fetchEvents = (deviceId?: string, limit = 50) =>
+  request<EventLog[]>(`/api/v1/events${buildQuery({ deviceId, limit })}`, 'GET');
