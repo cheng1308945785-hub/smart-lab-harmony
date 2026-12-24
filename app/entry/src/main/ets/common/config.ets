@@ -9,6 +9,7 @@ const USER_PROFILE_KEY: string = 'userProfile';
 const DEFAULT_SERVER_URL: string = 'http://127.0.0.1:3000';
 
 let preferenceStore: preferences.Preferences | undefined = undefined;
+let bundledCaPath: string = '';
 
 export function initConfig(context: common.Context): void {
   try {
@@ -16,6 +17,17 @@ export function initConfig(context: common.Context): void {
   } catch (error) {
     preferenceStore = undefined;
   }
+  try {
+    if (context.resourceDir && context.resourceDir.length > 0) {
+      bundledCaPath = `${context.resourceDir}/certs/yd.frp-cat.com.pem`;
+    }
+  } catch (error) {
+    bundledCaPath = '';
+  }
+}
+
+export function getBundledCaPath(): string {
+  return bundledCaPath;
 }
 
 export function getServerUrl(): string {

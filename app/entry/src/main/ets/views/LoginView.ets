@@ -59,7 +59,10 @@ export struct ServerPanel {
       }
     } catch (error) {
       this.success = false;
-      this.status = '连接失败，请检查地址与网络';
+      const errObj: Record<string, Object> = error as Record<string, Object>;
+      const codeStr: string = errObj && errObj['code'] !== undefined ? ` [${String(errObj['code'])}]` : '';
+      const msgStr: string = errObj && errObj['message'] ? ` ${String(errObj['message'])}` : '';
+      this.status = `连接失败${codeStr}${msgStr}`.slice(0, 64);
     } finally {
       this.tested = true;
       this.testing = false;

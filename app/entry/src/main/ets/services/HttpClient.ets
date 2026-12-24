@@ -1,5 +1,5 @@
 import { http } from '@kit.NetworkKit';
-import { getAccessToken, getServerUrl, clearAuth } from '../common/config';
+import { getAccessToken, getServerUrl, getBundledCaPath, clearAuth } from '../common/config';
 import { ApiEnvelope, ApiError, ControlModeRequest, HealthData, LoginData, LoginRequest, RegisterRequest, User, Device, DeviceDetail, LatestTelemetry, TelemetryPoint, Threshold, ThresholdUpdate, Alarm, CommandCreate, CommandReceipt, CommandDetail, EventLog } from '../models/types';
 
 export class HttpClientError extends Error {
@@ -24,8 +24,12 @@ async function request<T>(path: string, method: http.RequestMethod, body?: Objec
     const headers: RequestHeaders = { 'Content-Type': 'application/json' };
     const token: string = getAccessToken();
     if (token.length > 0) headers.Authorization = `Bearer ${token}`;
-    const options: http.HttpRequestOptions = { method, connectTimeout: 5000, readTimeout: 5000, expectDataType: http.HttpDataType.STRING, header: headers, extraData: body === undefined ? undefined : JSON.stringify(body) };
     const url: string = endpoint(path);
+    const options: http.HttpRequestOptions = { method, connectTimeout: 8000, readTimeout: 8000, expectDataType: http.HttpDataType.STRING, header: headers, extraData: body === undefined ? undefined : JSON.stringify(body) };
+    const caPath: string = getBundledCaPath();
+    if (url.toLowerCase().startsWith('https://') && url.toLowerCase().includes('frp-cat.com') && caPath.length > 0) {
+      options.caPath = caPath;
+    }
     let response: http.HttpResponse;
     try {
       response = await requestObject.request(url, options);
