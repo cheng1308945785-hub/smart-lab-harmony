@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { AppError, sendOk } from '../middleware/envelope.js';
 import { authenticate, signToken, verifyDeviceToken } from '../middleware/auth.js';
 import * as s from '../services/labService.js';
+import { getStorageStats } from '../services/retentionService.js';
 const router=Router();
 const wrap=(fn:(req:any)=>Promise<unknown>,status=200)=>(req:any,res:any,next:any)=>Promise.resolve(fn(req)).then(data=>sendOk(res,status,data)).catch(next);
 const id=z.string().min(1).max(64); const obj=z.record(z.string(),z.unknown());
@@ -10,7 +11,7 @@ function parse(schema:z.ZodType, value:unknown):any {const r=schema.safeParse(va
 const auth=(req:any,res:any,next:any)=>authenticate(req,res,next);
 const user=(req:any)=>req.user;
 const deviceAuth=async(req:any)=>verifyDeviceToken(req.params.deviceId,req.header('x-device-token'));
-router.get('/health',wrap(()=>s.health()));
+router.get('/health',wrap(async()=>({...await s.health(),storage:await getStorageStats()})));
 router.post('/auth/register',wrap(async req=>{const b=parse(z.object({username:z.string().min(3).max(64),password:z.string().min(8).max(128),displayName:z.string().min(1).max(80)}),req.body);return s.registerUser(b,req.traceId)},201));
 router.post('/auth/login',wrap(async req=>{const b=parse(z.object({username:z.string().min(1),password:z.string().min(1)}),req.body);const u=await s.loginUser(b.username,b.password);const t=signToken(u);return {...t,tokenType:'Bearer',user:u}}));
 router.post('/auth/logout',auth,wrap(async req=>{await s.logoutToken(req.bearerToken!);return {loggedOut:true}}));

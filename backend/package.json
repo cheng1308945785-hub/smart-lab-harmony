@@ -9,7 +9,7 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "test:mock": "node --test mock/server.test.mjs",
-    "test": "tsx --test test/api.test.ts"
+    "test": "tsx --test test/api.test.ts test/retention.test.ts"
   },
   "dependencies": {
     "aedes": "^2.2.0",
