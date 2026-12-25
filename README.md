@@ -1,30 +1,43 @@
-# Smart Lab Harmony — 基于鸿蒙的智慧实验室多源环境监测与边缘告警系统
+# Smart Lab Harmony — 基于鸿蒙的高值实验仪器运行状态监测与告警系统
 
-> 扬州大学电子信息工程专业大四校内综合实习项目仓库（默认 1 号主线案例）  
-> **架构闭环**：南向边缘感知控制（润和 Pegasus Hi3861V100） + 中间服务中枢（Node.js + MySQL 8.0 + MQTT） + 北向鸿蒙真机平板（**MatePad 11.5 S / HarmonyOS 7.0.0 · API 26.0.1**）  
-> **在线进度看板（GitHub Pages，手机/电脑直开）**：https://cheng1308945785-hub.github.io/smart-lab-harmony/
+> 扬州大学电子信息工程专业大四校内综合实习项目仓库（正式选题：表 5-1 **第 28 题**）  
+> **架构闭环**：异构南向感知控制（润和 Pegasus **Hi3861V100 环境盒** + **安卓 MEMS 声振边缘节点**） + 企业级多租户中台（**Node.js TS + Express + MySQL 8.0 + 内嵌 Aedes MQTT 1883**） + 北向双端协同（**MatePad 11.5 S / HarmonyOS 7.0.0 · API 26.0.1 原生应用 & 2×4 桌面服务卡片** + **Android APK**）  
+> **在线进度看板（GitHub Pages）**：https://cheng1308945785-hub.github.io/smart-lab-harmony/  
+> **最新安卓安装包（GitHub Releases）**：https://github.com/cheng1308945785-hub/smart-lab-harmony/releases/tag/android-latest
 
 ---
 
-## 1. 系统全链路架构
+## 1. 系统全链路架构（v2.1 多租户多机床生态）
 
 ```text
-           [ 鸿蒙 App ]  （北向：MatePad 11.5 S 真机 / API 26.0.1 · ArkTS）
-                ▲
-                │  HTTPS / HTTP REST（登录、实时驾驶舱、历史趋势、阈值配置、五态回执控制）
-                │  （支持公网穿透跨城访问 / 局域网直连 / USB hdc rport 调试）
-                ▼
-         [ Node.js 后端 + 内嵌 Aedes MQTT 1883 ] ◄══ SQL ══► [ MySQL 8.0 ]
-       （单进程统一业务中枢，可选 SakuraFrp 公网穿透）      （8 张表，UTC 唯一真相源）
-                ▲
-                │  任意 2.4GHz Wi-Fi（MQTT 3.1.1 + LWT 遗嘱 + SoftAP 网页动态配网）
-                ▼
-   ┌───────────────────────────┬───────────────────────────┐
-   │  Hi3861 节点 1 (lab001)   │  Hi3861 节点 2 (lab002)   │
-   │  ENV 环境板 + SSD1306 OLED│  COLORFUL 炫彩灯板        │
-   │  AHT20 / MQ-2 / 蜂鸣器    │  光敏 / PIR 红外 / RGB灯  │
-   │  本地边缘烟雾安全告警状态机│  远程三色灯控 + 配网提示  │
-   └───────────────────────────┴───────────────────────────┘
+   ┌─────────────────────────────────┬───────────────────────────────────┐
+   │  鸿蒙北向主控端 (ArkTS Stage)    │   安卓协同端 (Capacitor + React)   │
+   │  MatePad 11.5 S · API 26.0.1    │   SmartLab-Android.apk (双模式)    │
+   │  多机床驾驶舱 / 2×4 桌面服务卡片 │   主控驾驶舱 / 一键切边缘传感节点  │
+   │  五态回执控制 / 趋势 / CSV 导出  │   6 位码入网 / 断网 50 条缓存续传  │
+   └────────────────┬────────────────┴─────────────────┬─────────────────┘
+                    │  公网 HTTPS / 局域网 REST (/api/v1)
+                    │  JWT (MySQL jti 持久化吊销) + 仪器级 RBAC (owner/operator/viewer)
+                    ▼                                  ▼
+   ┌─────────────────────────────────────────────────────────────────────┐
+   │       Node.js (TS) + Express + 内嵌 Aedes MQTT 3.1.1 (:1883)        │
+   │  · 多租户严格隔离 · 6 位配对码核销 · 主题白名单 ACL · 登录 429 限流 │
+   │  · 7 天热数据滚动覆盖 + 原子冷日聚合 (daily_telemetry) + CSV 导出   │
+   └────────────────┬──────────────────────────────────┬─────────────────┘
+                    │ SQL (UTC)                        │ MQTT 3.1.1 / HTTPS
+                    ▼                                  │
+       [ MySQL 8.0 唯一真相源 ]                         │
+     (instruments / members / devices /                │
+      pairing_codes / telemetry / alarms /             │
+      commands / daily_telemetry / revoked_tokens)     │
+                                                       ▼
+   ┌─────────────────────────────────┬───────────────────────────────────┐
+   │  槽位 1：Hi3861 机箱环境盒       │  槽位 2：安卓手机声振边缘节点      │
+   │  润和 Pegasus Hi3861V100 + OLED  │  同一 APK 免登录 6 位配对码秒接管  │
+   │  AHT20 温湿度 / MQ-2 气体烟雾    │  三轴 MEMS 去重力震动 (m/s²)      │
+   │  蜂鸣器本地安全联动 + 10s 看门狗 │  麦克风运行噪音 (dB) + 断网续传   │
+   │  SoftAP 192.168.5.1 动态配网     │  远程全屏声光警示 + 大字警示牌    │
+   └─────────────────────────────────┴───────────────────────────────────┘
 ```
 
 ---
@@ -33,69 +46,71 @@
 
 ```text
 smart-lab-harmony/
-├── README.md                       # 本文件：项目总览、环境要求与队友协作指南
-├── HANDOFF.md                      # 项目实时状态、环境核查与排雷交接总纲
+├── README.md                       # 本文件：第 28 题系统总览、快速启动与协作规范
+├── HANDOFF.md                      # 实时工程进度、真机排雷实证与交接总纲
 ├── .gitignore                      # 严格排除 .env、签名证书、构建产物与临时日志
-├── .env.example                    # 环境变量配置模板（复制为 .env 后本地填写）
+├── .env.example                    # 环境变量模板（含 PUBLIC_MQTT_HOST / PORT）
 ├── docs/
-│   ├── 总体系统规划书.md            # ★ 全组开发总宪章（物理拓扑/引脚排雷/DB/固件/App/测试/答辩）
-│   ├── CONTRACT.md                 # ★ M0 冻结：四端统一 REST/MQTT/数据模型与错误码契约
-│   ├── 扬州大学电子信息实习计划.pdf  # 课程原版实习计划与评分标准
-│   └── evidence/                   # 每日实测截图与日志留存（供实习日记与 5000+ 字报告复用）
+│   ├── index.html                  # GitHub Pages 在线项目进度看板
+│   ├── CONTRACT.md                 # ★ 四端统一 REST/MQTT/多租户数据契约（CONTRACT v2.0）
+│   ├── 总体系统规划书.md            # 系统规划基线与引脚防撞车参考
+│   ├── 扬州大学电子信息实习计划.pdf  # 课程原版实习计划与考核标准
+│   └── evidence/                   # 实测截图与运行证据留存
 ├── backend/
-│   ├── sql/init.sql                # ★ MySQL 8.0 建表脚本（7 张核心表 + 日聚合表 + 演示种子数据）
-│   ├── mock/                       # ★ M0 零依赖 Mock 服务（同时兼容正式 /api/v1 与 Day 1 课件路由）
-│   └── src/                        # 正式 Node.js (TypeScript) + Express 后端源码目录
-├── hardware/                       # 南向 Hi3861V100 LiteOS-M 固件（drivers / services / net / app）
-└── app/                            # 北向 HarmonyOS 26.0.1 Stage 应用接入说明与工程目录
+│   ├── sql/init.sql                # ★ MySQL 8.0 完整建表脚本（含多租户/冷日聚合/JTI 吊销表）
+│   ├── mock/                       # M0 零依赖 Mock 服务（兼容 Day 1 课件路由）
+│   ├── src/                        # 正式 Node.js (TS) + Express + 内嵌 Aedes MQTT 后端
+│   └── test/                       # 真实 MySQL 8.0 + 真实 TCP MQTT 端到端集成测试（10/10）
+├── hardware/
+│   ├── firmware_hi3861/            # Hi3861V100 LiteOS-M 固件（SoftAP 动态配网 + 10s 看门狗 + MQTT）
+│   ├── scripts/                    # WSL2 Ubuntu-20.04 一键编译脚本
+│   └── sim/                        # 双节点虚拟开发板模拟器
+├── app/                            # ★ 北向 HarmonyOS 26.0.1 Stage 应用（含 2×4 原生桌面服务卡片）
+└── android-app/                    # ★ 跨生态安卓双模客户端（主控端 + 边缘声振节点 + 云端 APK CI）
 ```
 
 ---
 
-## 3. 核心文档入口（队友必看）
+## 3. 核心文档入口
 
-1. **[总体系统规划书](docs/总体系统规划书.md)**：必读！含 7 项基础必做 / 5 项冲优拓展、润和 Pegasus 6 块板引脚防撞车接线图、多子板通用固件设计、12 个实战排雷清单与答辩 Runbook。
-2. **[统一接口契约 CONTRACT.md](docs/CONTRACT.md)**：前后端与板端联调唯一标准，所有 JSON 字段名、状态机、错误码以此为准。
-3. **[项目状态总纲 HANDOFF.md](HANDOFF.md)**：当前环境进度、Day 1 讲义自查标准答案与待办事项。
+1. **[四端统一接口契约 CONTRACT.md](docs/CONTRACT.md)**：前后端、Hi3861 与手机边缘节点的唯一通信权威契约（v2.0+）。
+2. **[项目状态与交接总纲 HANDOFF.md](HANDOFF.md)**：全链路里程碑实测记录、真机排雷清单与一键启停命令。
+3. **[在线进度看板](https://cheng1308945785-hub.github.io/smart-lab-harmony/)**：实时呈现各层完成度与已验证证据。
 
 ---
 
-## 4. 快速启动 M0 Mock 服务（零依赖，10 秒跑通）
+## 4. 快速启动与测试
 
-只需安装 **Node.js 18+**（本机已验证 Node v24），无需安装任何第三方包即可启动完整 Mock 服务：
+### 4.1 正式后端（Node.js 18+ & MySQL 8.0）
+
+复制 `.env.example` 为 `.env` 填入本地数据库与 `PUBLIC_MQTT_HOST` / `PUBLIC_MQTT_PORT` 后执行：
 
 ```bash
 cd backend
-npm run mock
+npm install
+npm run build
+npm test          # 运行 10/10 真实 MySQL 8.0 + 真实 TCP MQTT 集成测试
+npm start         # 启动 REST (:3000) + 内嵌 Aedes MQTT (:1883)
 ```
 
-启动后默认监听 `http://0.0.0.0:3000`：
-- 健康检查：`GET http://localhost:3000/api/v1/health`
-- Day 1 课件兼容接口：`GET http://localhost:3000/api/sensor/latest?deviceId=lab001`
-- 正式最新遥测接口：`GET http://localhost:3000/api/v1/devices/lab001/telemetry/latest`
-
-运行 Mock 自动化测试：
+### 4.2 零依赖 Mock 服务（无数据库快速体验）
 
 ```bash
 cd backend
-npm test
+npm run mock      # 监听 http://0.0.0.0:3000
+npm run test:mock
 ```
 
-> **MatePad 11.5 S 真机联调与跨网访问说明**：
-> - **跨公网远程模式（推荐）**：电脑启动本机后端 + 内网穿透（TCP 映射 `3000` 自动 HTTPS + `1883` MQTT）后，平板可在任意 5G / Wi-Fi 网络下直接访问公网 HTTPS 地址（登录页「服务器连接」已内置一键切换按钮，且 App 内置公钥信任锚点），两块 Hi3861 开发板通过任意能上网的 **2.4GHz Wi-Fi / 热点 / 路由器**（可通过 SoftAP 网页动态配网免重烧切换）直连公网 MQTT；
-> - **纯局域网兜底模式**：开发电脑、平板与开发板接入同一个 **2.4GHz 局域网路由器或任意可开 2.4GHz 热点的设备**，平板填写开发电脑的局域网 IP（通过 `ipconfig` 查看），不可填 `localhost`；
-> - **校园网插线调试模式**：若在存在 AP 隔离的校园网下插 USB 线调试，可执行 `hdc rport tcp:3000 tcp:3000` 打通反向通道，平板端填 `http://127.0.0.1:3000` 即可零延迟直连本机后端。
+### 4.3 多端联调与接入方式
+
+- **公网跨网模式（推荐）**：本机后端 + SakuraFrp 公网穿透（HTTPS API + MQTT），MatePad 11.5 S 与安卓手机在任意 5G / Wi-Fi 下直接访问，Hi3861 经 SoftAP (`192.168.5.1`) 填入一次签发的 `hw-<id>` 凭据接入公网 MQTT，备用安卓手机免登录输入主控端生成的 **6 位配对码** 即可秒变声振边缘节点；
+- **纯局域网兜底模式**：电脑、平板、手机与开发板接入同一 2.4GHz 热点或路由器，填入电脑局域网 IP（不可填 `localhost`）；
+- **校园网 USB 反向调试**：`hdc rport tcp:3000 tcp:3000` 后平板直连 `http://127.0.0.1:3000`。
 
 ---
 
-## 5. 团队 Git 协作规范
+## 5. 协作与安全红线
 
-1. **各自用个人账号提交**：组长在仓库 `Settings → Collaborators` 邀请队友，切勿共用账号。
-2. **分模块开发防冲突**：
-   - 南向固件：`hardware/`（分支 `dev-hardware`）
-   - 后端与数据库：`backend/`（分支 `dev-backend`）
-   - 鸿蒙应用：`app/`（分支 `dev-app`）
-   - 文档与证据：`docs/`
-3. **每日三步曲**：开工前 `git pull` → 只 `git add` 源码与必要资源 → `git diff --staged` 核对无误后再 `git commit` & `git push`。
-4. **安全红线**：**严禁提交** `.env`、数据库真实密码、Wi-Fi 密码、鸿蒙签名证书（`.p12`/`.cer`/`.p7b`）、编译产物（`build/`、`oh_modules/`、`node_modules/`）。
-5. **里程碑 Tag**：`v0.1-m0-init` → `v0.2-mvp` → `v0.8-baseline` → `v1.0-release`。
+1. **各自用个人账号开发与提交**，按 `hardware/`、`backend/`、`app/`、`android-app/`、`docs/` 分目录协作，提交前务必 `git diff --staged` 核对。
+2. **严禁提交任何敏感信息**：`.env`、数据库密码、Wi-Fi 密码、鸿蒙签名证书（`app/.sign/`、`.p12`/`.cer`/`.p7b`）、SakuraFrp Token 及私钥 `.key`。
+3. **硬件安全红线**：严禁带电热插拔 Hi3861 功能子板；严禁误删本机备用鸿蒙模拟器镜像 `MyApplication2`。
