@@ -363,9 +363,9 @@ export const updateControlMode = (deviceId: string, controlMode: string) =>
   request<Device>(`/api/v1/devices/${encodeURIComponent(deviceId)}/mode`, 'PATCH', { controlMode });
 export const fetchLatest = (deviceId: string) =>
   request<LatestTelemetry[]>(`/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry/latest`, 'GET');
-export const fetchHistory = (deviceId: string, sensor: string, limit: number) =>
+export const fetchHistory = (deviceId: string, sensor: string, limit: number, from?: string) =>
   request<TelemetryPoint[]>(
-    `/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry${buildQuery({ sensor, limit })}`,
+    `/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry${buildQuery({ sensor, limit, from })}`,
     'GET',
   );
 export const fetchDailyTelemetry = (deviceId: string, sensor?: string, limit = 30) =>

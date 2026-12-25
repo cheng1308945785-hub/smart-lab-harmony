@@ -15,6 +15,7 @@ import {
   createInstrument,
   createPhonePairingCode,
   exportInstrumentReport,
+  fetchHistory,
   fetchPreviewImageDataUrl,
   fetchSnapshotImageDataUrl,
   HttpClientError,
@@ -25,7 +26,7 @@ import {
   updateInstrument,
   upsertInstrumentMember,
 } from '../services/httpClient';
-import { Chip } from '../components/Icons';
+import { Chip, UiIcon, type UiIconName } from '../components/Icons';
 import { HelpTip } from '../components/HelpTip';
 import { TrendChart } from '../components/TrendChart';
 import type {
@@ -38,6 +39,7 @@ import type {
   ModalRequest,
   NodeKind,
   PhonePairingCodeResponse,
+  TelemetryPoint,
   ToastNotify,
 } from '../types';
 
@@ -46,16 +48,25 @@ interface PanoramaTile {
   slot: NodeKind;
   model: string;
   accent: string;
+  tint: string;
   min: number;
   max: number;
+  icon: UiIconName;
 }
 
 const PANORAMA_SENSORS: PanoramaTile[] = [
-  { key: 'temp', slot: 'hi3861', model: 'AHT20 环境温度', accent: '#0066FF', min: 10, max: 50 },
-  { key: 'humi', slot: 'hi3861', model: 'AHT20 相对湿度', accent: '#059669', min: 15, max: 95 },
-  { key: 'smoke', slot: 'hi3861', model: 'MQ-2 气体烟雾', accent: '#D97706', min: 0, max: 600 },
-  { key: 'vib', slot: 'phone', model: 'MEMS 三轴去重力震动', accent: '#E11D48', min: 0, max: 8 },
-  { key: 'noise', slot: 'phone', model: '相对声压估算（未标定）', accent: '#7C3AED', min: 30, max: 105 },
+  { key: 'temp', slot: 'hi3861', model: 'AHT20', accent: '#D97706', tint: '#FFFBEB', min: 10, max: 50, icon: 'thermometer' },
+  { key: 'humi', slot: 'hi3861', model: 'AHT20', accent: '#0066FF', tint: '#EBF3FF', min: 15, max: 95, icon: 'drop' },
+  { key: 'smoke', slot: 'hi3861', model: 'MQ-2', accent: '#E11D48', tint: '#FFF1F2', min: 0, max: 600, icon: 'flame' },
+  { key: 'vib', slot: 'phone', model: 'MEMS', accent: '#6366F1', tint: '#EEF2FF', min: 0, max: 8, icon: 'waveform' },
+  { key: 'noise', slot: 'phone', model: '相对声压', accent: '#0EA5E9', tint: '#E0F2FE', min: 30, max: 105, icon: 'speaker' },
+];
+
+const MODAL_DENSITIES = [
+  { key: '15m', label: '15分', minutes: 15, limit: 120 },
+  { key: '1h', label: '1小时', minutes: 60, limit: 160 },
+  { key: '6h', label: '6小时', minutes: 360, limit: 200 },
+  { key: 'all', label: '200点', minutes: 0, limit: 200 },
 ];
 
 function gaugePct(tile: PanoramaTile, value?: number): number {
@@ -448,7 +459,7 @@ export function DashboardView({
         desiredState: { reason: 'manual' },
         ttlSec: 20,
       });
-      onToast('📸 抓拍指令已下发，约 2 秒后自动出图', 'primary');
+      onToast('抓拍指令已下发，约 2 秒后自动出图', 'primary');
       window.setTimeout(() => onRefresh(), 2400);
       window.setTimeout(() => onRefresh(), 4800);
     } catch (err) {
@@ -471,7 +482,7 @@ export function DashboardView({
         ttlSec: 20,
       });
       setPreviewOn(next);
-      onToast(next ? '👁 已开启 1fps 准实时看护（60 秒自动关闭省电）' : '已停止准实时看护', next ? 'safe' : 'warn');
+      onToast(next ? '已开启 1fps 准实时看护（60 秒自动关闭省电）' : '已停止准实时看护', next ? 'safe' : 'warn');
     } catch (err) {
       onToast(err instanceof HttpClientError ? err.apiError.message : '切换看护模式失败', 'critical');
     }
@@ -500,11 +511,84 @@ export function DashboardView({
           desiredState: isPhone ? { on: true, color: '#E11D48', torch: true } : { on: true },
           ttlSec: 15,
         })
-          .then(() => onToast('🚨 应急声光指令已下发', 'critical'))
+          .then(() => onToast('应急声光指令已下发', 'critical'))
           .catch((err) => onToast(err instanceof HttpClientError ? err.apiError.message : '下发失败', 'critical'));
       },
     );
   };
+
+  const handleQuickToggle = (kind: NodeKind, actuatorKey: string, on: boolean) => {
+    const targetNode = kind === 'hi3861' ? envNode : phoneNode;
+    if (!targetNode || targetNode.status !== 'online') {
+      onToast(`${nodeKindLabel(kind)}未在线，无法下发指令`, 'warn');
+      return;
+    }
+    void createCommand(targetNode.deviceId, {
+      actuatorKey,
+      desiredState: actuatorKey === 'alarm_strobe' ? { on, color: '#E11D48', torch: on } : { on },
+      ttlSec: 15,
+    })
+      .then(() => onToast(`${actuatorKey === 'buzzer' ? '环境盒蜂鸣器' : '手机声光警报'}已下发「${on ? '开启' : '关闭'}」`, on ? 'warn' : 'safe'))
+      .catch((err) => onToast(err instanceof HttpClientError ? err.apiError.message : '下发失败', 'critical'));
+  };
+
+  // In-place Sensor Trend Sheet Modal (scrubbable chart without disruptive page jump)
+  const [trendKey, setTrendKey] = useState('');
+  const [trendDensity, setTrendDensity] = useState('15m');
+  const [trendPoints, setTrendPoints] = useState<TelemetryPoint[]>([]);
+  const [trendLoading, setTrendLoading] = useState(false);
+  const [trendErr, setTrendErr] = useState('');
+  const trendSeqRef = useRef(0);
+
+  const loadTrendModal = useCallback(
+    async (sensorKey: string, densityKey: string) => {
+      const tile = PANORAMA_SENSORS.find((t) => t.key === sensorKey) ?? PANORAMA_SENSORS[0];
+      const slotNode = tile.slot === 'hi3861' ? envNode : phoneNode;
+      const targetNode = slotNode ?? nodes[0];
+      if (!targetNode) {
+        setTrendPoints([]);
+        setTrendErr('该传感器所属节点尚未绑定');
+        return;
+      }
+      const seq = ++trendSeqRef.current;
+      setTrendLoading(true);
+      setTrendErr('');
+      try {
+        const opt = MODAL_DENSITIES.find((d) => d.key === densityKey) ?? MODAL_DENSITIES[0];
+        const fromIso = opt.minutes > 0 ? new Date(Date.now() - opt.minutes * 60 * 1000).toISOString() : undefined;
+        const res = await fetchHistory(targetNode.deviceId, sensorKey, opt.limit, fromIso);
+        if (seq !== trendSeqRef.current) return;
+        setTrendPoints(res.data ?? []);
+      } catch (err) {
+        if (seq !== trendSeqRef.current) return;
+        setTrendErr(err instanceof HttpClientError ? err.apiError.message : '趋势数据加载失败');
+      } finally {
+        if (seq === trendSeqRef.current) setTrendLoading(false);
+      }
+    },
+    [envNode, nodes, phoneNode],
+  );
+
+  const openTrendSheet = (sensorKey: string) => {
+    setTrendKey(sensorKey);
+    setTrendDensity('15m');
+    void loadTrendModal(sensorKey, '15m');
+  };
+
+  const activeTrendTile = PANORAMA_SENSORS.find((t) => t.key === trendKey) ?? PANORAMA_SENSORS[0];
+  const activeTrendSummary = (() => {
+    if (trendPoints.length === 0) return '当前时间窗口暂无采样点';
+    const unit = trendPoints[0].unit;
+    let min = trendPoints[0].value;
+    let max = min;
+    let sum = 0;
+    for (const p of trendPoints) {
+      if (p.value < min) min = p.value;
+      if (p.value > max) max = p.value;
+      sum += p.value;
+    }
+    return `最高 ${formatSensorValue(trendKey, max)}${unit} · 均值 ${(sum / trendPoints.length).toFixed(1)}${unit} · 最低 ${formatSensorValue(trendKey, min)}${unit}`;
+  })();
 
   const handleSendTts = async () => {
     if (!phoneNode || phoneNode.status !== 'online' || !ttsDraft.trim() || ttsBusy) return;
@@ -515,7 +599,7 @@ export function DashboardView({
         desiredState: { text: ttsDraft.trim(), lang: 'zh-CN' },
         ttlSec: 30,
       });
-      onToast('🗣️ 文字语音喊话已送达现场手机', 'safe');
+      onToast('中文语音喊话已送达现场手机', 'safe');
     } catch (err) {
       onToast(err instanceof HttpClientError ? err.apiError.message : '语音喊话发送失败', 'critical');
     } finally {
@@ -656,31 +740,68 @@ export function DashboardView({
   };
 
   return (
-    <div className="page">
-      <div className="page-header">
-        <div>
-          <div className="inline-head">
-            <h1 className="page-title">高值仪器驾驶舱</h1>
-            <HelpTip
-              title="多租户高值仪器驾驶舱"
-              body={'每台高值仪器聚合 1 个 Hi3861 环境盒 + 1 台闲置手机声振节点，账号间严格数据隔离。\n\n• 顶部胶囊可快速切换多台机床；\n• 点击任意 5 维传感卡片可直接跳到该传感器的真实时间戳曲线；\n• 低频硬件配对已收纳进「⚙ 硬件管理」，首屏专注于日常值守与应急处置。'}
-              onOpenModal={onOpenModal}
-            />
+    <div className="page-shell">
+      {/* Sticky Top Header (stays anchored while scrolling!) */}
+      <header className="sticky-header sticky-header-dash">
+        <div className="sticky-dash-row1">
+          <div className="sticky-head-left">
+            <div className="inline-head">
+              <h1 className="sticky-title">高值仪器驾驶舱</h1>
+              <HelpTip
+                title="高值仪器多源监测驾驶舱"
+                body={'• 顶栏常驻，随时切换机床或调整刷新周期；\n• 点击任意五维传感卡片可原地弹出可滑动趋势曲线（无需跳离页面）；\n• 现场视觉视口底部集成矢量控键（抓拍 / 1fps 看护 / 对讲喊话 / 声光警报）。'}
+                onOpenModal={onOpenModal}
+              />
+            </div>
+            <button
+              type="button"
+              className="sticky-refresh-btn"
+              onClick={() => setRefreshOpen((open) => !open)}
+              aria-expanded={refreshOpen}
+            >
+              <span className={`dot ${error ? 'bg-warn' : 'bg-primary'}`} />
+              <span>
+                {formatRefreshSeconds(refreshIntervalMs)}秒/次 · {updatedAt}
+              </span>
+              <UiIcon name="chevronDown" size={12} />
+            </button>
           </div>
-          <button
-            type="button"
-            className="refresh-trigger"
-            onClick={() => setRefreshOpen((open) => !open)}
-            aria-expanded={refreshOpen}
-          >
-            <span>
-              更新 {updatedAt} · 每 {formatRefreshSeconds(refreshIntervalMs)} 秒刷新
-            </span>
-            <span className="refresh-caret">{refreshOpen ? '⌃' : '⌄'}</span>
-          </button>
+
+          <div className="sticky-head-right">
+            <button
+              type="button"
+              className="btn btn-primary btn-xs btn-pill"
+              disabled={networkOffline}
+              onClick={() => {
+                setCreateErr('');
+                setShowCreate(true);
+              }}
+            >
+              <UiIcon name="plus" size={13} />
+              <span>机床</span>
+            </button>
+            {instruments.length > 1 && (
+              <button
+                type="button"
+                className="btn btn-muted btn-xs btn-pill"
+                onClick={() => setOrderOpen(true)}
+              >
+                排序
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn-circle-icon"
+              disabled={networkOffline}
+              aria-label="刷新"
+              onClick={onRefresh}
+            >
+              <UiIcon name="refresh" size={16} />
+            </button>
+          </div>
         </div>
 
-        <div className="device-controls">
+        {instruments.length > 0 && (
           <div className="device-pills">
             {instruments.map((inst) => (
               <button
@@ -698,391 +819,508 @@ export function DashboardView({
                         : 'pip-muted'
                   }`}
                 />
-                <span>{inst.name}</span>
+                <span className="truncate-line">{inst.name}</span>
                 {inst.openAlarmCount > 0 && <span className="pill-count">{inst.openAlarmCount}</span>}
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm btn-pill"
-            disabled={networkOffline}
-            onClick={() => {
-              setCreateErr('');
-              setShowCreate(true);
-            }}
-          >
-            + 新增机床
-          </button>
-          {instruments.length > 1 && (
-            <button
-              type="button"
-              className="btn btn-surface btn-sm btn-pill"
-              onClick={() => setOrderOpen(true)}
-            >
-              排序
-            </button>
-          )}
-        </div>
-      </div>
+        )}
 
-      {refreshOpen && (
-        <section className="card refresh-panel stack-12">
-          <div className="card-head">
-            <span className="card-title">自动刷新频率</span>
-            <span className="hint-text">当前每 {formatRefreshSeconds(refreshIntervalMs)} 秒</span>
-          </div>
-          <div className="btn-row">
-            {REFRESH_PRESET_MS.map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                className={`btn ${refreshIntervalMs === preset ? 'btn-primary' : 'btn-muted'} flex-1 btn-sm`}
-                onClick={() => {
-                  onSetRefreshInterval(preset);
-                  setRefreshOpen(false);
-                }}
-              >
-                {formatRefreshSeconds(preset)}s
+        {refreshOpen && (
+          <div className="sticky-refresh-drop">
+            <div className="refresh-presets">
+              {REFRESH_PRESET_MS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  className={`btn btn-xs btn-pill ${refreshIntervalMs === preset ? 'btn-primary' : 'btn-muted'}`}
+                  onClick={() => {
+                    onSetRefreshInterval(preset);
+                    setRefreshOpen(false);
+                  }}
+                >
+                  {formatRefreshSeconds(preset)}秒
+                </button>
+              ))}
+            </div>
+            <div className="refresh-custom">
+              <input
+                className="input input-white input-sm"
+                aria-label="自定义刷新秒数"
+                type="number"
+                min="1"
+                max="60"
+                step="0.5"
+                value={customSeconds}
+                onChange={(event) => setCustomSeconds(event.target.value)}
+              />
+              <button type="button" className="btn btn-primary btn-xs btn-pill" onClick={applyCustomRefresh}>
+                应用
               </button>
-            ))}
+            </div>
           </div>
-          <div className="refresh-custom">
-            <input
-              className="input input-white"
-              aria-label="自定义刷新秒数"
-              type="number"
-              min="1"
-              max="60"
-              step="0.5"
-              value={customSeconds}
-              onChange={(event) => setCustomSeconds(event.target.value)}
-            />
-            <button type="button" className="btn btn-primary" onClick={applyCustomRefresh}>
-              应用
-            </button>
-          </div>
-        </section>
-      )}
+        )}
+      </header>
 
-      {error && <div className="error-line">{error}</div>}
+      <div className="page">
+        {error && <div className="error-box">{error}</div>}
 
-      {instrumentsLoaded && instruments.length === 0 ? (
-        <section className="card empty-onboarding stack-16">
-          <Chip tone="primary">多租户自主接入</Chip>
-          <h2 className="modal-title">还没有绑定任何高值仪器或机床</h2>
-          <p className="hint-text">
-            每个账号的数据与设备严格隔离。你可以立刻创建自己的第一台高值仪器，或让仪器拥有者在「成员共享」中添加你的用户名实现多端同屏协同。
-          </p>
-          <div className="btn-row">
+        {instrumentsLoaded && instruments.length === 0 ? (
+          <section className="card empty-onboarding stack-16">
+            <Chip tone="primary">多租户自主接入</Chip>
+            <h2 className="modal-title">还没有绑定任何高值仪器或机床</h2>
+            <p className="hint-text">
+              每个账号的数据与设备严格隔离。你可以立刻创建第一台高值仪器，或让仪器拥有者在「成员共享」中添加你的用户名实现多端同屏协同。
+            </p>
             <button
               type="button"
-              className="btn btn-primary btn-lg"
+              className="btn btn-primary btn-lg btn-pill"
               disabled={networkOffline}
               onClick={() => setShowCreate(true)}
             >
-              + 创建我的第一台高值仪器
+              创建我的第一台高值仪器
             </button>
-          </div>
-        </section>
-      ) : currentSummary ? (
-        <>
-          {/* Truthful 4-State Hero Card */}
-          <div
-            className={`hero-banner ${
-              healthLevel === 'alarm'
-                ? 'hero-critical'
-                : healthLevel === 'degraded'
-                  ? 'hero-warn'
-                  : healthLevel === 'safe'
-                    ? 'hero-safe'
-                    : 'hero-neutral'
-            }`}
-          >
-            <div className="hero-top">
-              <div className="inline-head">
-                <span
-                  className={`hero-title ${
-                    healthLevel === 'alarm'
-                      ? 'text-critical'
-                      : healthLevel === 'degraded'
-                        ? 'text-warn'
+          </section>
+        ) : currentSummary ? (
+          <>
+            {/* 1. Unified Compact Status + Live Hardware Nodes Bar (no bulky hero card!) */}
+            <section className={`card unified-status-bar ${healthLevel === 'alarm' ? 'is-alarm' : ''}`}>
+              <div className="unified-status-main">
+                <span className={`unified-accent tone-${healthLevel}`} />
+                <div className="unified-meta">
+                  <div className="unified-title-row">
+                    <strong className="unified-name">{currentSummary.name}</strong>
+                    <Chip
+                      tone={
+                        healthLevel === 'alarm'
+                          ? 'critical'
+                          : healthLevel === 'safe'
+                            ? 'safe'
+                            : healthLevel === 'degraded'
+                              ? 'warn'
+                              : 'muted'
+                      }
+                    >
+                      {healthLevel === 'alarm'
+                        ? `${openAlarms.length} 条告警`
                         : healthLevel === 'safe'
-                          ? 'text-safe'
-                          : 'text-secondary'
-                  }`}
-                >
-                  {healthLevel === 'alarm'
-                    ? `${currentSummary.name} · ${openAlarms.length} 条活跃告警`
-                    : healthLevel === 'degraded'
-                      ? `${currentSummary.name} · 监测不完整（${
-                          missingOrOfflineNodes.length > 0
-                            ? `${missingOrOfflineNodes.map((n) => nodeKindLabel(n.nodeKind)).join('、')}离线`
-                            : '存在陈旧读数'
-                        }）`
-                      : healthLevel === 'safe'
-                        ? `${currentSummary.name} · 全节点在线平稳`
-                        : nodes.length === 0
-                          ? `${currentSummary.name} · 待接入传感节点`
-                          : `${currentSummary.name} · 所有节点离线`}
-                </span>
-                <HelpTip
-                  title="诚实健康态判定规则"
-                  body={'为杜绝“半失联假绿灯”误导值班人员，本横幅严格区分 4 种状态：\n• 绿色（运行平稳）：所有已绑节点均在线、全部读数更新不超过 60 秒且 0 活跃告警；\n• 琥珀色（监测不完整）：至少 1 路节点离线或读数超 60 秒未更新；\n• 红色（活跃告警）：存在待处理超限告警；\n• 灰色：待绑定节点或全部离线。'}
-                  onOpenModal={onOpenModal}
-                />
+                          ? '在线平稳'
+                          : healthLevel === 'degraded'
+                            ? '部分掉线'
+                            : '节点离线'}
+                    </Chip>
+                  </div>
+                  <span className="unified-sub">
+                    {healthLevel === 'alarm' && openAlarms[0]
+                      ? `[${openAlarms[0].deviceId}] ${openAlarms[0].message}`
+                      : `${currentSummary.location ? `${currentSummary.location} · ` : ''}${roleLabel(myRole)}`}
+                  </span>
+                </div>
               </div>
 
-              {healthLevel === 'alarm' ? (
-                <button type="button" className="btn btn-critical btn-sm" onClick={() => onNavigateTab('alarms')}>
-                  前往处理 →
+              <div className="unified-actions-row">
+                <button type="button" className="hw-mini-pill" onClick={() => setShowHardware(true)}>
+                  <span className={`slot-indicator ${envNode?.status === 'online' ? 'ind-online' : envNode ? 'ind-offline' : 'ind-empty'}`} />
+                  <span>环境盒 {envNode ? (envNode.status === 'online' ? formatAge(ageSec(envNode.lastSeenAt)) : '离线') : '未绑'}</span>
                 </button>
-              ) : (
-                <Chip tone={isOwner ? 'primary' : myRole === 'operator' ? 'safe' : 'muted'}>
-                  {roleLabel(myRole)}
-                </Chip>
-              )}
-            </div>
+                <button type="button" className="hw-mini-pill" onClick={() => setShowHardware(true)}>
+                  <span className={`slot-indicator ${phoneNode?.status === 'online' ? 'ind-online' : phoneNode ? 'ind-offline' : 'ind-empty'}`} />
+                  <span>手机 {phoneNode ? (phoneNode.status === 'online' ? formatAge(ageSec(phoneNode.lastSeenAt)) : '离线') : '未绑'}</span>
+                </button>
 
-            {healthLevel === 'alarm' && openAlarms[0] && (
-              <p className="hero-desc">
-                [{openAlarms[0].deviceId}] {openAlarms[0].message}
-              </p>
-            )}
+                {healthLevel === 'alarm' && (
+                  <button type="button" className="btn btn-critical btn-xs btn-pill" onClick={() => onNavigateTab('alarms')}>
+                    处理告警
+                  </button>
+                )}
 
-            <div className="chip-row">
-              {currentSummary.location && <Chip tone="surface">📍 {currentSummary.location}</Chip>}
-              {isOwner && (
-                <button type="button" className="btn btn-surface btn-sm" onClick={openEditModal}>
-                  ✎ 编辑
+                <button type="button" className="btn btn-tint btn-xs btn-pill" onClick={() => setShowHardware(true)}>
+                  <UiIcon name="gear" size={13} />
+                  <span>硬件</span>
                 </button>
-              )}
-              <button
-                type="button"
-                className="btn btn-surface btn-sm"
-                disabled={exportBusy || networkOffline}
-                onClick={() => void handleExportCsv()}
-              >
-                {exportBusy ? '导出中…' : '↓ CSV 报表'}
-              </button>
-              {isOwner && (
-                <button
-                  type="button"
-                  className="btn btn-tint btn-sm"
-                  onClick={() => {
-                    setMemberErr('');
-                    setShowMembers(true);
-                  }}
-                >
-                  成员共享 ({detail?.members.length ?? 0})
-                </button>
-              )}
-            </div>
-          </div>
 
-          {/* Compact Live Hardware Strip (low-frequency pairing tucked into modal!) */}
-          <div className="card hw-strip" onClick={() => setShowHardware(true)}>
-            <div className="hw-strip-nodes">
-              <span className="hw-pill">
-                <span className={`slot-indicator ${envNode?.status === 'online' ? 'ind-online' : envNode ? 'ind-offline' : 'ind-empty'}`} />
-                环境盒：{envNode ? (envNode.status === 'online' ? formatAge(ageSec(envNode.lastSeenAt)) : '离线') : '未绑'}
-              </span>
-              <span className="hw-pill">
-                <span className={`slot-indicator ${phoneNode?.status === 'online' ? 'ind-online' : phoneNode ? 'ind-offline' : 'ind-empty'}`} />
-                声振手机：{phoneNode ? (phoneNode.status === 'online' ? formatAge(ageSec(phoneNode.lastSeenAt)) : '离线') : '未绑'}
-              </span>
-            </div>
-            <div className="inline-head">
-              <span className="hw-manage-link">⚙ 硬件管理 ›</span>
-            </div>
-          </div>
+                {isOwner && (
+                  <button
+                    type="button"
+                    className="btn btn-muted btn-xs btn-pill"
+                    onClick={() => {
+                      setMemberErr('');
+                      setShowMembers(true);
+                    }}
+                  >
+                    <UiIcon name="users" size={13} />
+                    <span>共享({detail?.members.length ?? 0})</span>
+                  </button>
+                )}
 
-          {/* Operator Quick Action Bar */}
-          {canControl && (
-            <section className="quick-ops-wrap">
-              <div className="quick-ops-grid">
+                {isOwner && (
+                  <button
+                    type="button"
+                    className="btn-circle-icon btn-circle-muted"
+                    aria-label="编辑机床"
+                    onClick={openEditModal}
+                  >
+                    <UiIcon name="edit" size={14} />
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  className="quick-op-btn"
-                  disabled={snapBusy || networkOffline}
-                  onClick={() => void handleManualSnapshot()}
+                  className="btn-circle-icon"
+                  disabled={exportBusy || networkOffline}
+                  aria-label="导出 CSV"
+                  onClick={() => void handleExportCsv()}
                 >
-                  <span className="quick-op-icon">📸</span>
-                  <span className="quick-op-label">{snapBusy ? '抓拍中…' : '抓拍现场'}</span>
-                </button>
-                <button
-                  type="button"
-                  className={`quick-op-btn ${previewOn ? 'quick-op-active' : ''}`}
-                  disabled={networkOffline}
-                  onClick={() => void handleTogglePreview()}
-                >
-                  <span className="quick-op-icon">👁</span>
-                  <span className="quick-op-label">{previewOn ? '停止看护' : '1fps 看护'}</span>
-                </button>
-                <button
-                  type="button"
-                  className="quick-op-btn"
-                  disabled={networkOffline}
-                  onClick={() => setIntercomOpen(true)}
-                >
-                  <span className="quick-op-icon">🎙</span>
-                  <span className="quick-op-label">对讲 / 喊话</span>
-                </button>
-                <button
-                  type="button"
-                  className="quick-op-btn quick-op-danger"
-                  disabled={networkOffline}
-                  onClick={handleQuickEmergency}
-                >
-                  <span className="quick-op-icon">🚨</span>
-                  <span className="quick-op-label">应急声光</span>
+                  <UiIcon name="download" size={14} />
                 </button>
               </div>
             </section>
-          )}
 
-          {/* 5-Sensor Panorama (click any card -> straight to its history curve!) */}
-          <div className="section-mini-head">
-            <div className="inline-head">
-              <span className="section-mini-title">五维实时全景（点击卡片直达曲线）</span>
-              <HelpTip
-                title="五维融合传感说明"
-                body={'• 温度/湿度/烟雾由 Hi3861 环境盒经 MQTT 上报（稳态 5 秒 + 突变 0 延迟秒推）；\n• 仪器震动与运行噪音由闲置安卓手机经 HTTPS 上报（稳态 2.5 秒 + 超限自动抓拍）；\n• 注：手机麦克风分贝为未标定相对声压估算值，仅用于异常趋势对比，非计量级声级计。\n• 点击任意卡片可直接查看该传感器的真实时间戳曲线。'}
-                onOpenModal={onOpenModal}
-              />
-            </div>
-          </div>
-
-          <div className="sensor-grid">
-            {PANORAMA_SENSORS.map((tile) => {
-              const slotNode = tile.slot === 'hi3861' ? envNode : phoneNode;
-              const point = latestReadings.find((item) => item.sensorKey === tile.key);
-              const age = ageSec(point?.receivedAt);
-              const stale = age !== null && age > 60;
-              const badgeTone = !slotNode
-                ? 'muted'
-                : stale
-                  ? 'warn'
-                  : point?.quality === 'ok'
-                    ? 'safe'
-                    : point
-                      ? 'warn'
-                      : 'muted';
-              const badgeText = !slotNode
-                ? '未绑节点'
-                : stale
-                  ? `陈旧 ${formatAge(age)}`
-                  : point
-                    ? qualityLabel(point.quality)
-                    : '待上报';
-              const fillPct = point ? gaugePct(tile, point.value) : 0;
-              return (
-                <article
-                  className={`card sensor-card sensor-clickable ${!slotNode ? 'sensor-card-dim' : ''}`}
-                  key={`${selectedInstrumentId}:${tile.key}`}
-                  onClick={() => onOpenSensorHistory(tile.key)}
-                >
-                  <div className="sensor-head">
-                    <span className="sensor-bar" style={{ backgroundColor: tile.accent }} />
-                    <span className="sensor-name">
-                      {sensorName(tile.key)} · {tile.model}
-                    </span>
-                    <Chip tone={badgeTone}>{badgeText}</Chip>
-                  </div>
-                  <div className="sensor-reading">
-                    <span className="sensor-value tabular-nums">{formatSensorValue(tile.key, point?.value)}</span>
-                    <span className="sensor-unit">{point?.unit ?? ''}</span>
-                  </div>
-                  <div className="sensor-meter">
-                    <span style={{ width: `${fillPct}%`, backgroundColor: tile.accent }} />
-                  </div>
-                  <div className="sensor-time tabular-nums">
-                    {!slotNode
-                      ? '点上方「硬件管理」完成绑定'
+            {/* 2. Five-Dimension Live Sensor Grid (tap opens in-place interactive trend sheet!) */}
+            <div className="sensor-grid-5">
+              {PANORAMA_SENSORS.map((tile) => {
+                const slotNode = tile.slot === 'hi3861' ? envNode : phoneNode;
+                const point = latestReadings.find((item) => item.sensorKey === tile.key);
+                const age = ageSec(point?.receivedAt);
+                const stale = age !== null && age > 60;
+                const badgeTone = !slotNode
+                  ? 'muted'
+                  : stale
+                    ? 'warn'
+                    : point?.quality === 'ok'
+                      ? 'safe'
                       : point
-                        ? `${point.deviceId} · ${formatAge(age)} (${formatBeijingTime(point.receivedAt).slice(-8)})`
-                        : `${slotNode.deviceId} · 等待传感器上报`}
+                        ? 'warn'
+                        : 'muted';
+                const badgeText = !slotNode
+                  ? '未绑'
+                  : stale
+                    ? '陈旧'
+                    : point
+                      ? qualityLabel(point.quality)
+                      : '待报';
+                const fillPct = point ? gaugePct(tile, point.value) : 0;
+                return (
+                  <article
+                    className={`card sensor-card-v2 ${!slotNode ? 'sensor-card-dim' : ''}`}
+                    key={`${selectedInstrumentId}:${tile.key}`}
+                    onClick={() => openTrendSheet(tile.key)}
+                  >
+                    <div className="sensor-v2-head">
+                      <span className="sensor-v2-icon" style={{ color: tile.accent, backgroundColor: tile.tint }}>
+                        <UiIcon name={tile.icon} size={14} />
+                      </span>
+                      <div className="sensor-v2-titles">
+                        <span className="sensor-v2-name">{sensorName(tile.key)}</span>
+                        <span className="sensor-v2-model">{tile.model}</span>
+                      </div>
+                      <Chip tone={badgeTone}>{badgeText}</Chip>
+                    </div>
+
+                    <div className="sensor-v2-val">
+                      <span className="tabular-nums">{formatSensorValue(tile.key, point?.value)}</span>
+                      <small>{point?.unit ?? ''}</small>
+                    </div>
+
+                    <div className="sensor-meter">
+                      <span style={{ width: `${fillPct}%`, backgroundColor: tile.accent }} />
+                    </div>
+
+                    <div className="sensor-v2-foot">
+                      <span className="truncate-line">
+                        {!slotNode ? '未绑节点' : point ? `${formatAge(age)}更新` : '待上报'}
+                      </span>
+                      <span className="sensor-v2-link">
+                        趋势 <UiIcon name="chevronRight" size={11} />
+                      </span>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            {/* 3. Flagship Bento Row: Live Cinema Viewport + Operational Pulse & Micro-Control */}
+            <div className="bento-row">
+              <section className="live-viewport-card">
+                <div className="live-viewport-stage">
+                  {snapImgUrl ? (
+                    <img
+                      src={snapImgUrl}
+                      alt="实验室现场抓拍"
+                      className="live-viewport-img"
+                      onClick={() => setLightboxUrl(snapImgUrl)}
+                    />
+                  ) : (
+                    <div className="live-viewport-empty">
+                      <span className="live-viewport-empty-icon">
+                        <UiIcon name="camera" size={26} />
+                      </span>
+                      <strong>{previewOn ? '正在连接 1fps 现场画面…' : '现场视觉看护就绪'}</strong>
+                      <span>点击下方「抓拍」获取现场照片，或开启 1fps 准实时看护</span>
+                    </div>
+                  )}
+
+                  <div className="live-viewport-top">
+                    <span className="live-glass-pill">
+                      <i className={`live-dot ${previewOn ? 'is-live' : snapImgUrl ? 'is-ok' : ''}`} />
+                      <span className="truncate-line">
+                        {snapImgLabel || (previewOn ? 'LIVE 1fps 看护中' : '现场视觉通道')}
+                      </span>
+                    </span>
+                    {snapImgUrl && (
+                      <button
+                        type="button"
+                        className="live-glass-circle"
+                        aria-label="全屏查看"
+                        onClick={() => setLightboxUrl(snapImgUrl)}
+                      >
+                        <UiIcon name="expand" size={14} />
+                      </button>
+                    )}
                   </div>
-                </article>
-              );
-            })}
-          </div>
 
-          {/* Field Snapshot / Live 1fps Preview Card */}
-          {(snapImgUrl || previewOn || latestSnapshots.length > 0) && (
-            <article className="card snapshot-card stack-12">
-              <div className="card-head">
-                <div className="inline-head">
-                  <h2 className="card-title">{previewOn ? '👁 1fps 准实时看护画面' : '📸 最新现场抓拍'}</h2>
-                  <HelpTip
-                    title="现场抓拍与准实时看护原理"
-                    body={'• 手动抓拍与震动告警自动抓拍会压缩为 25–45 KB 的 JPEG，经 HTTPS 上传至后端有界磁盘缓存（每台仪器最多滚动保留 50 张，绝不塞进数据库），且拉取严格受仪器成员权限保护；\n• 1fps 准实时看护仅走后端纯内存缓冲（零写盘、60 秒自动关闭），在公网穿透下仅占 ~20 KB/s 带宽，确保不卡顿核心遥测通道。'}
-                    onOpenModal={onOpenModal}
-                  />
+                  {canControl && (
+                    <div className="live-viewport-dock">
+                      <button
+                        type="button"
+                        className="live-dock-btn"
+                        disabled={snapBusy || networkOffline}
+                        onClick={() => void handleManualSnapshot()}
+                      >
+                        <UiIcon name="camera" size={14} />
+                        <span>{snapBusy ? '抓拍中' : '抓拍'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`live-dock-btn ${previewOn ? 'is-active' : ''}`}
+                        disabled={networkOffline}
+                        onClick={() => void handleTogglePreview()}
+                      >
+                        <UiIcon name="eye" size={14} />
+                        <span>{previewOn ? '停止' : '1fps'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="live-dock-btn"
+                        disabled={networkOffline}
+                        onClick={() => setIntercomOpen(true)}
+                      >
+                        <UiIcon name="speaker" size={14} />
+                        <span>喊话</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="live-dock-btn is-danger"
+                        disabled={networkOffline}
+                        onClick={handleQuickEmergency}
+                      >
+                        <UiIcon name="flashlight" size={14} />
+                        <span>警报</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <span className="hint-text tabular-nums">{snapImgLabel || '等待画面回传…'}</span>
-              </div>
-              {snapImgUrl ? (
-                <img
-                  src={snapImgUrl}
-                  alt="实验室现场抓拍"
-                  className="snapshot-img"
-                  onClick={() => setLightboxUrl(snapImgUrl)}
-                />
-              ) : (
-                <div className="snapshot-placeholder">正在等待传感手机传回第一帧现场画面…</div>
-              )}
-            </article>
-          )}
+              </section>
 
-          <div className="two-col">
-            <article className="card stack-14">
-              <div className="card-head">
-                <div className="inline-head">
-                  <h2 className="card-title">
-                    {snapshot?.trendSensorKey === 'vib'
-                      ? '仪器震动趋势'
-                      : snapshot?.trendSensorKey === 'light'
-                        ? '光照趋势'
-                        : '温度趋势'}
-                  </h2>
-                  <HelpTip
-                    title="真实时间戳比例曲线"
-                    body={'曲线横轴严格按每条采样的真实毫秒时间戳比例排布，而非等距拼接；若设备中途掉线，曲线会自动断开并用虚线标出断档，绝不掩盖数据缺失。'}
-                    onOpenModal={onOpenModal}
-                  />
-                </div>
-                <button type="button" className="btn btn-tint btn-sm" onClick={() => onNavigateTab('history')}>
-                  查看完整分析 →
-                </button>
-              </div>
-              {snapshot?.chartError ? (
-                <div className="chart-error">趋势加载失败，保留已有数据</div>
-              ) : (
-                <TrendChart points={points} height={140} />
-              )}
-            </article>
-
-            <article className="card stack-14">
-              <h2 className="card-title">快捷通道</h2>
-              <div className="shortcut-grid">
-                {[
-                  ['远程联动与警示', 'control'],
-                  ['配置防抖阈值', 'rules'],
-                  ['冷热趋势与审计', 'audit'],
-                  ['机床与账号管理', 'account'],
-                ].map(([label, target]) => (
-                  <button type="button" key={target} className="shortcut-btn" onClick={() => onNavigateTab(target)}>
-                    <span>{label}</span>
-                    <span className="shortcut-arrow">›</span>
+              <section className="card pulse-panel">
+                <div className="card-head">
+                  <h2 className="card-title-sm">告警态势与直控</h2>
+                  <button type="button" className="text-link-btn" onClick={() => onNavigateTab('alarms')}>
+                    全部告警 ›
                   </button>
-                ))}
+                </div>
+
+                {openAlarms.length > 0 ? (
+                  <div className="stack-8">
+                    {openAlarms.slice(0, 2).map((a) => (
+                      <button
+                        type="button"
+                        key={a.alarmId}
+                        className="pulse-alarm-row"
+                        onClick={() => onNavigateTab('alarms')}
+                      >
+                        <span className="pulse-alarm-bar" />
+                        <div className="pulse-alarm-copy">
+                          <strong>
+                            {sensorName(a.sensorKey)} · {a.triggerValue}
+                          </strong>
+                          <span>{a.message}</span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="pulse-safe-box">
+                    <span className="pulse-safe-icon">
+                      <UiIcon name="shield" size={18} />
+                    </span>
+                    <div className="pulse-safe-copy">
+                      <strong>当前零活跃告警</strong>
+                      <span>
+                        在线节点 {nodes.filter((n) => n.status === 'online').length}/{nodes.length} · 防抖守卫运行中
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                <hr className="divider" />
+
+                <div className="stack-8">
+                  <div className="card-head">
+                    <span className="hint-text font-bold">高频执行器直控</span>
+                    <button type="button" className="text-link-btn" onClick={() => onNavigateTab('control')}>
+                      完整控制 ›
+                    </button>
+                  </div>
+
+                  <div className="micro-ctrl-row">
+                    <span className="micro-ctrl-icon tone-critical">
+                      <UiIcon name="bell" size={14} />
+                    </span>
+                    <div className="micro-ctrl-copy">
+                      <strong>环境盒蜂鸣器</strong>
+                      <span>{envNode?.status === 'online' ? 'Hi3861 在线' : '节点离线'}</span>
+                    </div>
+                    <div className="micro-ctrl-btns">
+                      <button
+                        type="button"
+                        className="btn btn-critical-soft btn-xs btn-pill"
+                        disabled={!canControl || networkOffline || envNode?.status !== 'online'}
+                        onClick={() => handleQuickToggle('hi3861', 'buzzer', true)}
+                      >
+                        开
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-muted btn-xs btn-pill"
+                        disabled={!canControl || networkOffline || envNode?.status !== 'online'}
+                        onClick={() => handleQuickToggle('hi3861', 'buzzer', false)}
+                      >
+                        关
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="micro-ctrl-row">
+                    <span className="micro-ctrl-icon tone-warn">
+                      <UiIcon name="flashlight" size={14} />
+                    </span>
+                    <div className="micro-ctrl-copy">
+                      <strong>手机声光 + 闪光灯</strong>
+                      <span>{phoneNode?.status === 'online' ? '手机节点在线' : '节点离线'}</span>
+                    </div>
+                    <div className="micro-ctrl-btns">
+                      <button
+                        type="button"
+                        className="btn btn-warn-soft btn-xs btn-pill"
+                        disabled={!canControl || networkOffline || phoneNode?.status !== 'online'}
+                        onClick={() => handleQuickToggle('phone', 'alarm_strobe', true)}
+                      >
+                        开
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-muted btn-xs btn-pill"
+                        disabled={!canControl || networkOffline || phoneNode?.status !== 'online'}
+                        onClick={() => handleQuickToggle('phone', 'alarm_strobe', false)}
+                      >
+                        关
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </>
+        ) : (
+          <div className="card empty-card">正在同步高值仪器列表…</div>
+        )}
+      </div>
+
+      {/* In-Place Sensor Trend Popup Sheet */}
+      {trendKey && (
+        <div className="modal-backdrop" onClick={() => setTrendKey('')}>
+          <section
+            className="modal-card trend-sheet"
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="trend-sheet-head">
+              <span
+                className="sensor-v2-icon"
+                style={{ color: activeTrendTile.accent, backgroundColor: activeTrendTile.tint }}
+              >
+                <UiIcon name={activeTrendTile.icon} size={16} />
+              </span>
+              <div className="trend-sheet-titles">
+                <div className="inline-head">
+                  <strong>{sensorName(trendKey)} 实时趋势</strong>
+                  <span className="font-bold" style={{ color: activeTrendTile.accent }}>
+                    {formatSensorValue(
+                      trendKey,
+                      latestReadings.find((r) => r.sensorKey === trendKey)?.value,
+                    )}
+                    {latestReadings.find((r) => r.sensorKey === trendKey)?.unit ?? ''}
+                  </span>
+                </div>
+                <span className="hint-text">{activeTrendSummary}</span>
               </div>
-            </article>
-          </div>
-        </>
-      ) : (
-        <div className="card empty-card">正在同步高值仪器列表…</div>
+              <button
+                type="button"
+                className="btn-circle-icon btn-circle-muted"
+                aria-label="关闭"
+                onClick={() => setTrendKey('')}
+              >
+                <UiIcon name="close" size={14} />
+              </button>
+            </div>
+
+            <div className="sticky-seg full">
+              {MODAL_DENSITIES.map((opt) => (
+                <button
+                  type="button"
+                  key={opt.key}
+                  className={trendDensity === opt.key ? 'is-active' : ''}
+                  onClick={() => {
+                    if (trendDensity !== opt.key) {
+                      setTrendDensity(opt.key);
+                      void loadTrendModal(trendKey, opt.key);
+                    }
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {trendErr && <div className="error-line">{trendErr}</div>}
+            {trendLoading ? (
+              <div className="chart-empty" style={{ height: 220 }}>
+                <div className="chart-empty-title">正在加载时间窗口采样…</div>
+              </div>
+            ) : (
+              <TrendChart points={trendPoints} height={210} accentColor={activeTrendTile.accent} interactive />
+            )}
+
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn btn-tint flex-1 btn-pill"
+                onClick={() => {
+                  const target = trendKey;
+                  setTrendKey('');
+                  onOpenSensorHistory(target);
+                }}
+              >
+                完整报表与明细 ›
+              </button>
+              <button type="button" className="btn btn-muted btn-pill" onClick={() => setTrendKey('')}>
+                关闭
+              </button>
+            </div>
+          </section>
+        </div>
       )}
 
       {/* Hardware Management Drawer Modal */}
@@ -1141,13 +1379,13 @@ export function DashboardView({
               {voiceBusy
                 ? '正在发送语音…'
                 : recording
-                  ? `🔴 正在录音 ${(recordMs / 1000).toFixed(1)}s · 松手立即发送`
-                  : '🎙 按住说话（松手发往现场 · 最多 10 秒）'}
+                  ? `正在录音 ${(recordMs / 1000).toFixed(1)}s · 松手立即发送`
+                  : '按住说话（松手发往现场 · 最多 10 秒）'}
             </button>
 
             <hr className="divider" />
             <div className="stack-10">
-              <span className="card-title">🗣️ 中文文字语音喊话（TTS）</span>
+              <span className="card-title">中文文字语音喊话（TTS）</span>
               <input
                 className="input"
                 maxLength={160}

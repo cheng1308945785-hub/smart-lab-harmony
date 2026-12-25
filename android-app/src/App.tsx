@@ -19,7 +19,7 @@ import {
   setNetworkListener,
   setUnauthorizedHandler,
 } from './services/httpClient';
-import { BrandMark, Chip, NAV_TABS, NavIcon } from './components/Icons';
+import { BrandMark, NAV_TABS, NavIcon, UiIcon } from './components/Icons';
 import { ToastBanner } from './components/HelpTip';
 import { SmartModal } from './components/SmartModal';
 import { LoginView } from './views/LoginView';
@@ -470,6 +470,11 @@ export default function App() {
                 })}
               </div>
 
+              <button type="button" className="sidebar-sensor-btn" onClick={() => setSensorNodeMode(true)}>
+                <UiIcon name="waveform" size={16} />
+                <span>切换传感节点模式</span>
+              </button>
+
               <button type="button" className="sidebar-user" onClick={() => navigateTab('account')}>
                 <div className="sidebar-user-info">
                   <div className="sidebar-user-name">{user?.displayName ?? '实验室成员'}</div>
@@ -484,8 +489,18 @@ export default function App() {
             {!isLandscape && (
               <header className="top-bar">
                 <BrandMark />
-                <span className="top-bar-title">Smart Lab</span>
-                <Chip tone="primary">{currentInstrument?.name ?? '未创建机床'}</Chip>
+                <div className="top-bar-brand">
+                  <span className="top-bar-title">Smart Lab</span>
+                  <span className="top-bar-sub">{currentInstrument?.name ?? '未创建机床'}</span>
+                </div>
+                <button
+                  type="button"
+                  className="top-sensor-pill"
+                  onClick={() => setSensorNodeMode(true)}
+                >
+                  <UiIcon name="waveform" size={14} />
+                  <span>传感模式</span>
+                </button>
               </header>
             )}
 

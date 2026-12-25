@@ -9,7 +9,7 @@ import {
   setUserProfile,
 } from '../config';
 import { checkHealth, HttpClientError, login, register } from '../services/httpClient';
-import { BrandMark, Chip } from '../components/Icons';
+import { BrandMark, Chip, UiIcon } from '../components/Icons';
 import type { ModalRequest, User } from '../types';
 
 export function ServerPanel({
@@ -276,8 +276,15 @@ export function LoginView({ onAuthenticated, onEnterSensorNode }: { onAuthentica
 
           <hr className="divider" />
           <ServerPanel locked={busy} />
-          <button type="button" className="btn btn-tint btn-lg full" onClick={onEnterSensorNode}>
-            切换为边缘传感节点模式（手机当传感器）
+          <button type="button" className="login-sensor-entry" onClick={onEnterSensorNode}>
+            <span className="login-sensor-icon">
+              <UiIcon name="waveform" size={18} />
+            </span>
+            <span className="login-sensor-copy">
+              <strong>边缘传感节点模式</strong>
+              <small>免登录，用 6 位配对码将本机变为传感器</small>
+            </span>
+            <UiIcon name="chevronRight" size={16} />
           </button>
         </form>
       </div>

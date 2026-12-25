@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { formatBeijingTime, nodeKindLabel, roleLabel, sensorName } from '../config';
 import { ackAlarm, fetchAlarms, fetchThresholds, HttpClientError, updateThreshold } from '../services/httpClient';
-import { Chip } from '../components/Icons';
+import { Chip, UiIcon } from '../components/Icons';
 import { HelpTip } from '../components/HelpTip';
 import type { Alarm, InstrumentDetail, InstrumentSummary, ModalRequest, Threshold } from '../types';
 
@@ -305,23 +305,11 @@ export function ThresholdsAlarmsView({
 
   const alarmsSection = (
     <section className="stack-12">
-      <div className="segmented-box">
-        {['all', 'open', 'acked', 'resolved'].map((key) => (
-          <button
-            type="button"
-            key={key}
-            className={filter === key ? 'seg-box-active' : ''}
-            disabled={busy}
-            onClick={() => {
-              if (filter !== key) {
-                setFilter(key);
-                setAlarms([]);
-              }
-            }}
-          >
-            {key === 'all' ? '全部' : key === 'open' ? '活跃' : key === 'acked' ? '已确认' : '已恢复'}
-          </button>
-        ))}
+      <div className="inline-head">
+        <h2 className="section-title">告警记录（{alarms.length}）</h2>
+        <Chip tone="primary">
+          {filter === 'all' ? '全部' : filter === 'open' ? '活跃' : filter === 'acked' ? '已确认' : '已恢复'}
+        </Chip>
       </div>
 
       {alarms.length === 0 && !failed && (
@@ -374,35 +362,66 @@ export function ThresholdsAlarmsView({
   );
 
   return (
-    <div className="page">
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">告警中心</h1>
-          <p className="hint-text">
-            {instrument.name} · {roleLabel(myRole)} · 北京时间
-          </p>
+    <div className="page-shell">
+      <header className="sticky-header">
+        <div className="sticky-head-left">
+          <div className="inline-head">
+            <h1 className="sticky-title">阈值与告警</h1>
+            <HelpTip
+              title="连续防抖、回差与冷却时间"
+              body={'• 连续防抖：仅当最近连续 N 次有效读数全部超限时才触发告警，过滤偶发毛刺与预热采样；\n• 回差恢复：读数回落至「上限 - 回差」以下才自动恢复；\n• 冷却防刷屏：告警恢复后冷却期内不重复开启同类告警。'}
+              onOpenModal={onOpenModal}
+            />
+          </div>
+          <span className="sticky-sub">
+            {instrument.name} · {roleLabel(myRole)}
+          </span>
         </div>
-        <button
-          type="button"
-          className="btn btn-tint"
-          disabled={busy || Boolean(editKey)}
-          onClick={() => void load()}
-        >
-          刷新
-        </button>
-      </div>
 
-      {readOnly && <div className="hint-text">只读权限（Viewer）：可查看告警详情与规则，暂不可修改或确认。</div>}
-
-      {message && (
-        <div>
-          <Chip tone={failed ? 'critical' : 'safe'}>{message}</Chip>
+        <div className="sticky-head-right">
+          <div className="sticky-seg">
+            {['all', 'open', 'acked', 'resolved'].map((key) => (
+              <button
+                type="button"
+                key={key}
+                className={filter === key ? 'is-active' : ''}
+                disabled={busy}
+                onClick={() => {
+                  if (filter !== key) {
+                    setFilter(key);
+                    setAlarms([]);
+                  }
+                }}
+              >
+                {key === 'all' ? '全部' : key === 'open' ? '活跃' : key === 'acked' ? '确认' : '恢复'}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="btn-circle-icon"
+            disabled={busy || Boolean(editKey)}
+            aria-label="刷新"
+            onClick={() => void load()}
+          >
+            <UiIcon name="refresh" size={16} />
+          </button>
         </div>
-      )}
+      </header>
 
-      <div className={`two-col alarms-split ${rulesFirst ? 'rules-first' : ''}`}>
-        <div className="col-rules">{rulesSection}</div>
-        <div className="col-alarms">{alarmsSection}</div>
+      <div className="page">
+        {readOnly && <div className="hint-text">只读权限（Viewer）：可查看告警详情与规则，暂不可修改或确认。</div>}
+
+        {message && (
+          <div>
+            <Chip tone={failed ? 'critical' : 'safe'}>{message}</Chip>
+          </div>
+        )}
+
+        <div className={`two-col alarms-split ${rulesFirst ? 'rules-first' : ''}`}>
+          <div className="col-rules">{rulesSection}</div>
+          <div className="col-alarms">{alarmsSection}</div>
+        </div>
       </div>
 
       {selectedAlarm && (

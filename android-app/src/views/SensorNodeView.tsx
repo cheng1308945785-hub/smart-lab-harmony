@@ -22,7 +22,7 @@ import {
   type DeviceTelemetryPayload,
   type DeviceTelemetryReading,
 } from '../services/httpClient';
-import { Chip } from '../components/Icons';
+import { Chip, UiIcon } from '../components/Icons';
 import { ServerPanel } from './LoginView';
 
 interface NativeHardwareBridge {
@@ -157,7 +157,7 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
     void nav.getBattery().then((bat) => {
       if (!active) return;
       const update = () => {
-        setBatteryText(`${bat.charging ? '⚡' : '🔋'} ${Math.round(bat.level * 100)}%`);
+        setBatteryText(`${bat.charging ? '充电 ' : ''}${Math.round(bat.level * 100)}%`);
       };
       update();
       bat.addEventListener('levelchange', update);
@@ -859,271 +859,314 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
     setConfigOpen(false);
   };
 
-  const statusText = networkError ? '缓存待续传' : running ? '在线采集中' : '已就绪 · 待启动';
+  const statusText = networkError ? '缓存待续传' : running ? '采集中' : '待启动';
 
   return (
-    <div className="node-page">
+    <div className="gnode-page">
       {strobe && (
         <div
           className="node-strobe"
           style={{ backgroundColor: 'var(--node-alarm-color, #E11D48)' }}
           onClick={acknowledge}
         >
-          <div className="node-strobe-title">!! 仪器异常 · 远程声光告警 !!</div>
+          <div className="node-strobe-title">仪器异常 · 远程声光告警</div>
           <div className="node-strobe-sub">
             {remoteText} · {torchOn ? '闪光灯爆闪中 · ' : ''}轻触屏幕本地消音
           </div>
         </div>
       )}
 
-      <div className="node-shell">
-        <header className="node-topbar">
-          <button className="btn-node-ghost" type="button" onClick={onExit}>
-            ← 返回主控端
-          </button>
-          <div className="node-topbar-right">
-            {batteryText && <span className="node-bat-pill">{batteryText}</span>}
-            <span className={`node-status-pill ${networkError ? 'tone-warn' : running ? 'tone-live' : 'tone-idle'}`}>
-              <i className="node-status-dot" />
-              {statusText}
+      {/* Fixed Google Material 3 Frosted Top Bar */}
+      <header className="gnode-topbar">
+        <button className="gnode-icon-btn" type="button" onClick={onExit} aria-label="返回主控台">
+          <UiIcon name="back" size={18} />
+          <span>主控台</span>
+        </button>
+
+        <div className={`gnode-status-chip ${networkError ? 'is-warn' : running ? 'is-live' : ''}`}>
+          <i className="gnode-status-dot" />
+          <span>{statusText}</span>
+        </div>
+
+        <div className="gnode-top-right">
+          {batteryText && (
+            <span className="gnode-bat-tag">
+              <UiIcon name="battery" size={13} />
+              <span>{batteryText}</span>
             </span>
-            <button className="btn-node-ghost" type="button" onClick={() => setPairOpen((v) => !v)}>
-              {pairOpen ? '收起配对' : '更换机床'}
-            </button>
-          </div>
-        </header>
+          )}
+          <button
+            className="gnode-pair-toggle"
+            type="button"
+            onClick={() => setPairOpen((v) => !v)}
+          >
+            {pairOpen ? '收起' : '配对'}
+          </button>
+        </div>
+      </header>
 
-        <section className={`node-hero-card ${running ? 'node-hero-live' : ''}`}>
-          <div className="node-hero-top">
-            <div className="node-hero-meta">
-              <div className="node-title-row">
-                <span className="eyebrow">EDGE SENSOR NODE · {config.deviceId}</span>
-                <button
-                  type="button"
-                  className="help-tip-btn help-tip-dark"
-                  onClick={() =>
-                    setHelpDialog({
-                      title: '边缘传感节点模式说明',
-                      body: '本模式把闲置手机变成绑定在仪器旁的物理传感器：\n1. 免登录个人账号，仅凭 6 位配对码领取单设备 Token，安全隔离；\n2. 平时按周期稳态上报，遇高震动/高噪音 0 延迟突发秒推；\n3. 支持远程 LED 闪光灯爆闪、中文语音喊话、对讲播放及故障现场抓拍；\n4. 断网自动缓存最多 50 条样本，联网按原 sampleId 幂等补传。',
-                    })
-                  }
-                >
-                  ?
-                </button>
+      <div className="gnode-scroll">
+        <div className="gnode-shell">
+          {/* Minimalist Google / Antigravity Hero Surface */}
+          <section className={`gnode-card gnode-hero ${running ? 'is-live' : ''}`}>
+            <div className="gnode-hero-head">
+              <div className="gnode-hero-meta">
+                <div className="gnode-eyebrow-row">
+                  <span className="gnode-eyebrow">SENSOR NODE · {config.deviceId}</span>
+                  <button
+                    type="button"
+                    className="help-tip-btn"
+                    aria-label="节点模式说明"
+                    onClick={() =>
+                      setHelpDialog({
+                        title: '边缘传感节点模式说明',
+                        body: '本模式将本机作为绑定在仪器旁的独立物理传感器：\n1. 免登录个人账号，仅凭 6 位配对码领取单设备 Token，严格隔离；\n2. 平时按稳态周期上报，遇异常震动/高噪音 0 延迟突发秒推；\n3. 支持远程后置 LED 闪光灯爆闪、中文语音喊话、对讲播放及故障现场抓拍；\n4. 断网自动缓存最多 50 条样本，恢复联网按原 sampleId 幂等补传。',
+                      })
+                    }
+                  >
+                    ?
+                  </button>
+                </div>
+                <h1 className="gnode-title">{config.instrumentName || '未绑定高值仪器'}</h1>
+                <p className="gnode-desc">
+                  {running
+                    ? `稳态 ${(config.intervalMs / 1000).toFixed(1)}s · 突变秒推 · 最近上报 ${lastUpload}`
+                    : isBound
+                      ? '已就绪，点击下方按钮开始采集并同步主控端'
+                      : '输入主控端生成的 6 位配对码，一键绑定上线'}
+                </p>
               </div>
-              <h1>{config.instrumentName || '尚未绑定高值仪器'}</h1>
-              <p>
-                {running
-                  ? `已连入中台 · 稳态 ${(config.intervalMs / 1000).toFixed(1)}s + 突变秒推 · 最近 ${lastUpload}`
-                  : isBound
-                    ? '已领取专属设备凭据，点下方按钮立刻开始采集并同步平板'
-                    : '请在下方输入主控端平板生成的 6 位配对码，绑定后自动上线'}
-              </p>
             </div>
-          </div>
 
-          <div className="node-hero-actions">
             <button
               type="button"
-              className={`btn-node-primary ${running ? 'is-running' : ''}`}
+              className={`gnode-primary-cta ${running ? 'is-running' : ''}`}
               disabled={!isBound && !config.deviceToken}
               onClick={() => void (running ? stop() : start())}
             >
-              {running ? '■ 停止采集与上报' : '▶ 启动实时采集与上报'}
+              <UiIcon name={running ? 'stop' : 'play'} size={17} />
+              <span>{running ? '停止实时采集' : '启动实时采集'}</span>
             </button>
-          </div>
 
-          <div className="node-hw-badges">
-            <span className="node-hw-chip">{torchSupported ? '🔦 后置闪光灯就绪' : '🔦 无硬件闪光灯'}</span>
-            <span className="node-hw-chip">🗣️ 中文语音播报就绪</span>
-            <span className="node-hw-chip">{previewActive ? '👁 1fps 看护传输中' : `📸 抓拍：${lastSnapLabel}`}</span>
-          </div>
-
-          {pairSuccess && <div className="node-success-box">{pairSuccess}</div>}
-          {networkError && <div className="node-error-box">{networkError}</div>}
-        </section>
-
-        {pairOpen && (
-          <section className="node-pairing-card">
-            <div>
-              <span className="eyebrow">SELF-SERVICE PAIRING</span>
-              <h2>6 位配对码一键接入机床</h2>
-              <p>在平板或主控端手机「硬件管理」点「生成 6 位配对码」，输入后自动领取专属 Token 并立刻上线</p>
+            <div className="gnode-cap-row">
+              <span className={`gnode-cap-pill ${torchSupported ? 'is-ready' : ''}`}>
+                <UiIcon name="flashlight" size={13} />
+                <span>{torchSupported ? '闪光灯就绪' : '无闪光灯'}</span>
+              </span>
+              <span className="gnode-cap-pill is-ready">
+                <UiIcon name="speaker" size={13} />
+                <span>中文播报</span>
+              </span>
+              <span className={`gnode-cap-pill ${previewActive ? 'is-active' : ''}`}>
+                <UiIcon name="camera" size={13} />
+                <span>{previewActive ? '1fps 看护中' : `抓拍 ${lastSnapLabel}`}</span>
+              </span>
             </div>
-            <div className="node-pairing-form">
-              <input
-                className="node-pairing-input"
-                inputMode="numeric"
-                maxLength={6}
-                placeholder="6 位配对码"
-                value={pairCode}
-                onChange={(e) => setPairCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              />
-              <input
-                className="input node-alias-input"
-                maxLength={60}
-                placeholder="节点备注（选填，如：主轴箱K60）"
-                value={pairAlias}
-                onChange={(e) => setPairAlias(e.target.value)}
-              />
-              <button
-                type="button"
-                className="btn-node-pair"
-                disabled={pairBusy || pairCode.length !== 6}
-                onClick={() => void handleRedeem()}
-              >
-                {pairBusy ? '正在配对…' : '一键配对并上线'}
-              </button>
-            </div>
+
+            {pairSuccess && <div className="gnode-notice is-ok">{pairSuccess}</div>}
+            {networkError && <div className="gnode-notice is-err">{networkError}</div>}
           </section>
-        )}
 
-        {(queueCount > 0 || flushNotice) && (
-          <div className="node-queue-bar">
-            <div className="node-queue-info">
-              <Chip tone={queueCount > 0 ? 'warn' : 'safe'}>
-                断网续传缓存：{queueCount} / {MAX_OFFLINE_QUEUE} 条
-              </Chip>
-              {flushNotice && <span className="node-flush-ok">{flushNotice}</span>}
-            </div>
-            {queueCount > 0 && (
-              <button
-                type="button"
-                className="btn-node-ghost"
-                disabled={flushing}
-                onClick={() => void flushOfflineQueue(50)}
-              >
-                {flushing ? '补传中…' : '立即补传'}
-              </button>
-            )}
-          </div>
-        )}
-
-        <div className="node-gauges">
-          <article className="node-gauge node-vib">
-            <div className="node-gauge-head">
-              <div>
-                <span className="eyebrow">MEMS 三轴去重力加速度</span>
-                <h2>
-                  仪器震动 <small>m/s²</small>
-                </h2>
+          {/* Clean 6-digit Pairing Sheet */}
+          {pairOpen && (
+            <section className="gnode-card gnode-pair-card">
+              <div className="gnode-section-head">
+                <div>
+                  <div className="gnode-eyebrow">SELF-SERVICE PAIRING</div>
+                  <h2 className="gnode-h2">6 位配对码快速绑定</h2>
+                </div>
               </div>
-              <span className="node-big-value">{vib.toFixed(2)}</span>
-            </div>
-            <div className="node-meter">
-              <span style={{ width: `${Math.min(100, (vib / 10) * 100)}%` }} />
-            </div>
-            <div className="node-gauge-foot">
-              <span>实时 {vib.toFixed(2)} m/s²</span>
-              <span>峰值 {vibPeak.toFixed(2)} m/s²</span>
-            </div>
-            <button type="button" className="btn-node-impact" onClick={simulateImpact}>
-              {motionSeen ? '模拟冲击测试（5.80 m/s² + 触发自动抓拍）' : '模拟一次冲击（5.80 m/s² 测试告警）'}
-            </button>
-          </article>
-
-          <article className="node-gauge node-noise">
-            <div className="node-gauge-head">
-              <div>
-                <span className="eyebrow">相对声压估算（未标定）</span>
-                <h2>
-                  运行噪音 <small>dB</small>
-                </h2>
+              <p className="gnode-desc">在平板/主控端「硬件管理」生成 6 位配对码，输入后自动领凭据并上线。</p>
+              <div className="gnode-pair-form">
+                <input
+                  className="gnode-code-input"
+                  inputMode="numeric"
+                  maxLength={6}
+                  placeholder="000000"
+                  value={pairCode}
+                  onChange={(e) => setPairCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                />
+                <input
+                  className="input"
+                  maxLength={60}
+                  placeholder="节点备注（选填，如：主轴箱手机）"
+                  value={pairAlias}
+                  onChange={(e) => setPairAlias(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary btn-lg full btn-pill"
+                  disabled={pairBusy || pairCode.length !== 6}
+                  onClick={() => void handleRedeem()}
+                >
+                  {pairBusy ? '正在配对…' : '确认配对并启动'}
+                </button>
               </div>
-              <span className="node-big-value">{Math.round(noise)}</span>
-            </div>
-            <div className="node-meter">
-              <span style={{ width: `${Math.min(100, Math.max(0, ((noise - 30) / 80) * 100))}%` }} />
-            </div>
-            <div className="node-gauge-foot">
-              <span>实时 {Math.round(noise)} dB</span>
-              <span>峰值 {Math.round(noisePeak)} dB</span>
-            </div>
-            <div className="node-mic-tag">
-              <span className={`node-mic-dot ${micStatus === 'ready' ? 'is-ok' : 'is-warn'}`} />
-              {micStatus === 'ready'
-                ? '麦克风采集中（播报时自动静音防啸叫）'
-                : micStatus === 'prompt'
-                  ? '启动采集后自动申请麦克风'
-                  : '麦克风未授权（当前仅上报震动）'}
-            </div>
-          </article>
-        </div>
+            </section>
+          )}
 
-        <section className="node-banner">
-          <div className="node-banner-left">
-            <span className="eyebrow">远程警示牌 / 语音消息</span>
-            <strong>{remoteText}</strong>
+          {/* Offline Cache Queue Bar */}
+          {(queueCount > 0 || flushNotice) && (
+            <section className="gnode-card gnode-queue-card">
+              <div className="gnode-queue-left">
+                <Chip tone={queueCount > 0 ? 'warn' : 'safe'}>
+                  断网缓存 {queueCount}/{MAX_OFFLINE_QUEUE}
+                </Chip>
+                {flushNotice && <span className="gnode-flush-text">{flushNotice}</span>}
+              </div>
+              {queueCount > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-tint btn-xs btn-pill"
+                  disabled={flushing}
+                  onClick={() => void flushOfflineQueue(50)}
+                >
+                  {flushing ? '补传中…' : '立即补传'}
+                </button>
+              )}
+            </section>
+          )}
+
+          {/* Two Clean Side-by-Side Telemetry Cards (Google Pixel style) */}
+          <div className="gnode-metrics-grid">
+            <article className="gnode-card gnode-metric">
+              <div className="gnode-metric-head">
+                <span className="gnode-metric-icon tone-indigo">
+                  <UiIcon name="waveform" size={16} />
+                </span>
+                <div className="gnode-metric-titles">
+                  <span className="gnode-metric-name">仪器震动</span>
+                  <span className="gnode-metric-sub">MEMS 三轴</span>
+                </div>
+              </div>
+              <div className="gnode-metric-val">
+                <span>{vib.toFixed(2)}</span>
+                <small>m/s²</small>
+              </div>
+              <div className="gnode-bar">
+                <i className="bar-indigo" style={{ width: `${Math.min(100, (vib / 10) * 100)}%` }} />
+              </div>
+              <div className="gnode-metric-foot">
+                <span>峰值 {vibPeak.toFixed(2)}</span>
+                <button type="button" className="gnode-mini-action" onClick={simulateImpact}>
+                  {motionSeen ? '模拟冲击' : '测试告警'}
+                </button>
+              </div>
+            </article>
+
+            <article className="gnode-card gnode-metric">
+              <div className="gnode-metric-head">
+                <span className="gnode-metric-icon tone-sky">
+                  <UiIcon name="mic" size={16} />
+                </span>
+                <div className="gnode-metric-titles">
+                  <span className="gnode-metric-name">运行噪音</span>
+                  <span className="gnode-metric-sub">相对声压</span>
+                </div>
+              </div>
+              <div className="gnode-metric-val">
+                <span>{Math.round(noise)}</span>
+                <small>dB</small>
+              </div>
+              <div className="gnode-bar">
+                <i className="bar-sky" style={{ width: `${Math.min(100, Math.max(0, ((noise - 30) / 80) * 100))}%` }} />
+              </div>
+              <div className="gnode-metric-foot">
+                <span>峰值 {Math.round(noisePeak)}</span>
+                <span className={`gnode-mic-pill ${micStatus === 'ready' ? 'is-ok' : ''}`}>
+                  {micStatus === 'ready' ? '采集中' : micStatus === 'prompt' ? '待启动' : '未授权'}
+                </span>
+              </div>
+            </article>
           </div>
-          <div className="node-banner-actions">
+
+          {/* Field Signboard & Manual Snapshot */}
+          <section className="gnode-card gnode-sign-card">
+            <div className="gnode-sign-body">
+              <span className="gnode-eyebrow">远程警示牌</span>
+              <strong className="gnode-sign-text">{remoteText}</strong>
+            </div>
             <button
               type="button"
-              className="btn-node-ghost"
+              className="btn btn-tint btn-sm btn-pill"
               disabled={!running}
               onClick={() => void captureAndUploadSnapshot('manual')}
             >
-              📸 手动拍一张
+              <UiIcon name="camera" size={14} />
+              <span>拍一张</span>
             </button>
-            <span className="node-server-tag">{getServerUrl().replace(/^https?:\/\//, '')}</span>
-          </div>
-        </section>
+          </section>
 
-        <section className="node-drawer">
-          <button type="button" className="node-drawer-toggle" onClick={() => setConfigOpen((v) => !v)}>
-            <span>高级参数与服务器连接</span>
-            <span>{configOpen ? '收起 ⌃' : '展开 ⌄'}</span>
-          </button>
-          {configOpen && (
-            <div className="node-config">
-              <label>
-                设备编号 deviceId
-                <input
-                  className="input node-dark-input"
-                  value={draft.deviceId}
-                  onChange={(e) => setDraft({ ...draft, deviceId: e.target.value })}
-                />
-              </label>
-              <label>
-                设备令牌 Device Token
-                <input
-                  className="input node-dark-input"
-                  value={draft.deviceToken}
-                  onChange={(e) => setDraft({ ...draft, deviceToken: e.target.value })}
-                />
-              </label>
-              <label>
-                稳态上报周期（毫秒，突变仍秒推）
-                <input
-                  className="input node-dark-input"
-                  type="number"
-                  min="1000"
-                  max="60000"
-                  value={draft.intervalMs}
-                  onChange={(e) => setDraft({ ...draft, intervalMs: Number(e.target.value) })}
-                />
-              </label>
-              <ServerPanel />
-              <button type="button" className="btn-node-pair" onClick={saveConfig}>
-                保存手动配置
-              </button>
+          {/* Compact Telemetry Footer Strip */}
+          <section className="gnode-stats-strip">
+            <div className="gnode-stat-cell">
+              <span>序号</span>
+              <strong>#{seq}</strong>
             </div>
-          )}
-        </section>
+            <div className="gnode-stat-cell">
+              <span>缓存</span>
+              <strong>{queueCount}/{MAX_OFFLINE_QUEUE}</strong>
+            </div>
+            <div className="gnode-stat-cell">
+              <span>上报</span>
+              <strong>{lastUpload}</strong>
+            </div>
+            <div className="gnode-stat-cell">
+              <span>指令</span>
+              <strong>{lastCommand}</strong>
+            </div>
+          </section>
 
-        <footer className="node-stats">
-          <span>
-            序号 <b>#{seq}</b>
-          </span>
-          <span>
-            缓存 <b>{queueCount}/{MAX_OFFLINE_QUEUE}</b>
-          </span>
-          <span>
-            上报 <b>{lastUpload}</b>
-          </span>
-          <span>
-            指令 <b>{lastCommand}</b>
-          </span>
-        </footer>
+          {/* Collapsible Advanced Config & Server Drawer */}
+          <section className="gnode-card compact-card">
+            <button
+              type="button"
+              className="server-toggle"
+              onClick={() => setConfigOpen((v) => !v)}
+            >
+              <UiIcon name="gear" size={15} className="text-secondary" />
+              <span className="server-label">
+                高级参数与服务器 · {getServerUrl().replace(/^https?:\/\//, '')}
+              </span>
+              <Chip tone="primary">{configOpen ? '收起 ⌃' : '展开 ⌄'}</Chip>
+            </button>
+            {configOpen && (
+              <div className="server-body" style={{ paddingTop: 10 }}>
+                <label className="gnode-field">
+                  <span>设备编号 deviceId</span>
+                  <input
+                    className="input"
+                    value={draft.deviceId}
+                    onChange={(e) => setDraft({ ...draft, deviceId: e.target.value })}
+                  />
+                </label>
+                <label className="gnode-field">
+                  <span>设备令牌 Device Token</span>
+                  <input
+                    className="input"
+                    value={draft.deviceToken}
+                    onChange={(e) => setDraft({ ...draft, deviceToken: e.target.value })}
+                  />
+                </label>
+                <label className="gnode-field">
+                  <span>稳态上报周期（毫秒，突变仍秒推）</span>
+                  <input
+                    className="input"
+                    type="number"
+                    min="1000"
+                    max="60000"
+                    value={draft.intervalMs}
+                    onChange={(e) => setDraft({ ...draft, intervalMs: Number(e.target.value) })}
+                  />
+                </label>
+                <ServerPanel />
+                <button type="button" className="btn btn-primary full btn-pill" onClick={saveConfig}>
+                  保存配置
+                </button>
+              </div>
+            )}
+          </section>
+        </div>
       </div>
 
       {helpDialog && (

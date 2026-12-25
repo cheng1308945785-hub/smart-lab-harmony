@@ -1,12 +1,27 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { formatBeijingTime, formatSensorValue, qualityLabel, sensorName } from '../config';
 import { fetchDailyTelemetry, fetchEvents, fetchHistory, HttpClientError } from '../services/httpClient';
-import { Chip, type ChipTone } from '../components/Icons';
+import { Chip, UiIcon, type ChipTone } from '../components/Icons';
 import { HelpTip } from '../components/HelpTip';
 import { TrendChart } from '../components/TrendChart';
 import type { DailyTelemetry, EventLog, InstrumentDetail, InstrumentSummary, ModalRequest, TelemetryPoint } from '../types';
 
 const SENSOR_KEYS = ['temp', 'humi', 'smoke', 'vib', 'noise'];
+
+const DENSITY_OPTIONS = [
+  { key: '15m', label: '15分', minutes: 15, limit: 120 },
+  { key: '1h', label: '1小时', minutes: 60, limit: 160 },
+  { key: '6h', label: '6小时', minutes: 360, limit: 200 },
+  { key: 'all', label: '200点', minutes: 0, limit: 200 },
+];
+
+function sensorAccent(key: string): string {
+  if (key === 'temp') return '#D97706';
+  if (key === 'humi') return '#0066FF';
+  if (key === 'smoke') return '#E11D48';
+  if (key === 'vib') return '#6366F1';
+  return '#0EA5E9';
+}
 
 export function HistoryLogsView({
   instrument,
@@ -23,6 +38,7 @@ export function HistoryLogsView({
 }) {
   const [subTab, setSubTab] = useState<'sensor' | 'daily' | 'events'>(audit ? 'events' : 'sensor');
   const [sensor, setSensor] = useState(initialSensor || 'temp');
+  const [densityKey, setDensityKey] = useState('15m');
   const [points, setPoints] = useState<TelemetryPoint[]>([]);
   const [daily, setDaily] = useState<DailyTelemetry[]>([]);
   const [events, setEvents] = useState<EventLog[]>([]);
@@ -60,7 +76,9 @@ export function HistoryLogsView({
           setPoints([]);
           return;
         }
-        const res = await fetchHistory(targetDeviceId, sensor, 60);
+        const opt = DENSITY_OPTIONS.find((d) => d.key === densityKey) ?? DENSITY_OPTIONS[0];
+        const fromIso = opt.minutes > 0 ? new Date(Date.now() - opt.minutes * 60 * 1000).toISOString() : undefined;
+        const res = await fetchHistory(targetDeviceId, sensor, opt.limit, fromIso);
         if (seq !== loadSeqRef.current) return;
         setPoints(res.data ?? []);
       } else if (subTab === 'daily') {
@@ -97,7 +115,7 @@ export function HistoryLogsView({
       if (seq === loadSeqRef.current) setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [targetDeviceId, nodeSignature, sensor, subTab]);
+  }, [targetDeviceId, nodeSignature, sensor, subTab, densityKey]);
 
   useEffect(() => {
     void load();
@@ -106,11 +124,11 @@ export function HistoryLogsView({
   const stats = (() => {
     if (points.length === 0) {
       return [
-        { label: '最新读数', value: '--', cls: 'text-primary' },
-        { label: '区间最高', value: '--', cls: 'text-warn' },
-        { label: '区间均值', value: '--', cls: 'text-ink' },
-        { label: '区间最低', value: '--', cls: 'text-safe' },
-        { label: '样本条数', value: '0', cls: 'text-secondary' },
+        { label: '最新', value: '--', cls: 'text-primary' },
+        { label: '最高', value: '--', cls: 'text-warn' },
+        { label: '均值', value: '--', cls: 'text-ink' },
+        { label: '最低', value: '--', cls: 'text-safe' },
+        { label: '样本', value: '0', cls: 'text-secondary' },
       ];
     }
     const unit = points[0].unit;
@@ -124,180 +142,197 @@ export function HistoryLogsView({
     }
     const avg = sum / points.length;
     return [
-      { label: '最新读数', value: `${formatSensorValue(sensor, points[0].value)} ${unit}`, cls: 'text-primary' },
-      { label: '区间最高', value: `${formatSensorValue(sensor, max)} ${unit}`, cls: 'text-warn' },
-      { label: '区间均值', value: `${avg.toFixed(1)} ${unit}`, cls: 'text-ink' },
-      { label: '区间最低', value: `${formatSensorValue(sensor, min)} ${unit}`, cls: 'text-safe' },
-      { label: '样本条数', value: `${points.length}`, cls: 'text-secondary' },
+      { label: '最新', value: `${formatSensorValue(sensor, points[0].value)}${unit}`, cls: 'text-primary' },
+      { label: '最高', value: `${formatSensorValue(sensor, max)}${unit}`, cls: 'text-warn' },
+      { label: '均值', value: `${avg.toFixed(1)}${unit}`, cls: 'text-ink' },
+      { label: '最低', value: `${formatSensorValue(sensor, min)}${unit}`, cls: 'text-safe' },
+      { label: '样本', value: String(points.length), cls: 'text-secondary' },
     ];
   })();
 
   const dailyStats = (() => {
-    let totalSamples = 0;
-    let highest = 0;
-    let lowest = 0;
-    if (daily.length > 0) {
-      highest = daily[0].maxValue;
-      lowest = daily[0].minValue;
-      for (const row of daily) {
-        totalSamples += row.sampleCount;
-        if (row.maxValue > highest) highest = row.maxValue;
-        if (row.minValue < lowest) lowest = row.minValue;
-      }
+    if (daily.length === 0) {
+      return [
+        { label: '统计天数', value: '0 天', cls: 'text-primary' },
+        { label: '累计样本', value: '0', cls: 'text-secondary' },
+        { label: '历史最高', value: '--', cls: 'text-warn' },
+        { label: '历史最低', value: '--', cls: 'text-safe' },
+      ];
+    }
+    let samples = 0;
+    let high = daily[0].maxValue;
+    let low = daily[0].minValue;
+    for (const row of daily) {
+      samples += row.sampleCount;
+      if (row.maxValue > high) high = row.maxValue;
+      if (row.minValue < low) low = row.minValue;
     }
     return [
       { label: '统计天数', value: `${daily.length} 天`, cls: 'text-primary' },
-      { label: '累计样本', value: `${totalSamples}`, cls: 'text-secondary' },
-      { label: '历史最高', value: daily.length > 0 ? formatSensorValue(sensor, highest) : '--', cls: 'text-warn' },
-      { label: '历史最低', value: daily.length > 0 ? formatSensorValue(sensor, lowest) : '--', cls: 'text-safe' },
+      { label: '累计样本', value: String(samples), cls: 'text-secondary' },
+      { label: '历史最高', value: formatSensorValue(sensor, high), cls: 'text-warn' },
+      { label: '历史最低', value: formatSensorValue(sensor, low), cls: 'text-safe' },
     ];
   })();
 
+  const dailySourceTone = (source: DailyTelemetry['source']): ChipTone =>
+    source === 'cold' ? 'safe' : source === 'merged' ? 'primary' : 'muted';
   const dailySourceLabel = (source: DailyTelemetry['source']) =>
     source === 'cold' ? '冷归档' : source === 'merged' ? '冷热合并' : '当日实时';
 
-  const dailySourceTone = (source: DailyTelemetry['source']): ChipTone =>
-    source === 'cold' ? 'safe' : source === 'merged' ? 'primary' : 'muted';
-
-  const eventTone = (eventType: string): ChipTone => {
-    if (eventType.includes('ALARM')) return 'critical';
-    if (eventType.includes('COMMAND')) return 'primary';
-    if (eventType.includes('THRESHOLD') || eventType.includes('PAIR') || eventType.includes('UNBIND')) return 'warn';
+  const eventTone = (type: string): ChipTone => {
+    if (type.includes('ALARM')) return 'critical';
+    if (type.includes('COMMAND')) return 'primary';
+    if (type.includes('THRESHOLD') || type.includes('PAIR') || type.includes('UNBIND')) return 'warn';
     return 'safe';
   };
 
-  const sensorFilterRow = (
-    <div className="sensor-filter-row">
-      {SENSOR_KEYS.map((key) => (
-        <button
-          type="button"
-          key={key}
-          className={`btn btn-pill btn-sm ${sensor === key ? 'btn-primary' : 'btn-muted'}`}
-          onClick={() => setSensor(key)}
-        >
-          {sensorName(key)} ({key})
-        </button>
-      ))}
-    </div>
-  );
-
-  if (!instrument) {
-    return (
-      <div className="page">
-        <h1 className="page-title">趋势与审计</h1>
-        <div className="card empty-card">请先在「概览」页创建或选择一台高值仪器</div>
-      </div>
-    );
-  }
-
   return (
-    <div className="page">
-      <div className="page-header">
-        <div>
+    <div className="page-shell">
+      <header className="sticky-header">
+        <div className="sticky-head-left">
           <div className="inline-head">
-            <h1 className="page-title">趋势与审计</h1>
+            <h1 className="sticky-title">趋势与审计</h1>
             <HelpTip
-              title="真实时间戳曲线与冷热分层存储"
-              body={'• 实时曲线按真实毫秒时间戳比例绘制横轴，设备中途断线会如实断开并用虚线标出断档；\n• 热表默认最多保留 20 万行高频明细（超 7 天或超上限自动按 500 行分批原子加权折叠进 daily_telemetry 冷表）；\n• 「冷数据日趋势」支持单快照无缝合并历史冷归档与当日实时热数据。'}
+              title="可滑动趋势图与冷热分层"
+              body={'• 按住曲线左右滑动，可查看任意时刻精确采样值与质量；\n• 支持 15分 / 1小时 / 6小时 / 200点 时间密度切换，断线区段诚实断开虚线连接；\n• 热表默认保留 20 万行明细，超期自动原子加权折算进 daily_telemetry 冷表。'}
               onOpenModal={onOpenModal}
             />
           </div>
-          <p className="hint-text">
-            {instrument.name} · 节点 {targetDeviceId || '未绑定'} · MySQL 8.0 热表 + 冷日聚合
-          </p>
+          <span className="sticky-sub">
+            {instrument?.name ?? '未选择仪器'} · {targetDeviceId || '未绑定'}
+          </span>
         </div>
-        <button type="button" className="btn btn-tint btn-pill" disabled={loading} onClick={() => void load()}>
-          {loading ? '加载中…' : '刷新'}
-        </button>
-      </div>
 
-      <div className="segmented-box segmented-narrow">
-        <button
-          type="button"
-          className={subTab === 'sensor' ? 'seg-box-active' : ''}
-          onClick={() => setSubTab('sensor')}
-        >
-          实时趋势
-        </button>
-        <button
-          type="button"
-          className={subTab === 'daily' ? 'seg-box-active' : ''}
-          onClick={() => setSubTab('daily')}
-        >
-          冷数据日趋势
-        </button>
-        <button
-          type="button"
-          className={subTab === 'events' ? 'seg-box-active' : ''}
-          onClick={() => setSubTab('events')}
-        >
-          审计日志
-        </button>
-      </div>
-
-      {error && <div className="error-box">{error}</div>}
-
-      {subTab === 'sensor' ? (
-        <article className="card stack-16">
-          {sensorFilterRow}
-
-          <div className="kpi-grid">
-            {stats.map((cell) => (
-              <div className="kpi-card" key={cell.label}>
-                <div className="kpi-label">{cell.label}</div>
-                <div className={`kpi-val ${cell.cls}`}>{cell.value}</div>
-              </div>
-            ))}
+        <div className="sticky-head-right">
+          <div className="sticky-seg">
+            <button type="button" className={subTab === 'sensor' ? 'is-active' : ''} onClick={() => setSubTab('sensor')}>
+              实时
+            </button>
+            <button type="button" className={subTab === 'daily' ? 'is-active' : ''} onClick={() => setSubTab('daily')}>
+              日聚合
+            </button>
+            <button type="button" className={subTab === 'events' ? 'is-active' : ''} onClick={() => setSubTab('events')}>
+              审计
+            </button>
           </div>
+          <button
+            type="button"
+            className="btn-circle-icon"
+            disabled={loading}
+            aria-label="刷新"
+            onClick={() => void load()}
+          >
+            <UiIcon name="refresh" size={16} />
+          </button>
+        </div>
+      </header>
 
-          <TrendChart points={points} height={220} />
+      <div className="page">
+        {error && <div className="error-box">{error}</div>}
 
-          <div className="data-table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>北京时间</th>
-                  <th>采样值</th>
-                  <th>质量</th>
-                  <th>样本号 sampleId</th>
-                </tr>
-              </thead>
-              <tbody>
-                {points.map((p) => (
-                  <tr key={`${p.sampleId}-${p.sensorKey}-${p.receivedAt}`}>
-                    <td className="text-secondary">{formatBeijingTime(p.receivedAt)}</td>
-                    <td className="font-bold">
-                      {formatSensorValue(sensor, p.value)} {p.unit}
-                    </td>
-                    <td>
-                      <Chip tone={p.quality === 'ok' ? 'safe' : 'warn'}>{qualityLabel(p.quality)}</Chip>
-                    </td>
-                    <td className="text-quiet mono">{p.sampleId}</td>
-                  </tr>
+        {subTab === 'sensor' && (
+          <section className="card stack-14">
+            <div className="hist-toolbar">
+              <div className="sensor-filter-row">
+                {SENSOR_KEYS.map((key) => (
+                  <button
+                    type="button"
+                    key={key}
+                    className={`btn btn-xs btn-pill ${sensor === key ? 'btn-primary' : 'btn-muted'}`}
+                    style={sensor === key ? { backgroundColor: sensorAccent(key) } : undefined}
+                    onClick={() => setSensor(key)}
+                  >
+                    {sensorName(key)}
+                  </button>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        </article>
-      ) : subTab === 'daily' ? (
-        <article className="card stack-16">
-          {sensorFilterRow}
-          <p className="hint-text">
-            热表超过 7 天或 5 万行时自动原子折算入 daily_telemetry 冷表，此处展示冷热精准加权日统计。
-          </p>
-
-          <div className="kpi-grid">
-            {dailyStats.map((cell) => (
-              <div className="kpi-card" key={cell.label}>
-                <div className="kpi-label">{cell.label}</div>
-                <div className={`kpi-val ${cell.cls}`}>{cell.value}</div>
               </div>
-            ))}
-          </div>
+              <div className="sticky-seg">
+                {DENSITY_OPTIONS.map((opt) => (
+                  <button
+                    type="button"
+                    key={opt.key}
+                    className={densityKey === opt.key ? 'is-active' : ''}
+                    onClick={() => setDensityKey(opt.key)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-          {daily.length === 0 ? (
-            <div className="empty-card">当前传感器暂无日聚合统计记录</div>
-          ) : (
+            <div className="kpi-grid">
+              {stats.map((item) => (
+                <div className="kpi-card" key={item.label}>
+                  <span className="kpi-label">{item.label}</span>
+                  <span className={`kpi-val ${item.cls}`}>{item.value}</span>
+                </div>
+              ))}
+            </div>
+
+            <TrendChart points={points} height={225} accentColor={sensorAccent(sensor)} interactive />
+
+            <div className="data-table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>北京时间</th>
+                    <th>采样值</th>
+                    <th>质量</th>
+                    <th>sampleId</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {points.slice(0, 60).map((point) => (
+                    <tr key={`${point.sampleId}-${point.sensorKey}-${point.receivedAt}`}>
+                      <td className="text-secondary">{formatBeijingTime(point.receivedAt)}</td>
+                      <td className="font-bold">
+                        {formatSensorValue(sensor, point.value)} {point.unit}
+                      </td>
+                      <td>
+                        <Chip tone={point.quality === 'ok' ? 'safe' : 'warn'}>{qualityLabel(point.quality)}</Chip>
+                      </td>
+                      <td className="mono text-quiet">{point.sampleId}</td>
+                    </tr>
+                  ))}
+                  {points.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="empty-card">
+                        当前时间窗口暂无遥测明细
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        {subTab === 'daily' && (
+          <section className="card stack-14">
+            <div className="sensor-filter-row">
+              {SENSOR_KEYS.map((key) => (
+                <button
+                  type="button"
+                  key={key}
+                  className={`btn btn-xs btn-pill ${sensor === key ? 'btn-primary' : 'btn-muted'}`}
+                  style={sensor === key ? { backgroundColor: sensorAccent(key) } : undefined}
+                  onClick={() => setSensor(key)}
+                >
+                  {sensorName(key)}
+                </button>
+              ))}
+            </div>
+
+            <div className="kpi-grid kpi-grid-4">
+              {dailyStats.map((item) => (
+                <div className="kpi-card" key={item.label}>
+                  <span className="kpi-label">{item.label}</span>
+                  <span className={`kpi-val ${item.cls}`}>{item.value}</span>
+                </div>
+              ))}
+            </div>
+
             <div className="data-table-wrap">
               <table className="data-table">
                 <thead>
@@ -323,35 +358,44 @@ export function HistoryLogsView({
                       </td>
                     </tr>
                   ))}
+                  {daily.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="empty-card">
+                        当前传感器暂无日聚合统计记录
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
-          )}
-        </article>
-      ) : (
-        <div className="stack-10">
-          {events.length === 0 ? (
-            <div className="card empty-card">暂无审计事件记录</div>
-          ) : (
-            events.map((ev) => (
-              <article className="card stack-8 event-card" key={ev.eventId}>
-                <div className="event-top">
-                  <div className="chip-row">
-                    <Chip tone={eventTone(ev.eventType)}>{ev.eventType}</Chip>
-                    <Chip tone="muted">{ev.actorType}</Chip>
+          </section>
+        )}
+
+        {subTab === 'events' && (
+          <section className="stack-10">
+            {events.length === 0 ? (
+              <div className="card empty-card">暂无审计事件记录</div>
+            ) : (
+              events.map((ev) => (
+                <article className="card event-card stack-8" key={ev.eventId}>
+                  <div className="event-top">
+                    <div className="inline-head">
+                      <Chip tone={eventTone(ev.eventType)}>{ev.eventType}</Chip>
+                      <Chip tone="muted">{ev.actorType}</Chip>
+                    </div>
+                    <span className="hint-text">{formatBeijingTime(ev.occurredAt)}</span>
                   </div>
-                  <span className="hint-text">{formatBeijingTime(ev.occurredAt)}</span>
-                </div>
-                <p className="event-msg">
-                  {ev.message}
-                  {ev.deviceId ? ` · 节点 ${ev.deviceId}` : ''}
-                </p>
-                <div className="event-trace">traceId: {ev.traceId}</div>
-              </article>
-            ))
-          )}
-        </div>
-      )}
+                  <p className="event-msg">
+                    {ev.message}
+                    {ev.deviceId ? ` · 节点 ${ev.deviceId}` : ''}
+                  </p>
+                  <span className="event-trace mono">traceId: {ev.traceId}</span>
+                </article>
+              ))
+            )}
+          </section>
+        )}
+      </div>
     </div>
   );
 }
