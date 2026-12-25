@@ -373,7 +373,7 @@ struct Index {
     if (id === this.selectedDevice) this.pollingNow = true;
     const old: DeviceTelemetrySnapshot = this.telemetryCache.get(id) ?? emptySnapshot();
     const dev: Device | undefined = this.devices.find((d: Device) => d.deviceId === id);
-    const sensorKey: string = (dev ? dev.boardProfile === 'COLORFUL' : id === 'lab002') ? 'light' : 'temp';
+    const sensorKey: string = dev?.boardProfile === 'MOBILE' ? 'vib' : ((dev ? dev.boardProfile === 'COLORFUL' : id === 'lab002') ? 'light' : 'temp');
 
     let nextLatest: LatestTelemetry[] = old.latest;
     let nextUpdated: string = old.updated;
@@ -487,7 +487,7 @@ struct Index {
         BrandMark()
         Column({ space: 3 }) {
           Text('Smart Lab').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
-          Text('智慧实验室').fontSize(13).fontColor(THEME.secondary)
+          Text('高值仪器状态监测').fontSize(13).fontColor(THEME.secondary)
         }.alignItems(HorizontalAlign.Start)
       }.width('100%').padding({ left: 10, bottom: 24, top: 12 })
       ForEach(NAV_TABS, (item: NavTabItem) => {

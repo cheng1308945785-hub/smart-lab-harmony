@@ -5,7 +5,7 @@ import { Chip, type ChipTone } from '../components/Icons';
 import { TrendChart } from '../components/TrendChart';
 import type { DailyTelemetry, EventLog, TelemetryPoint } from '../types';
 
-const SENSOR_KEYS = ['temp', 'humi', 'smoke', 'light', 'pir'];
+const SENSOR_KEYS = ['temp', 'humi', 'smoke', 'vib', 'noise', 'light', 'pir'];
 
 export function HistoryLogsView({ deviceId, audit }: { deviceId: string; audit: boolean }) {
   const [subTab, setSubTab] = useState<'sensor' | 'daily' | 'events'>(audit ? 'events' : 'sensor');

@@ -8,6 +8,42 @@ const ACCESS_TOKEN_KEY = 'smart_lab_access_token';
 const USER_PROFILE_KEY = 'smart_lab_user_profile';
 const REFRESH_INTERVAL_KEY = 'smart_lab_refresh_interval_ms';
 const DEVICE_ORDER_KEY = 'smart_lab_device_order';
+const NODE_CONFIG_KEY = 'smart_lab_node_config';
+
+export interface NodeConfig {
+  deviceId: string;
+  deviceToken: string;
+  intervalMs: number;
+}
+
+const DEFAULT_NODE_CONFIG: NodeConfig = {
+  deviceId: 'lab002',
+  deviceToken: 'demo-device-token-lab002',
+  intervalMs: 2500,
+};
+
+export function getNodeConfig(): NodeConfig {
+  try {
+    const raw = localStorage.getItem(NODE_CONFIG_KEY);
+    const value = raw ? JSON.parse(raw) as Partial<NodeConfig> : {};
+    return {
+      deviceId: typeof value.deviceId === 'string' && value.deviceId.trim() ? value.deviceId.trim() : DEFAULT_NODE_CONFIG.deviceId,
+      deviceToken: typeof value.deviceToken === 'string' && value.deviceToken.trim() ? value.deviceToken.trim() : DEFAULT_NODE_CONFIG.deviceToken,
+      intervalMs: Number.isFinite(value.intervalMs) && Number(value.intervalMs) >= 1000 ? Math.min(60000, Math.round(Number(value.intervalMs))) : DEFAULT_NODE_CONFIG.intervalMs,
+    };
+  } catch { return { ...DEFAULT_NODE_CONFIG }; }
+}
+
+export function setNodeConfig(config: Partial<NodeConfig>): NodeConfig {
+  const current = getNodeConfig();
+  const next: NodeConfig = {
+    deviceId: config.deviceId?.trim() || current.deviceId,
+    deviceToken: config.deviceToken?.trim() || current.deviceToken,
+    intervalMs: Number.isFinite(config.intervalMs) ? Math.min(60000, Math.max(1000, Math.round(Number(config.intervalMs)))) : current.intervalMs,
+  };
+  try { localStorage.setItem(NODE_CONFIG_KEY, JSON.stringify(next)); } catch { /* ignore storage write failure */ }
+  return next;
+}
 
 export function getRefreshIntervalMs(): number {
   try {
@@ -120,6 +156,8 @@ export function sensorName(key: string): string {
   if (key === 'smoke') return '烟雾';
   if (key === 'pir') return '人体红外';
   if (key === 'light') return '光照';
+  if (key === 'vib') return '仪器震动';
+  if (key === 'noise') return '运行噪音';
   return key;
 }
 
@@ -132,6 +170,7 @@ export function qualityLabel(value: string | undefined): string {
 
 export function formatSensorValue(key: string, value: number | undefined | null): string {
   if (value === undefined || value === null || Number.isNaN(value)) return '--';
+  if (key === 'vib') return value.toFixed(2);
   if (key === 'temp' || key === 'humi') return value.toFixed(1);
   return String(Math.round(value));
 }

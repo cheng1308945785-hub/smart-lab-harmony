@@ -50,6 +50,8 @@ export function sensorName(key: string): string {
   if (key === 'smoke') return '烟雾';
   if (key === 'pir') return '人体红外';
   if (key === 'light') return '光照';
+  if (key === 'vib') return '仪器震动';
+  if (key === 'noise') return '运行噪音';
   return key;
 }
 

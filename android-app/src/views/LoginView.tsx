@@ -159,7 +159,7 @@ export function ServerPanel({
   );
 }
 
-export function LoginView({ onAuthenticated }: { onAuthenticated: (user: User) => void }) {
+export function LoginView({ onAuthenticated, onEnterSensorNode }: { onAuthenticated: (user: User) => void; onEnterSensorNode: () => void }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -205,12 +205,12 @@ export function LoginView({ onAuthenticated }: { onAuthenticated: (user: User) =
         <div className="login-hero">
           <BrandMark />
           <h1 className="login-brand-title">Smart Lab</h1>
-          <p className="login-brand-sub">智慧实验室监测与控制</p>
+          <p className="login-brand-sub">高值实验仪器运行状态监测与告警</p>
           <div className="hero-chips">
-            <Chip tone="surface">01 感知层 · Hi3861V100</Chip>
-            <Chip tone="surface">02 传输层 · Wi-Fi / MQTT</Chip>
-            <Chip tone="surface">03 服务层 · API / MySQL</Chip>
-            <Chip tone="surface">04 应用层 · Android / Multi-Client</Chip>
+            <Chip tone="surface">01 感知层 · Hi3861 / 移动 MEMS 节点</Chip>
+            <Chip tone="surface">02 传输层 · MQTT ACL / HTTPS</Chip>
+            <Chip tone="surface">03 服务层 · API / MySQL 冷热分层</Chip>
+            <Chip tone="surface">04 应用层 · HarmonyOS / Android</Chip>
           </div>
           <Chip tone="primary">Smart Lab Android · 跨生态多端协同</Chip>
         </div>
@@ -276,6 +276,9 @@ export function LoginView({ onAuthenticated }: { onAuthenticated: (user: User) =
 
           <hr className="divider" />
           <ServerPanel locked={busy} />
+          <button type="button" className="btn btn-tint btn-lg full" onClick={onEnterSensorNode}>
+            切换为边缘传感节点模式（手机当传感器）
+          </button>
         </form>
       </div>
     </div>

@@ -23,7 +23,7 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
 }
 const admin = requireRole('admin');
 const authorizeCommand: RequestHandler = (req, res, next) => {
-  if (req.body?.actuatorKey === 'buzzer')
+  if (req.body?.actuatorKey === 'buzzer' || req.body?.actuatorKey === 'alarm_strobe')
     return admin(req, res, next);
   next();
 };

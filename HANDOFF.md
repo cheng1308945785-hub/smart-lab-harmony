@@ -122,6 +122,10 @@
   - **后端安全隔离与可读性重构**：`brokerAndBridge.ts` 补齐严格默认拒绝的 MQTT 主题级白名单 ACL（`authorizePublish` / `authorizeSubscribe` 锁死设备仅能读写自身精确主题，拦截跨设备与通配符）；`auth.ts` + `api.ts` 补齐真 RBAC（改阈值/切模式/控高危 `buzzer` 限 `admin` 角色，否则 `403 FORBIDDEN`）与登录/注册滑动窗口防爆破限流（`429 RATE_LIMITED` + `Retry-After`）；格式化 `labService.ts` / `api.ts` / `app.ts` 为清晰可读工程代码；`npm test` **9/9 真 MySQL 8.0.45 + 真 TCP MQTT 集成测试全绿**。
   - **冷热日聚合全链路闭环**：后端新增 `GET /api/v1/devices/:deviceId/telemetry/daily`（单快照精准加权合并 `daily_telemetry` 冷归档与 `telemetry` 当日热数据）；鸿蒙端与安卓端历史页同步上线「冷数据日趋势」切签（带异步乱序序号保护与来源标签 `冷归档`/`冷热合并`/`当日实时`）；`docs/CONTRACT.md` 同步升级至 `v1.1`。
   - **Hi3861 固件看门狗自愈 + AUTO/MANUAL 真硬件闭环**：`main.c` 接入 10 秒硬件看门狗（`hi_watchdog_set_timeout(10000)` + 定时喂狗）；`mqtt.c` + `board.c` 接通 `/state` 控制模式（`lab002` AUTO 下 PIR+光敏自动亮 RGB + 手动 60 秒优先覆盖、`lab001` OLED 显示 `[AUTO]`/`[MAN]`），并经独立盲审顺手根治了原 `mqtt.c` `/thresholds` 长度按 10 字节匹配（实际 11 字节）导致阈值下发丢弃的隐蔽 P1 漏洞；双板 `.bin` 已在 WSL2 重编并同步至桌面烧录目录。
+- [x] **★ 正式选题拍板（官方表 5-1 第 28 题）& 异构边缘节点合龙（2026-12-25 落地）**：
+  - **正式题目**：**《基于鸿蒙的高值实验仪器运行状态监测与告警系统》**（单块 Hi3861 真板固定为 `lab001` 机箱环境节点 + 闲置安卓手机变身 `lab002` MEMS 声振边缘节点 + 华为 MatePad 11.5 S 管理员主控大屏 + 另一台安卓手机成员端）。
+  - **安卓端新增「边缘传感节点模式」（`android-app/src/views/SensorNodeView.tsx`）**：同一个 `SmartLab-Android.apk` 可从登录页/设置页一键切入边缘传感终端模式（`MainActivity.java` 启用 `FLAG_KEEP_SCREEN_ON` 屏幕常亮，Manifest 声明 `RECORD_AUDIO` / `MODIFY_AUDIO_SETTINGS` / `VIBRATE`）；实时采集三轴 MEMS 去重力震动峰值（`vib`, `m/s²`）+ 麦克风声学分贝（`noise`, `dB`，拒权自动优雅降级纯震动），每 2.5s 以 `boardProfile: "MOBILE"` 上报公网 MySQL，并每 1.5s 拉取执行远程 `alarm_strobe`（全屏警灯爆闪+双音警报+机身震动）与 `oled_msg`（大字警示牌）指令并回传真实 `cmdId` 回执。
+  - **双端与后端全量对齐**：后端 `init.sql` 预置 `lab002` 的 `vib > 3.5 m/s²`（`critical` 级别）与 `noise > 75 dB` 告警阈值，并将 `alarm_strobe` 纳入 `admin` RBAC 管控；鸿蒙平板 `app/`（已 `hvigorw` 0 报错编译并 `hdc` 覆盖装入 MatePad 11.5 S）与安卓端均已支持 `MOBILE` 节点画像、`仪器震动 (vib)` / `运行噪音 (noise)`、远程声光警报与冷数据日趋势查询。
 - [ ] **下一步接力任务清单**：
   1. **补齐第 2 块真板 `lab002`（炫彩灯板）烧录配网**：烧入桌面 `lab002_colorful_allinone.bin`，连 `SmartLab-002` 进 `192.168.5.1` 15 秒配网，实测双真板同时在线（光照/PIR/RGB 隔空变色）。
   2. **验收留证与保底素材**：跑 10 项验收矩阵（含 30 分钟压测）、录制 2 分钟一镜到底实物录像、导出答辩保底 SQL 快照。

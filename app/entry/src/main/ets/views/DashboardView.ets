@@ -19,7 +19,10 @@ const SENSORS: SensorTile[] = [
   { key: 'light', model: '光敏', color: THEME.warn }
 ];
 
+const VIB_TILE: SensorTile = { key: 'vib', model: 'MEMS', color: THEME.critical };
+const NOISE_TILE: SensorTile = { key: 'noise', model: '声学', color: THEME.primary };
 const COLORFUL_SENSORS: SensorTile[] = [SENSORS[4], SENSORS[3], SENSORS[0], SENSORS[1], SENSORS[2]];
+const MOBILE_SENSORS: SensorTile[] = [VIB_TILE, NOISE_TILE, SENSORS[0], SENSORS[1], SENSORS[2]];
 const REFRESH_PRESETS: number[] = [1000, 2500, 5000, 10000];
 
 @Component
@@ -47,9 +50,13 @@ export struct DashboardView {
     return this.devices.find((d: Device) => d.deviceId === this.selectedDevice);
   }
 
+  private isMobile(): boolean {
+    return this.device()?.boardProfile === 'MOBILE';
+  }
+
   private colorful(): boolean {
     const profile: string | undefined = this.device()?.boardProfile;
-    return profile ? profile === 'COLORFUL' : this.selectedDevice === 'lab002';
+    return profile ? profile === 'COLORFUL' : false;
   }
 
   private point(key: string): LatestTelemetry | undefined {
@@ -58,6 +65,7 @@ export struct DashboardView {
 
   private formatReading(key: string, value?: number): string {
     if (value === undefined || value === null || Number.isNaN(value)) return '--';
+    if (key === 'vib') return value.toFixed(2);
     if (key === 'temp' || key === 'humi') return value.toFixed(1);
     return String(Math.round(value));
   }
@@ -174,7 +182,7 @@ export struct DashboardView {
         .borderRadius(THEME.card).onClick(() => { this.onNavigateTab('alarms'); })
     } else {
       Column({ space: 12 }) {
-        Text(this.safe() ? '实验室环境安全 · 各项指标运行平稳' :
+        Text(this.safe() ? '高值仪器运行平稳 · 各项指标正常' :
           (this.device()?.status === 'offline' ? '设备离线 · 仅显示历史读数' :
           (!this.alarmReady ? '告警状态待同步' : '暂无活跃告警 · 等待有效读数')))
           .fontSize(17).fontWeight(FontWeight.Bold).fontColor(this.safe() ? THEME.safe : THEME.secondary)
@@ -313,7 +321,7 @@ export struct DashboardView {
           this.hero()
           GridRow({ columns: { sm: 1, md: 2, lg: 3 }, gutter: 16,
             breakpoints: { value: ['0vp', '520vp', '810vp'], reference: BreakpointsReference.ComponentSize } }) {
-            ForEach(this.colorful() ? COLORFUL_SENSORS : SENSORS, (tile: SensorTile) => {
+            ForEach(this.isMobile() ? MOBILE_SENSORS : (this.colorful() ? COLORFUL_SENSORS : SENSORS), (tile: SensorTile) => {
               GridCol() {
                 this.sensor(tile)
               }.transition(tabPageTransition())
@@ -324,7 +332,7 @@ export struct DashboardView {
             GridCol() {
               Column({ space: 14 }) {
                 Row() {
-                  Text(this.colorful() ? '光照趋势' : '温度趋势').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
+                  Text(this.isMobile() ? '仪器震动趋势' : (this.colorful() ? '光照趋势' : '温度趋势')).fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
                   Button('查看完整分析 →').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint)
                     .onClick(() => { this.onNavigateTab('history'); })
                 }.width('100%')

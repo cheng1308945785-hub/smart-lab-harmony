@@ -158,7 +158,7 @@ function ActuatorCard({
             onChange={(e) => setDraft(e.target.value)}
           />
           <div className="chip-row">
-            {['LAB SAFE', 'VENTILATE', 'ALARM CLEAR'].map((preset) => (
+            {(title.includes('终端') ? ['NORMAL RUN', 'CHECK VIB', 'STOP MACHINE'] : ['LAB SAFE', 'CHECK VIB', 'STOP MACHINE']).map((preset) => (
               <button
                 type="button"
                 key={preset}
@@ -182,7 +182,7 @@ function ActuatorCard({
         <div className="btn-row">
           <button
             type="button"
-            className={`btn ${actuator === 'buzzer' ? 'btn-critical' : 'btn-primary'} flex-1`}
+            className={`btn ${actuator === 'buzzer' || actuator === 'alarm_strobe' ? 'btn-critical' : 'btn-primary'} flex-1`}
             disabled={phase === 'pending'}
             onClick={() => confirm(true)}
           >
@@ -306,10 +306,11 @@ export function ControlView({
     );
   };
 
-  const isColorful = profile ? profile === 'COLORFUL' : deviceId === 'lab002';
-  const actuators = isColorful ? ['rgb', 'buzzer', 'oled_msg'] : ['buzzer', 'oled_msg', 'rgb'];
+  const isMobile = profile === 'MOBILE';
+  const isColorful = profile === 'COLORFUL';
+  const actuators = isMobile ? ['alarm_strobe', 'oled_msg', 'buzzer'] : isColorful ? ['rgb', 'buzzer', 'oled_msg'] : ['buzzer', 'oled_msg', 'rgb'];
   const actuatorTitle = (key: string) =>
-    key === 'rgb' ? 'PWM 三色指示灯' : key === 'buzzer' ? 'PWM0 声光蜂鸣器' : 'I2C0 0.96寸屏显';
+    key === 'alarm_strobe' ? '移动端声光震动警报' : key === 'oled_msg' && isMobile ? '终端屏显警示牌' : key === 'rgb' ? 'PWM 三色指示灯' : key === 'buzzer' ? 'PWM0 声光蜂鸣器' : 'I2C0 0.96寸屏显';
 
   return (
     <div className="page">
@@ -364,7 +365,7 @@ export function ControlView({
             deviceId={deviceId}
             actuator={key}
             title={actuatorTitle(key)}
-            nativeBoard={isColorful === (key === 'rgb')}
+            nativeBoard={isMobile ? key !== 'rgb' : isColorful === (key === 'rgb')}
             onRequestModal={onRequestModal}
           />
         ))}

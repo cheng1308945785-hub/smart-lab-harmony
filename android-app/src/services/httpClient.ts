@@ -149,6 +149,62 @@ async function request<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH'
   return envelope;
 }
 
+
+async function deviceRequest<T>(path: string, method: 'GET' | 'POST', deviceToken: string, body?: unknown): Promise<ApiEnvelope<T>> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-Device-Token': deviceToken };
+  const url = endpoint(path);
+  let statusCode = 0;
+  let rawData: unknown;
+  if (Capacitor.isNativePlatform()) {
+    const options: HttpOptions = { url, method, headers, connectTimeout: 8000, readTimeout: 8000, responseType: 'text' };
+    if (body !== undefined) options.data = body;
+    const res = await CapacitorHttp.request(options);
+    statusCode = res.status;
+    rawData = res.data;
+  } else {
+    const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    statusCode = res.status;
+    rawData = await res.text();
+  }
+  const envelope = parseEnvelope<T>(rawData);
+  if (!envelope.ok || statusCode < 200 || statusCode >= 300) {
+    const apiError: ApiError = envelope.error ?? { code: `HTTP_${statusCode}`, message: `请求失败 (${statusCode})` };
+    throw new HttpClientError(apiError, statusCode, envelope.traceId);
+  }
+  return envelope;
+}
+
+export interface DeviceTelemetryReading {
+  sensorKey: string;
+  value: number;
+  unit: string;
+  rawValue?: number;
+  quality?: string;
+}
+
+export interface DeviceTelemetryPayload {
+  sampleId: string;
+  bootId: string;
+  seq: number;
+  boardProfile: string;
+  sampledAt?: string;
+  readings: DeviceTelemetryReading[];
+}
+
+export interface DeviceCommandResultPayload {
+  status: 'succeeded' | 'failed';
+  resultCode: string;
+  resultMessage: string;
+  actualState: Record<string, unknown>;
+}
+
+export const postDeviceTelemetry = (deviceId: string, deviceToken: string, payload: DeviceTelemetryPayload) =>
+  deviceRequest<unknown>(`/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry`, 'POST', deviceToken, payload);
+export const pullPendingCommands = (deviceId: string, deviceToken: string) =>
+  deviceRequest<unknown[]>(`/api/v1/devices/${encodeURIComponent(deviceId)}/commands/pending`, 'GET', deviceToken);
+export const postCommandResult = (deviceId: string, deviceToken: string, cmdId: string, payload: DeviceCommandResultPayload) =>
+  deviceRequest<unknown>(`/api/v1/devices/${encodeURIComponent(deviceId)}/commands/${encodeURIComponent(cmdId)}/result`, 'POST', deviceToken, payload);
+
 function buildQuery(params: Record<string, string | number | undefined>): string {
   const pairs: string[] = [];
   for (const [k, v] of Object.entries(params)) {

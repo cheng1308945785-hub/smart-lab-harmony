@@ -1451,3 +1451,33 @@ input {
     font-size: 32px;
   }
 }
+
+
+/* ---------- Edge Sensor Node ---------- */
+.node-page { min-height: 100%; overflow-y: auto; background: #0B1220; color: #F8FAFC; padding: max(22px, env(safe-area-inset-top)) 24px 28px; }
+.node-header, .node-main { width: min(1180px, 100%); margin: 0 auto; }
+.node-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; padding: 10px 0 24px; }
+.node-header h1 { margin: 6px 0; font-size: clamp(25px, 4vw, 42px); letter-spacing: -0.03em; }
+.node-header p { margin: 0; color: #94A3B8; }
+.node-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.node-page .btn-muted { background: #1E293B; color: #E2E8F0; }
+.eyebrow { color: #64748B; font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+.node-banner { display: flex; justify-content: space-between; gap: 14px; align-items: center; padding: 16px 20px; border: 1px solid #243247; border-radius: 18px; background: #111C2E; margin-bottom: 18px; }
+.node-banner strong { font-size: 18px; letter-spacing: .04em; }
+.node-banner span { color: #94A3B8; font-size: 12px; overflow-wrap: anywhere; }
+.node-gauges { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.node-gauge, .node-control { border: 1px solid #243247; border-radius: 22px; background: #111C2E; padding: 22px; }
+.node-gauge-head { display: flex; justify-content: space-between; gap: 14px; align-items: flex-start; }
+.node-gauge h2 { margin: 7px 0 0; font-size: 22px; }
+.node-gauge h2 small { color: #94A3B8; font-size: 12px; font-weight: 500; }
+.node-big-value { font-variant-numeric: tabular-nums; font-size: clamp(40px, 7vw, 70px); font-weight: 800; line-height: .95; }
+.node-vib .node-big-value { color: #FB7185; }.node-noise .node-big-value { color: #60A5FA; }
+.node-meter { height: 16px; margin: 26px 0 12px; border-radius: 99px; overflow: hidden; background: #243247; }
+.node-meter span { display: block; height: 100%; border-radius: inherit; transition: width .12s ease; background: #E11D48; }.node-noise .node-meter span { background: #0066FF; }
+.node-gauge-foot, .node-stats { display: flex; justify-content: space-between; gap: 12px; color: #94A3B8; font-size: 12px; }
+.node-control { margin-top: 18px; }.node-config { display: grid; gap: 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid #243247; }.node-config label { display: grid; gap: 6px; color: #CBD5E1; font-size: 12px; }
+.node-config .server-panel { margin-top: 8px; }.node-config .server-label { color: #CBD5E1; }.node-config .server-toggle { color: #CBD5E1; }
+.node-stats { margin-top: 16px; padding: 14px 2px; flex-wrap: wrap; }.node-stats b { color: #E2E8F0; font-variant-numeric: tabular-nums; }
+.node-strobe { position: fixed; z-index: 100; inset: 0; display: grid; place-content: center; text-align: center; padding: 24px; color: white; animation: nodeStrobe 1s steps(2, end) infinite; cursor: pointer; }.node-strobe-title { font-size: clamp(30px, 7vw, 76px); font-weight: 900; text-shadow: 0 4px 18px rgba(0,0,0,.4); }.node-strobe-sub { margin-top: 18px; font-size: 16px; }
+@keyframes nodeStrobe { 0%, 100% { filter: saturate(1.2) brightness(1); } 50% { filter: saturate(1.7) brightness(.55); } }
+@media (max-width: 760px) { .node-page { padding-left: 16px; padding-right: 16px; }.node-header { flex-direction: column; }.node-actions { justify-content: flex-start; }.node-gauges { grid-template-columns: 1fr; }.node-banner { align-items: flex-start; flex-direction: column; }.node-gauge-foot { flex-direction: column; gap: 4px; } }

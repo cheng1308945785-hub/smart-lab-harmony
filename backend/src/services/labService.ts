@@ -282,7 +282,7 @@ export async function ingestTelemetry(id: string, body: TelemetryInput, traceId:
             `INSERT INTO alarms(device_id, sensor_key, sample_id, threshold_version, severity, state,
                trigger_value, message, opened_at, last_seen_at)
              VALUES(?,?,?,?,?, 'open',?,?,?,?)`, [
-            id, x.sensorKey, body.sampleId, t.version, x.sensorKey === 'smoke' ? 'critical' : 'warn', x.value, `${x.sensorKey} threshold exceeded`, received, received
+            id, x.sensorKey, body.sampleId, t.version, (x.sensorKey === 'smoke' || x.sensorKey === 'vib') ? 'critical' : 'warn', x.value, `${x.sensorKey} threshold exceeded`, received, received
           ]);
       }
     }

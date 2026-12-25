@@ -10,9 +10,11 @@ import { ControlView } from './views/ControlView';
 import { ThresholdsAlarmsView } from './views/ThresholdsAlarmsView';
 import { HistoryLogsView } from './views/HistoryLogsView';
 import { AccountView } from './views/AccountView';
+import { SensorNodeView } from './views/SensorNodeView';
 import type { Alarm, Device, DeviceTelemetrySnapshot, ModalSpec, TabKey, User } from './types';
 
 export default function App() {
+  const [sensorNodeMode, setSensorNodeMode] = useState(false);
   const [authenticated, setAuthenticated] = useState(() => getAccessToken().length > 0);
   const [user, setUser] = useState<User | null>(() => getUserProfile());
   const [tab, setTab] = useState<TabKey>('dashboard');
@@ -78,8 +80,9 @@ export default function App() {
       const devPromise = fetchDevices();
       const device = devicesRef.current.find((d) => d.deviceId === deviceId);
       const colorful = device ? device.boardProfile === 'COLORFUL' : deviceId === 'lab002';
+      const sensorKey = device?.boardProfile === 'MOBILE' ? 'vib' : colorful ? 'light' : 'temp';
       const [devRes, latestRes, historyRes, alarmRes] = await Promise.allSettled([
-        devPromise, fetchLatest(deviceId), fetchHistory(deviceId, colorful ? 'light' : 'temp', 30), fetchAlarms(deviceId, 'open'),
+        devPromise, fetchLatest(deviceId), fetchHistory(deviceId, sensorKey, 30), fetchAlarms(deviceId, 'open'),
       ]);
       if (devRes.status === 'fulfilled') {
         const list = devRes.value.data ?? [];
@@ -273,8 +276,11 @@ export default function App() {
 
   return (
     <div className="app-root">
-      {!authenticated ? (
+      {sensorNodeMode ? (
+        <SensorNodeView onExit={() => setSensorNodeMode(false)} />
+      ) : !authenticated ? (
         <LoginView
+          onEnterSensorNode={() => setSensorNodeMode(true)}
           onAuthenticated={(u) => {
             setUser(u);
             setTab('dashboard');
@@ -372,6 +378,7 @@ export default function App() {
                   <AccountView
                     deviceId={selectedDevice}
                     devices={devices}
+                    onEnterSensorNode={() => setSensorNodeMode(true)}
                     refreshIntervalMs={refreshIntervalMs}
                     onSetRefreshInterval={updateRefreshInterval}
                     onSetDeviceOrder={updateDeviceOrder}

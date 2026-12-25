@@ -10,7 +10,7 @@ interface StatCell {
   accent: string;
 }
 
-const SENSOR_KEYS: string[] = ['temp', 'humi', 'smoke', 'light', 'pir'];
+const SENSOR_KEYS: string[] = ['temp', 'humi', 'smoke', 'vib', 'noise', 'light', 'pir'];
 
 @Component
 export struct HistoryLogsView {
@@ -40,6 +40,7 @@ export struct HistoryLogsView {
   }
 
   private formatMetric(value: number): string {
+    if (this.sensor === 'vib') return value.toFixed(2);
     return (this.sensor === 'temp' || this.sensor === 'humi') ? value.toFixed(1) : String(Math.round(value));
   }
 

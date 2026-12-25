@@ -33,12 +33,13 @@ struct ActuatorCard {
     } else {
       desired.on = on;
       if (this.actuator === 'rgb') desired.color = '#22C55E';
+      if (this.actuator === 'alarm_strobe') desired.color = '#E11D48';
     }
     this.onRequestModal({
       title: '确认下发指令',
       message: this.deviceId + ' · ' + this.title + '\n' + label,
       confirmText: '确认下发', cancelText: '取消',
-      tone: this.actuator === 'buzzer' && on ? 'critical' : 'primary'
+      tone: (this.actuator === 'buzzer' || this.actuator === 'alarm_strobe') && on ? 'critical' : 'primary'
     }, () => { this.send(desired, label); });
   }
 
@@ -129,7 +130,7 @@ struct ActuatorCard {
         TextInput({ text: this.draft, placeholder: '输入屏显短文本' }).type(InputType.Normal).height(48).fontSize(15).fontColor(THEME.ink).backgroundColor(THEME.muted).borderRadius(THEME.inner)
           .maxLength(32).onChange((v: string) => { this.draft = v; })
         Flex({ wrap: FlexWrap.Wrap }) {
-          ForEach(['LAB SAFE', 'VENTILATE', 'ALARM CLEAR'], (preset: string) => {
+          ForEach(['LAB SAFE', 'CHECK VIB', 'STOP MACHINE'], (preset: string) => {
             Button(preset).height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).fontSize(11).padding({ left: 9, right: 9 }).margin({ right: 4, bottom: 4 })
               .onClick(() => { this.draft = preset; })
           })
@@ -141,8 +142,8 @@ struct ActuatorCard {
       } else {
         Row({ space: 10 }) {
           Button('开启').height(44).fontSize(15).fontColor(THEME.surface).layoutWeight(1)
-            .backgroundColor(this.actuator === 'buzzer' ? THEME.critical : THEME.primary)
-            .scale(pressScale(this.actuator === 'buzzer' ? 'danger' : 'primary', this.pressed === 'on')).animation(FAST_ANIM)
+            .backgroundColor(this.actuator === 'buzzer' || this.actuator === 'alarm_strobe' ? THEME.critical : THEME.primary)
+            .scale(pressScale(this.actuator === 'buzzer' || this.actuator === 'alarm_strobe' ? 'danger' : 'primary', this.pressed === 'on')).animation(FAST_ANIM)
             .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'on', this.pressed); })
             .onClick(() => { this.confirm(true); })
           Button('关闭').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).height(44).layoutWeight(1).scale(pressScale('secondary', this.pressed === 'off')).animation(FAST_ANIM)
@@ -273,13 +274,30 @@ export struct ControlView {
       .backgroundColor(THEME.surface).borderRadius(THEME.card).shadow(THEME.shadow)
   }
 
+  private isMobile(): boolean {
+    return this.profile === 'MOBILE';
+  }
+
   private colorful(): boolean {
-    return this.profile ? this.profile === 'COLORFUL' : this.deviceId === 'lab002';
+    return this.profile === 'COLORFUL';
   }
 
   private actuatorTitle(key: string): string {
+    if (key === 'alarm_strobe') return '移动端声光震动警报';
     if (key === 'rgb') return 'PWM 三色指示灯';
-    return key === 'buzzer' ? 'PWM0 声光蜂鸣器' : 'I2C0 0.96寸屏显';
+    if (key === 'buzzer') return 'PWM0 声光蜂鸣器';
+    return this.isMobile() ? '终端屏显警示牌' : 'I2C0 0.96寸屏显';
+  }
+
+  private actuatorKeys(): string[] {
+    if (this.isMobile()) return ['alarm_strobe', 'oled_msg', 'buzzer'];
+    return this.colorful() ? ['rgb', 'buzzer', 'oled_msg'] : ['buzzer', 'oled_msg', 'rgb'];
+  }
+
+  private isNativeActuator(key: string): boolean {
+    if (this.isMobile()) return key === 'alarm_strobe' || key === 'oled_msg';
+    if (this.colorful()) return key === 'rgb';
+    return key === 'buzzer' || key === 'oled_msg';
   }
 
   build() {
@@ -293,10 +311,10 @@ export struct ControlView {
         Text('仅在收到开发板真实回执后显示指令成功').fontSize(13).fontColor(THEME.secondary)
         GridRow({ columns: { sm: 1, lg: 2 }, gutter: 16,
           breakpoints: { value: ['0vp', '520vp', '760vp'], reference: BreakpointsReference.ComponentSize } }) {
-          ForEach(this.colorful() ? ['rgb', 'buzzer', 'oled_msg'] : ['buzzer', 'oled_msg', 'rgb'], (key: string) => {
+          ForEach(this.actuatorKeys(), (key: string) => {
             GridCol() {
               ActuatorCard({ deviceId: this.deviceId, actuator: key, title: this.actuatorTitle(key),
-                nativeBoard: this.colorful() === (key === 'rgb'), onRequestModal: this.onRequestModal })
+                nativeBoard: this.isNativeActuator(key), onRequestModal: this.onRequestModal })
             }.transition(tabPageTransition())
           }, (key: string) => this.deviceId + ':' + key)
         }.width('100%')

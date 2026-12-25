@@ -138,7 +138,12 @@ INSERT IGNORE INTO users (user_id, username, password_hash, display_name, role, 
 VALUES (1, 'admin', '$2b$10$DEMO_ONLY_PLACEHOLDER_BCRYPT_HASH_NOT_VALID', '实验室管理员', 'admin', TRUE, UTC_TIMESTAMP(3));
 INSERT IGNORE INTO devices (device_id, name, hardware_model, firmware_version, board_profile, capabilities, device_token_hash, control_mode, status, created_at, updated_at)
 VALUES
-('lab001', 'ENV 环境监测板', 'Hi3861V100', '0.1.0', 'ENV', JSON_ARRAY('temp','humi','smoke','buzzer'), SHA2('demo-device-token-lab001', 256), 'auto', 'online', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3)),
-('lab002', 'COLORFUL 炫彩灯板', 'Hi3861V100', '0.1.0', 'COLORFUL', JSON_ARRAY('light','pir','rgb'), SHA2('demo-device-token-lab002', 256), 'auto', 'offline', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3));
+('lab001', '高值仪器机箱环境节点 (Hi3861)', 'Hi3861V100', '1.0.0', 'ENV', JSON_ARRAY('temp','humi','smoke','buzzer','oled_msg'), SHA2('demo-device-token-lab001', 256), 'auto', 'online', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3)),
+('lab002', '高值仪器声振边缘节点 (MEMS)', 'Android-MEMS / Hi3861', '1.0.0', 'MOBILE', JSON_ARRAY('vib','noise','alarm_strobe','oled_msg','light','pir','rgb'), SHA2('demo-device-token-lab002', 256), 'auto', 'offline', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3));
 INSERT IGNORE INTO thresholds (device_id, sensor_key, low_value, high_value, hysteresis, debounce_samples, cooldown_seconds, enabled, version, updated_by, updated_at)
-VALUES ('lab001','temp',10,32,1,3,60,TRUE,1,1,UTC_TIMESTAMP(3)), ('lab001','humi',20,80,2,3,60,TRUE,1,1,UTC_TIMESTAMP(3)), ('lab001','smoke',NULL,300,20,3,60,TRUE,1,1,UTC_TIMESTAMP(3));
+VALUES
+('lab001','temp',10,32,1,3,60,TRUE,1,1,UTC_TIMESTAMP(3)),
+('lab001','humi',20,80,2,3,60,TRUE,1,1,UTC_TIMESTAMP(3)),
+('lab001','smoke',NULL,300,20,3,60,TRUE,1,1,UTC_TIMESTAMP(3)),
+('lab002','vib',NULL,3.5,0.5,2,30,TRUE,1,1,UTC_TIMESTAMP(3)),
+('lab002','noise',NULL,75,5,2,30,TRUE,1,1,UTC_TIMESTAMP(3));

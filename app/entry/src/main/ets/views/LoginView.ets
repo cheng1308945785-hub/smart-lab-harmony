@@ -154,10 +154,10 @@ export struct LoginView {
     Column({ space: 22 }) {
       BrandMark()
       Text('Smart Lab').fontSize(46).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
-      Text('智慧实验室监测与控制').fontSize(21).fontColor(THEME.secondary)
+      Text('高值实验仪器运行状态监测与告警').fontSize(21).fontColor(THEME.secondary)
       Column({ space: 10 }) {
-        ForEach(['01   感知层   ·   Hi3861V100', '02   传输层   ·   Wi-Fi / HTTP',
-          '03   服务层   ·   API / MySQL', '04   应用层   ·   HarmonyOS'], (item: string) => {
+        ForEach(['01   感知层   ·   Hi3861 / 移动 MEMS 节点', '02   传输层   ·   MQTT ACL / HTTPS',
+          '03   服务层   ·   API / MySQL 冷热分层', '04   应用层   ·   HarmonyOS / Android'], (item: string) => {
           Chip(item, THEME.secondary, THEME.surface)
         })
       }.alignItems(HorizontalAlign.Start)
