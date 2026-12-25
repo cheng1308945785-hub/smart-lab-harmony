@@ -503,12 +503,18 @@ export struct DashboardView {
         }
         Flex({ wrap: FlexWrap.Wrap }) {
           if (this.isOwner()) {
-            Button('✎ 编辑机床').height(32).fontSize(12).padding({ left: 12, right: 12 }).margin({ right: 8 })
+            Button('✎ 编辑机床').height(32).fontSize(12).padding({ left: 12, right: 12 }).margin({ right: 8, bottom: 6 })
               .backgroundColor(THEME.surface).fontColor(THEME.ink).onClick(() => { this.openEdit(); })
           }
-          Button(this.exportBusy ? '导出中…' : '↓ 导出 CSV').height(32).fontSize(12).padding({ left: 12, right: 12 })
+          Button(this.exportBusy ? '导出中…' : '↓ 导出 CSV').height(32).fontSize(12).padding({ left: 12, right: 12 }).margin({ right: 8, bottom: 6 })
             .backgroundColor(THEME.surface).fontColor(THEME.primary).enabled(!this.exportBusy && !this.networkOffline)
             .onClick(() => { this.exportCsv(); })
+          if (this.isOwner()) {
+            Button(`成员共享 (${this.currentDetail()?.members.length ?? 0})`)
+              .height(32).fontSize(12).padding({ left: 12, right: 12 }).margin({ bottom: 6 })
+              .backgroundColor(THEME.tint).fontColor(THEME.primary)
+              .onClick(() => { this.memberErr = ''; this.membersOpen = true; })
+          }
         }.width('100%')
       }.width('100%').padding(20).alignItems(HorizontalAlign.Start).backgroundColor(THEME.criticalTint)
         .border({ width: 1, color: '#FECDD3' }).borderRadius(THEME.card)

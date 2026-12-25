@@ -553,6 +553,18 @@ export function DashboardView({
                 >
                   {exportBusy ? '导出中…' : '↓ 导出 CSV'}
                 </button>
+                {isOwner && (
+                  <button
+                    type="button"
+                    className="btn btn-tint btn-sm"
+                    onClick={() => {
+                      setMemberErr('');
+                      setShowMembers(true);
+                    }}
+                  >
+                    成员共享 ({detail?.members.length ?? 0})
+                  </button>
+                )}
               </div>
             </div>
           ) : (
