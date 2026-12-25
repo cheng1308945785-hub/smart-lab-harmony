@@ -7,14 +7,21 @@ import type {
   CommandCreate,
   CommandDetail,
   CommandReceipt,
+  DailyTelemetry,
   Device,
   DeviceDetail,
-  DailyTelemetry,
   EventLog,
   HealthData,
+  Hi3861ProvisionResponse,
+  InstrumentDetail,
+  InstrumentMember,
+  InstrumentSummary,
   LatestTelemetry,
   LoginData,
   LoginRequest,
+  NodeKind,
+  PhonePairingCodeResponse,
+  RedeemPairingResponse,
   RegisterRequest,
   TelemetryPoint,
   Threshold,
@@ -82,14 +89,15 @@ function parseEnvelope<T>(raw: unknown): ApiEnvelope<T> {
   };
 }
 
-async function request<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH', body?: unknown): Promise<ApiEnvelope<T>> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const token = getAccessToken();
-  if (token.length > 0) {
-    headers.Authorization = `Bearer ${token}`;
-  }
+async function rawHttp<T>(
+  path: string,
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  headers: Record<string, string>,
+  body?: unknown,
+  trackNetwork = true,
+  handle401 = true,
+): Promise<ApiEnvelope<T>> {
   const url = endpoint(path);
-
   let statusCode = 0;
   let rawData: unknown;
 
@@ -127,15 +135,14 @@ async function request<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH'
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : '无法连接服务器';
-    networkListener?.(true, msg);
+    if (trackNetwork) networkListener?.(true, msg);
     throw err instanceof Error ? err : new Error(msg);
   }
 
-  // Reaching the server (even with 4xx/5xx) clears offline status.
-  networkListener?.(false, '');
+  if (trackNetwork) networkListener?.(false, '');
 
   const envelope = parseEnvelope<T>(rawData);
-  if (statusCode === 401) {
+  if (handle401 && statusCode === 401) {
     clearAuth();
     unauthorizedListener?.();
   }
@@ -149,29 +156,37 @@ async function request<T>(path: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH'
   return envelope;
 }
 
+function request<T>(
+  path: string,
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  body?: unknown,
+): Promise<ApiEnvelope<T>> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const token = getAccessToken();
+  if (token.length > 0) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return rawHttp<T>(path, method, headers, body, true, true);
+}
 
-async function deviceRequest<T>(path: string, method: 'GET' | 'POST', deviceToken: string, body?: unknown): Promise<ApiEnvelope<T>> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-Device-Token': deviceToken };
-  const url = endpoint(path);
-  let statusCode = 0;
-  let rawData: unknown;
-  if (Capacitor.isNativePlatform()) {
-    const options: HttpOptions = { url, method, headers, connectTimeout: 8000, readTimeout: 8000, responseType: 'text' };
-    if (body !== undefined) options.data = body;
-    const res = await CapacitorHttp.request(options);
-    statusCode = res.status;
-    rawData = res.data;
-  } else {
-    const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-    statusCode = res.status;
-    rawData = await res.text();
-  }
-  const envelope = parseEnvelope<T>(rawData);
-  if (!envelope.ok || statusCode < 200 || statusCode >= 300) {
-    const apiError: ApiError = envelope.error ?? { code: `HTTP_${statusCode}`, message: `请求失败 (${statusCode})` };
-    throw new HttpClientError(apiError, statusCode, envelope.traceId);
-  }
-  return envelope;
+function publicRequest<T>(path: string, method: 'POST', body?: unknown): Promise<ApiEnvelope<T>> {
+  return rawHttp<T>(path, method, { 'Content-Type': 'application/json' }, body, false, false);
+}
+
+function deviceRequest<T>(
+  path: string,
+  method: 'GET' | 'POST',
+  deviceToken: string,
+  body?: unknown,
+): Promise<ApiEnvelope<T>> {
+  return rawHttp<T>(
+    path,
+    method,
+    { 'Content-Type': 'application/json', 'X-Device-Token': deviceToken },
+    body,
+    false,
+    false,
+  );
 }
 
 export interface DeviceTelemetryReading {
@@ -202,8 +217,18 @@ export const postDeviceTelemetry = (deviceId: string, deviceToken: string, paylo
   deviceRequest<unknown>(`/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry`, 'POST', deviceToken, payload);
 export const pullPendingCommands = (deviceId: string, deviceToken: string) =>
   deviceRequest<unknown[]>(`/api/v1/devices/${encodeURIComponent(deviceId)}/commands/pending`, 'GET', deviceToken);
-export const postCommandResult = (deviceId: string, deviceToken: string, cmdId: string, payload: DeviceCommandResultPayload) =>
-  deviceRequest<unknown>(`/api/v1/devices/${encodeURIComponent(deviceId)}/commands/${encodeURIComponent(cmdId)}/result`, 'POST', deviceToken, payload);
+export const postCommandResult = (
+  deviceId: string,
+  deviceToken: string,
+  cmdId: string,
+  payload: DeviceCommandResultPayload,
+) =>
+  deviceRequest<unknown>(
+    `/api/v1/devices/${encodeURIComponent(deviceId)}/commands/${encodeURIComponent(cmdId)}/result`,
+    'POST',
+    deviceToken,
+    payload,
+  );
 
 function buildQuery(params: Record<string, string | number | undefined>): string {
   const pairs: string[] = [];
@@ -220,6 +245,42 @@ export const login = (payload: LoginRequest) => request<LoginData>('/api/v1/auth
 export const register = (payload: RegisterRequest) => request<User>('/api/v1/auth/register', 'POST', payload);
 export const logout = () => request<LogoutResult>('/api/v1/auth/logout', 'POST');
 export const me = () => request<User>('/api/v1/auth/me', 'GET');
+
+// Enterprise Instruments & Self-Service Pairing
+export const fetchInstruments = () => request<InstrumentSummary[]>('/api/v1/instruments', 'GET');
+export const createInstrument = (payload: { name: string; location?: string }) =>
+  request<InstrumentSummary>('/api/v1/instruments', 'POST', payload);
+export const fetchInstrumentDetail = (instrumentId: number) =>
+  request<InstrumentDetail>(`/api/v1/instruments/${instrumentId}`, 'GET');
+export const deleteInstrument = (instrumentId: number) =>
+  request<{ instrumentId: number; deleted: boolean }>(`/api/v1/instruments/${instrumentId}`, 'DELETE');
+export const createPhonePairingCode = (instrumentId: number) =>
+  request<PhonePairingCodeResponse>(`/api/v1/instruments/${instrumentId}/pairing-codes`, 'POST', {
+    nodeKind: 'phone',
+  });
+export const provisionHi3861Node = (instrumentId: number, deviceName?: string) =>
+  request<Hi3861ProvisionResponse>(`/api/v1/instruments/${instrumentId}/pairing-codes`, 'POST', {
+    nodeKind: 'hi3861',
+    deviceName,
+  });
+export const unbindInstrumentNode = (instrumentId: number, nodeKind: NodeKind) =>
+  request<{ instrumentId: number; nodeKind: NodeKind; unboundDeviceId: string }>(
+    `/api/v1/instruments/${instrumentId}/nodes/${nodeKind}`,
+    'DELETE',
+  );
+export const upsertInstrumentMember = (
+  instrumentId: number,
+  payload: { username: string; role: 'viewer' | 'operator' },
+) => request<InstrumentMember>(`/api/v1/instruments/${instrumentId}/members`, 'POST', payload);
+export const removeInstrumentMember = (instrumentId: number, userId: number) =>
+  request<{ instrumentId: number; userId: number; removed: boolean }>(
+    `/api/v1/instruments/${instrumentId}/members/${userId}`,
+    'DELETE',
+  );
+export const redeemPairingCode = (payload: { pairingCode: string; deviceName?: string }) =>
+  publicRequest<RedeemPairingResponse>('/api/v1/pairing/redeem', 'POST', payload);
+
+// Tenant-isolated Device Endpoints
 export const fetchDevices = () => request<Device[]>('/api/v1/devices', 'GET');
 export const fetchDevice = (deviceId: string) =>
   request<DeviceDetail>(`/api/v1/devices/${encodeURIComponent(deviceId)}`, 'GET');

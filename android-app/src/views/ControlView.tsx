@@ -1,25 +1,35 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { createCommand, fetchCommand, fetchDevice, HttpClientError, updateControlMode } from '../services/httpClient';
+import { createCommand, fetchCommand, HttpClientError, updateControlMode } from '../services/httpClient';
+import { nodeKindLabel, roleLabel } from '../config';
 import { Chip } from '../components/Icons';
-import type { CommandUiState, DesiredState, ModalRequest } from '../types';
+import type {
+  CommandUiState,
+  DesiredState,
+  InstrumentDetail,
+  InstrumentNode,
+  InstrumentSummary,
+  ModalRequest,
+} from '../types';
 
 function ActuatorCard({
   deviceId,
+  nodeLabel,
   actuator,
   title,
-  nativeBoard,
+  readOnly,
   onRequestModal,
 }: {
   deviceId: string;
+  nodeLabel: string;
   actuator: string;
   title: string;
-  nativeBoard: boolean;
+  readOnly: boolean;
   onRequestModal: ModalRequest;
 }) {
   const [phase, setPhase] = useState<CommandUiState>('idle');
   const [cmdId, setCmdId] = useState('');
-  const [message, setMessage] = useState('等待操作');
-  const [draft, setDraft] = useState('LAB SAFE');
+  const [message, setMessage] = useState(readOnly ? '只读权限（Viewer）无法下发控制' : '等待操作');
+  const [draft, setDraft] = useState(actuator === 'oled_msg' && nodeLabel.includes('手机') ? 'NORMAL RUN' : 'LAB SAFE');
   const [copied, setCopied] = useState(false);
 
   const timerRef = useRef<number | null>(null);
@@ -50,12 +60,12 @@ function ActuatorCard({
         ) {
           if (detail.status === 'succeeded') {
             setPhase('succeeded');
-            setMessage(`${actionLabelRef.current} · ${detail.resultMessage || '板端已确认'}`);
+            setMessage(`${actionLabelRef.current} · ${detail.resultMessage || '节点已确认'}`);
             return;
           }
           if (detail.status === 'failed') {
             setPhase('failed');
-            setMessage(detail.resultMessage || '板端执行失败');
+            setMessage(detail.resultMessage || '节点执行失败');
             return;
           }
           if (detail.status === 'expired') {
@@ -79,7 +89,7 @@ function ActuatorCard({
   );
 
   const send = async (desired: DesiredState, label: string) => {
-    if (phase === 'pending' || disposedRef.current) return;
+    if (phase === 'pending' || disposedRef.current || readOnly) return;
     setPhase('pending');
     actionLabelRef.current = label;
     setMessage('正在提交指令…');
@@ -89,31 +99,33 @@ function ActuatorCard({
       if (disposedRef.current) return;
       if (!res.data?.cmdId) throw new Error('未获取指令编号');
       setCmdId(res.data.cmdId);
-      setMessage('已入队，等待板端回执');
+      setMessage('已入队，等待节点回执');
       void pollStatus(res.data.cmdId, 15);
     } catch (err) {
       if (disposedRef.current) return;
       setPhase('failed');
-      setMessage(err instanceof HttpClientError ? err.apiError.message : '未获取指令编号，请核实设备状态');
+      setMessage(err instanceof HttpClientError ? err.apiError.message : '未获取指令编号，请核实节点在线状态');
     }
   };
 
   const confirm = (on: boolean) => {
+    if (readOnly) return;
     const label = actuator === 'oled_msg' ? draft.trim() : on ? '开启' : '关闭';
     const desired: DesiredState = {};
     if (actuator === 'oled_msg') {
       desired.text = label;
     } else {
       desired.on = on;
+      if (actuator === 'alarm_strobe') desired.color = '#E11D48';
       if (actuator === 'rgb') desired.color = '#22C55E';
     }
     onRequestModal(
       {
         title: '确认下发指令',
-        message: `${deviceId} · ${title}\n${label}`,
+        message: `${deviceId} (${nodeLabel}) · ${title}\n${label}`,
         confirmText: '确认下发',
         cancelText: '取消',
-        tone: actuator === 'buzzer' && on ? 'critical' : 'primary',
+        tone: (actuator === 'buzzer' || actuator === 'alarm_strobe') && on ? 'critical' : 'primary',
       },
       () => {
         void send(desired, label);
@@ -122,9 +134,25 @@ function ActuatorCard({
   };
 
   const phaseTone =
-    phase === 'succeeded' ? 'safe' : phase === 'failed' ? 'critical' : phase === 'timeout' ? 'warn' : phase === 'pending' ? 'primary' : 'muted';
+    phase === 'succeeded'
+      ? 'safe'
+      : phase === 'failed'
+        ? 'critical'
+        : phase === 'timeout'
+          ? 'warn'
+          : phase === 'pending'
+            ? 'primary'
+            : 'muted';
   const phaseLabel =
-    phase === 'succeeded' ? '已回执' : phase === 'failed' ? '失败' : phase === 'timeout' ? '超时待查' : phase === 'pending' ? '下发中' : '就绪';
+    phase === 'succeeded'
+      ? '已回执'
+      : phase === 'failed'
+        ? '失败'
+        : phase === 'timeout'
+          ? '超时待查'
+          : phase === 'pending'
+            ? '下发中'
+            : '就绪';
 
   const copyCmdId = async () => {
     if (!cmdId) return;
@@ -140,11 +168,13 @@ function ActuatorCard({
   return (
     <article className="card stack-16">
       <div className="card-head">
-        <h2 className="card-title">{title}</h2>
-        <div className="chip-row">
-          <Chip tone={nativeBoard ? 'primary' : 'muted'}>{nativeBoard ? '板载' : '非板载'}</Chip>
-          <Chip tone={phaseTone}>{phaseLabel}</Chip>
+        <div>
+          <h2 className="card-title">{title}</h2>
+          <div className="hint-text">
+            {nodeLabel} · <span className="mono">{deviceId}</span>
+          </div>
         </div>
+        <Chip tone={phaseTone}>{phaseLabel}</Chip>
       </div>
 
       {actuator === 'oled_msg' ? (
@@ -153,15 +183,17 @@ function ActuatorCard({
             type="text"
             className="input"
             maxLength={32}
-            placeholder="输入屏显短文本"
+            disabled={readOnly}
+            placeholder="输入屏显警示短文本"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
           />
           <div className="chip-row">
-            {(title.includes('终端') ? ['NORMAL RUN', 'CHECK VIB', 'STOP MACHINE'] : ['LAB SAFE', 'CHECK VIB', 'STOP MACHINE']).map((preset) => (
+            {['LAB SAFE', 'CHECK VIB', 'STOP MACHINE'].map((preset) => (
               <button
                 type="button"
                 key={preset}
+                disabled={readOnly}
                 className="btn btn-preset-sm"
                 onClick={() => setDraft(preset)}
               >
@@ -172,10 +204,10 @@ function ActuatorCard({
           <button
             type="button"
             className="btn btn-primary full"
-            disabled={phase === 'pending' || draft.trim().length === 0}
+            disabled={readOnly || phase === 'pending' || draft.trim().length === 0}
             onClick={() => confirm(true)}
           >
-            发送至 OLED
+            下发屏显文本
           </button>
         </>
       ) : (
@@ -183,7 +215,7 @@ function ActuatorCard({
           <button
             type="button"
             className={`btn ${actuator === 'buzzer' || actuator === 'alarm_strobe' ? 'btn-critical' : 'btn-primary'} flex-1`}
-            disabled={phase === 'pending'}
+            disabled={readOnly || phase === 'pending'}
             onClick={() => confirm(true)}
           >
             开启
@@ -191,7 +223,7 @@ function ActuatorCard({
           <button
             type="button"
             className="btn btn-tint flex-1"
-            disabled={phase === 'pending'}
+            disabled={readOnly || phase === 'pending'}
             onClick={() => confirm(false)}
           >
             关闭
@@ -231,145 +263,174 @@ function ActuatorCard({
 }
 
 export function ControlView({
-  deviceId,
+  instrument,
+  detail,
   networkOffline,
   onRequestModal,
+  onRefreshInstrument,
 }: {
-  deviceId: string;
+  instrument?: InstrumentSummary;
+  detail?: InstrumentDetail | null;
   networkOffline: boolean;
   onRequestModal: ModalRequest;
+  onRefreshInstrument: () => void;
 }) {
-  const [mode, setMode] = useState('');
-  const [profile, setProfile] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const disposedRef = useRef(false);
+  const [busyDevice, setBusyDevice] = useState('');
+  const [modeError, setModeError] = useState('');
 
-  const loadMode = useCallback(async () => {
-    if (networkOffline) return;
-    setBusy(true);
+  const nodes: InstrumentNode[] = detail?.nodes ?? instrument?.nodes ?? [];
+  const myRole = detail?.myRole ?? instrument?.myRole ?? 'viewer';
+  const readOnly = myRole === 'viewer';
+  const envNode = nodes.find((n) => n.nodeKind === 'hi3861');
+  const phoneNode = nodes.find((n) => n.nodeKind === 'phone');
+
+  const saveMode = async (node: InstrumentNode, target: string) => {
+    if (busyDevice || readOnly) return;
+    setBusyDevice(node.deviceId);
+    setModeError('');
     try {
-      const res = await fetchDevice(deviceId);
-      if (disposedRef.current) return;
-      const dev = res.data;
-      if (!dev || dev.deviceId !== deviceId) throw new Error();
-      setProfile(dev.boardProfile);
-      setMode(dev.controlMode);
-      setError('');
-    } catch {
-      if (!disposedRef.current) setError('无法读取设备模式');
-    } finally {
-      if (!disposedRef.current) setBusy(false);
-    }
-  }, [deviceId, networkOffline]);
-
-  useEffect(() => {
-    disposedRef.current = false;
-    void loadMode();
-    return () => {
-      disposedRef.current = true;
-    };
-  }, [loadMode]);
-
-  const saveMode = async (target: string) => {
-    if (busy || disposedRef.current) return;
-    setBusy(true);
-    setError('');
-    try {
-      const res = await updateControlMode(deviceId, target);
-      if (disposedRef.current) return;
-      if (!res.data || res.data.controlMode !== target) throw new Error();
-      setMode(target);
+      await updateControlMode(node.deviceId, target);
+      onRefreshInstrument();
     } catch (err) {
-      setMode('');
-      setError(err instanceof HttpClientError ? err.apiError.message : '切换结果未确认，请重新读取');
+      setModeError(err instanceof HttpClientError ? err.apiError.message : '模式切换失败');
     } finally {
-      if (!disposedRef.current) setBusy(false);
+      setBusyDevice('');
     }
   };
 
-  const confirmMode = (target: string) => {
-    if (busy || target === mode || !mode) return;
+  const confirmMode = (node: InstrumentNode, target: string) => {
+    if (readOnly || busyDevice || node.controlMode === target) return;
     onRequestModal(
       {
         title: target === 'auto' ? '切换到自动模式？' : '切换到手动模式？',
         message:
-          `${deviceId} · ${target === 'auto' ? '恢复常规自动联动。' : '暂停常规自动联动。'}\n` +
-          '自动模式下，手动指令优先 60 秒。烟雾达到危险阈值时，安全联动始终优先。',
+          `${node.deviceId} (${nodeKindLabel(node.nodeKind)}) · ${target === 'auto' ? '恢复常规自动联动。' : '暂停常规自动联动。'}\n` +
+          '自动模式下手动指令优先 60 秒；烟雾/危险告警安全联动始终优先。',
         confirmText: '确认切换',
         cancelText: '取消',
         tone: target === 'manual' ? 'warn' : 'primary',
       },
       () => {
-        void saveMode(target);
+        void saveMode(node, target);
       },
     );
   };
 
-  const isMobile = profile === 'MOBILE';
-  const isColorful = profile === 'COLORFUL';
-  const actuators = isMobile ? ['alarm_strobe', 'oled_msg', 'buzzer'] : isColorful ? ['rgb', 'buzzer', 'oled_msg'] : ['buzzer', 'oled_msg', 'rgb'];
-  const actuatorTitle = (key: string) =>
-    key === 'alarm_strobe' ? '移动端声光震动警报' : key === 'oled_msg' && isMobile ? '终端屏显警示牌' : key === 'rgb' ? 'PWM 三色指示灯' : key === 'buzzer' ? 'PWM0 声光蜂鸣器' : 'I2C0 0.96寸屏显';
+  if (!instrument) {
+    return (
+      <div className="page">
+        <h1 className="page-title">远程控制</h1>
+        <div className="card empty-card">请先在「概览」页创建或选择一台高值仪器</div>
+      </div>
+    );
+  }
 
   return (
     <div className="page">
       <div className="page-header">
-        <h1 className="page-title">远程控制</h1>
-        <Chip tone="primary">{deviceId}</Chip>
+        <div>
+          <h1 className="page-title">远程控制</h1>
+          <p className="hint-text">{instrument.name} · 按节点路由执行器指令</p>
+        </div>
+        <Chip tone={readOnly ? 'muted' : 'primary'}>{roleLabel(myRole)}</Chip>
       </div>
 
-      <article className="card stack-12">
-        <div className="card-head">
-          <h2 className="card-title">控制模式</h2>
-          {busy ? (
-            <span className="spinner" aria-label="同步中" />
-          ) : error ? (
-            <button type="button" className="btn btn-tint btn-sm" onClick={() => void loadMode()}>
-              重新读取
-            </button>
-          ) : (
-            <Chip tone="muted">{profile || '待同步'}</Chip>
-          )}
-        </div>
+      {readOnly && (
+        <div className="error-line">当前账号在该仪器上为只读权限（Viewer），仅可查看状态，不能切换模式或下发指令。</div>
+      )}
 
-        <div className="segmented-pill">
-          <button
-            type="button"
-            className={mode === 'auto' ? 'seg-active' : ''}
-            disabled={busy || networkOffline || !mode}
-            onClick={() => confirmMode('auto')}
-          >
-            自动模式 (AUTO)
-          </button>
-          <button
-            type="button"
-            className={mode === 'manual' ? 'seg-active' : ''}
-            disabled={busy || networkOffline || !mode}
-            onClick={() => confirmMode('manual')}
-          >
-            手动模式 (MANUAL)
-          </button>
-        </div>
+      {nodes.length === 0 ? (
+        <div className="card empty-card">该仪器尚未绑定任何硬件/手机传感节点，请先在「概览」页完成绑定。</div>
+      ) : (
+        <>
+          <div className="two-col">
+            {nodes.map((node) => (
+              <article className="card stack-12" key={node.deviceId}>
+                <div className="card-head">
+                  <div>
+                    <h2 className="card-title">{nodeKindLabel(node.nodeKind)} · 控制模式</h2>
+                    <div className="hint-text mono">{node.deviceId}</div>
+                  </div>
+                  <Chip tone={node.status === 'online' ? 'safe' : 'muted'}>
+                    {node.status === 'online' ? '在线' : '离线'}
+                  </Chip>
+                </div>
 
-        <p className="hint-text">自动模式下，手动指令优先 60 秒。危险烟雾告警在两种模式下均可抢占控制。</p>
-        {error && <div className="error-line">{error}</div>}
-      </article>
+                <div className="segmented-pill">
+                  <button
+                    type="button"
+                    className={node.controlMode === 'auto' ? 'seg-active' : ''}
+                    disabled={readOnly || networkOffline || busyDevice === node.deviceId}
+                    onClick={() => confirmMode(node, 'auto')}
+                  >
+                    自动模式 (AUTO)
+                  </button>
+                  <button
+                    type="button"
+                    className={node.controlMode === 'manual' ? 'seg-active' : ''}
+                    disabled={readOnly || networkOffline || busyDevice === node.deviceId}
+                    onClick={() => confirmMode(node, 'manual')}
+                  >
+                    手动模式 (MANUAL)
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
 
-      <p className="hint-text">仅在收到开发板真实回执后显示指令成功</p>
+          {modeError && <div className="error-line">{modeError}</div>}
 
-      <div className="two-col">
-        {actuators.map((key) => (
-          <ActuatorCard
-            key={`${deviceId}:${key}`}
-            deviceId={deviceId}
-            actuator={key}
-            title={actuatorTitle(key)}
-            nativeBoard={isMobile ? key !== 'rgb' : isColorful === (key === 'rgb')}
-            onRequestModal={onRequestModal}
-          />
-        ))}
-      </div>
+          <p className="hint-text">仅在收到目标节点真实回执后显示指令成功</p>
+
+          <div className="two-col">
+            {envNode && (
+              <>
+                <ActuatorCard
+                  key={`${envNode.deviceId}:buzzer`}
+                  deviceId={envNode.deviceId}
+                  nodeLabel="环境盒 Hi3861"
+                  actuator="buzzer"
+                  title="PWM0 声光蜂鸣器"
+                  readOnly={readOnly}
+                  onRequestModal={onRequestModal}
+                />
+                <ActuatorCard
+                  key={`${envNode.deviceId}:oled_msg`}
+                  deviceId={envNode.deviceId}
+                  nodeLabel="环境盒 Hi3861"
+                  actuator="oled_msg"
+                  title="I2C0 0.96寸 OLED 屏显"
+                  readOnly={readOnly}
+                  onRequestModal={onRequestModal}
+                />
+              </>
+            )}
+
+            {phoneNode && (
+              <>
+                <ActuatorCard
+                  key={`${phoneNode.deviceId}:alarm_strobe`}
+                  deviceId={phoneNode.deviceId}
+                  nodeLabel="手机声振节点"
+                  actuator="alarm_strobe"
+                  title="移动端声光震动停机警报"
+                  readOnly={readOnly}
+                  onRequestModal={onRequestModal}
+                />
+                <ActuatorCard
+                  key={`${phoneNode.deviceId}:oled_msg`}
+                  deviceId={phoneNode.deviceId}
+                  nodeLabel="手机声振节点"
+                  actuator="oled_msg"
+                  title="移动端现场警示牌文字"
+                  readOnly={readOnly}
+                  onRequestModal={onRequestModal}
+                />
+              </>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }

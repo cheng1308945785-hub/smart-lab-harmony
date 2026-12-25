@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { once } from 'node:events';
+import type mysql from 'mysql2/promise';
 import mqtt from 'mqtt';
 import { env } from '../src/config/env.js';
 import { resetAuthRateLimit } from '../src/middleware/auth.js';
-import { ensureSeedAdmin, pool } from '../src/db/pool.js';
+import { ensureEnterpriseSchema, ensureSeedAdmin, pool } from '../src/db/pool.js';
 import { createApp } from '../src/app.js';
 import { startMqttBroker, type MqttBroker } from '../src/mqtt/brokerAndBridge.js';
 
@@ -19,6 +20,9 @@ let base = '';
 let adminToken = '';
 let memberToken = '';
 let userId = 0;
+let adminInstrumentId = 0;
+const createdDeviceIds: string[] = [deviceId];
+const createdInstrumentIds: number[] = [];
 
 async function request(path: string, options: RequestInit = {}) {
   const r = await fetch(base + path, options);
@@ -40,17 +44,31 @@ async function waitFor(predicate: () => Promise<boolean>, timeoutMs = 4000) {
 }
 
 before(async () => {
+  await ensureEnterpriseSchema();
   await ensureSeedAdmin();
   broker = await startMqttBroker({ host: '127.0.0.1', port: 0 });
   server = createServer(createApp());
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   base = `http://127.0.0.1:${(server.address() as any).port}`;
+
+  const [adminRows] = await pool.execute<mysql.RowDataPacket[]>('SELECT user_id FROM users WHERE username=? LIMIT 1', ['admin']);
+  const adminId = Number(adminRows[0].user_id);
+  const [instRes] = await pool.execute<mysql.ResultSetHeader>(
+    'INSERT INTO instruments(name,location,owner_user_id,created_at,updated_at) VALUES(?,?,?,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))',
+    [`IT Instrument ${suffix}`, 'IT Lab', adminId]
+  );
+  adminInstrumentId = instRes.insertId;
+  createdInstrumentIds.push(adminInstrumentId);
+
   const hash = createHash('sha256').update(deviceToken).digest('hex');
   await pool.execute(
-    'INSERT INTO devices(device_id,name,hardware_model,firmware_version,board_profile,capabilities,device_token_hash,control_mode,status,created_at,updated_at) VALUES(?,?,\'test\',\'test\',\'ENV\',JSON_ARRAY(\'temp\',\'humi\',\'buzzer\'),?,\'auto\',\'offline\',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))',
-    [deviceId, 'Integration test', hash]
+    `INSERT INTO devices
+      (device_id,name,hardware_model,firmware_version,board_profile,capabilities,device_token_hash,instrument_id,node_kind,control_mode,status,created_at,updated_at)
+     VALUES(?,?,'test','test','ENV',JSON_ARRAY('temp','humi','buzzer'),?,?, 'hi3861','auto','offline',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))`,
+    [deviceId, 'Integration test', hash, adminInstrumentId]
   );
+
   const l = await request('/api/v1/auth/login', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -62,13 +80,18 @@ before(async () => {
 
 after(async () => {
   if (broker) await broker.close();
-  await pool.execute('DELETE FROM event_logs WHERE device_id=?', [deviceId]);
-  await pool.execute('DELETE FROM alarms WHERE device_id=?', [deviceId]);
-  await pool.execute('DELETE FROM daily_telemetry WHERE device_id=?', [deviceId]);
-  await pool.execute('DELETE FROM telemetry WHERE device_id=?', [deviceId]);
-  await pool.execute('DELETE FROM commands WHERE device_id=?', [deviceId]);
-  await pool.execute('DELETE FROM thresholds WHERE device_id=?', [deviceId]);
-  await pool.execute('DELETE FROM devices WHERE device_id=?', [deviceId]);
+  for (const id of createdDeviceIds) {
+    await pool.execute('DELETE FROM event_logs WHERE device_id=?', [id]);
+    await pool.execute('DELETE FROM alarms WHERE device_id=?', [id]);
+    await pool.execute('DELETE FROM daily_telemetry WHERE device_id=?', [id]);
+    await pool.execute('DELETE FROM telemetry WHERE device_id=?', [id]);
+    await pool.execute('DELETE FROM commands WHERE device_id=?', [id]);
+    await pool.execute('DELETE FROM thresholds WHERE device_id=?', [id]);
+    await pool.execute('DELETE FROM devices WHERE device_id=?', [id]);
+  }
+  for (const instId of createdInstrumentIds) {
+    await pool.execute('DELETE FROM instruments WHERE instrument_id=?', [instId]);
+  }
   if (userId) {
     await pool.execute('DELETE FROM event_logs WHERE actor_id=?', [String(userId)]);
     await pool.execute('DELETE FROM users WHERE user_id=?', [userId]);
@@ -79,14 +102,13 @@ after(async () => {
 });
 
 test('M1/M2 REST + Control Mode + Real TCP MQTT (QoS1, Non-Retained Command, LWT)', async () => {
-  // 1. Health includes live MQTT status
   let r = await request('/api/v1/health');
   assert.equal(r.body.data.mode, 'mysql');
   assert.equal(r.body.data.db, 'up');
   assert.equal(r.body.data.mqtt.running, true);
   assert.equal(r.body.data.mqtt.port, broker.port);
 
-  // 2. Auth register / login / me
+  // Register a second tenant user
   r = await request('/api/v1/auth/register', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -105,7 +127,7 @@ test('M1/M2 REST + Control Mode + Real TCP MQTT (QoS1, Non-Retained Command, LWT
   assert.equal((await request('/api/v1/auth/me', { headers: headers(memberToken) })).body.data.username, `it${suffix}`);
   assert.equal((await request('/api/v1/devices', { headers: headers() })).body.data.some((x: any) => x.deviceId === deviceId), true);
 
-  // 3. E3 Control mode toggle (auto -> manual -> auto)
+  // Control mode toggle (owner)
   r = await request(`/api/v1/devices/${deviceId}/mode`, {
     method: 'PATCH',
     headers: headers(),
@@ -122,7 +144,7 @@ test('M1/M2 REST + Control Mode + Real TCP MQTT (QoS1, Non-Retained Command, LWT
   assert.equal(r.status, 200);
   assert.equal(r.body.data.controlMode, 'auto');
 
-  // 4. REST telemetry, duplicate 409, Day1 alias, alarm lifecycle, threshold version++
+  // REST telemetry, duplicate 409, Day1 alias, alarm lifecycle, threshold version++
   const telemetry = (seq: number, value: number) => ({
     sampleId: `${suffix}-${seq}`,
     bootId: 'boot-it',
@@ -142,10 +164,17 @@ test('M1/M2 REST + Control Mode + Real TCP MQTT (QoS1, Non-Retained Command, LWT
   assert.equal(r.status, 201);
   r = await request(`/api/v1/devices/${deviceId}/telemetry`, { method: 'POST', headers: deviceHeaders, body: JSON.stringify(telemetry(1, 40)) });
   assert.equal(r.body.error.code, 'DUPLICATE_SAMPLE');
-  assert.equal((await request(`/api/sensor/latest?deviceId=${deviceId}`)).body.deviceId, deviceId);
+  assert.equal((await request(`/api/sensor/latest?deviceId=${deviceId}`)).status, 401);
+  assert.equal((await request(`/api/sensor/latest?deviceId=${deviceId}`, { headers: headers(memberToken) })).status, 403);
+  assert.equal((await request(`/api/sensor/latest?deviceId=${deviceId}`, { headers: headers() })).body.deviceId, deviceId);
   assert.equal((await request('/api/v1/alarms', { headers: headers() })).body.data.some((x: any) => x.deviceId === deviceId && x.state === 'open'), true);
   r = await request(`/api/v1/alarms?deviceId=${deviceId}`, { headers: headers() });
-  await request(`/api/v1/alarms/${r.body.data[0].alarmId}/ack`, { method: 'POST', headers: headers() });
+  const alarmId = r.body.data[0].alarmId;
+  // Foreign user cannot ack or read this alarm
+  assert.equal((await request(`/api/v1/alarms/${alarmId}/ack`, { method: 'POST', headers: headers(memberToken) })).status, 403);
+  assert.equal((await request(`/api/v1/alarms?deviceId=${deviceId}`, { headers: headers(memberToken) })).status, 403);
+
+  await request(`/api/v1/alarms/${alarmId}/ack`, { method: 'POST', headers: headers() });
   r = await request(`/api/v1/devices/${deviceId}/thresholds/temp`, {
     method: 'PUT',
     headers: headers(),
@@ -155,28 +184,7 @@ test('M1/M2 REST + Control Mode + Real TCP MQTT (QoS1, Non-Retained Command, LWT
   await request(`/api/v1/devices/${deviceId}/telemetry`, { method: 'POST', headers: deviceHeaders, body: JSON.stringify(telemetry(2, 20)) });
   assert.equal((await request(`/api/v1/alarms?deviceId=${deviceId}&state=resolved`, { headers: headers() })).body.data.length, 1);
 
-  for (const [method, path, body] of [
-    ['PATCH', '/mode', { controlMode: 'manual' }],
-    ['PUT', '/thresholds/temp', {
-      lowValue: 10, highValue: 32, hysteresis: 1, debounceSamples: 1, cooldownSeconds: 1, enabled: true
-    }],
-    ['POST', '/commands', { actuatorKey: 'buzzer', desiredState: { on: true }, ttlSec: 30 }]
-  ] as const) {
-    const denied = await request('/api/v1/devices/' + deviceId + path, {
-      method, headers: headers(memberToken), body: JSON.stringify(body)
-    });
-    assert.equal(denied.status, 403, path);
-    assert.equal(denied.body.error.code, 'FORBIDDEN');
-  }
-  for (const actuatorKey of ['rgb', 'oled_msg']) {
-    const allowed = await request('/api/v1/devices/' + deviceId + '/commands', {
-      method: 'POST', headers: headers(memberToken),
-      body: JSON.stringify({ actuatorKey, desiredState: { on: true }, ttlSec: 30 })
-    });
-    assert.equal(allowed.status, 201);
-  }
-
-  // 5. E1 Real TCP MQTT client: telemetry + Non-Retained command push + receipt + LWT offline
+  // Real TCP MQTT client: telemetry + Non-Retained command push + receipt + LWT offline
   const client = mqtt.connect(`mqtt://127.0.0.1:${broker.port}`, {
     clientId: `test-${deviceId}`,
     username: deviceId,
@@ -192,14 +200,12 @@ test('M1/M2 REST + Control Mode + Real TCP MQTT (QoS1, Non-Retained Command, LWT
   await once(client, 'connect');
   await new Promise<void>((res, rej) => client.subscribe(`lab/v1/devices/${deviceId}/commands`, { qos: 1 }, e => e ? rej(e) : res()));
 
-  // Publish telemetry via MQTT -> MySQL
   client.publish(`lab/v1/devices/${deviceId}/telemetry`, JSON.stringify(telemetry(3, 25.5)), { qos: 1, retain: false });
   await waitFor(async () => {
     const latest = await request(`/api/v1/devices/${deviceId}/telemetry/latest`, { headers: headers() });
     return latest.body.data.some((x: any) => x.sensorKey === 'temp' && Number(x.value) === 25.5);
   });
 
-  // Trigger command via REST -> verify Non-Retained MQTT push -> reply receipt via MQTT
   const receivedCmd = new Promise<{ payload: any; retain: boolean }>((resolve) => {
     client.once('message', (_topic, payload, packet) => {
       resolve({ payload: JSON.parse(payload.toString('utf8')), retain: Boolean(packet.retain) });
@@ -211,7 +217,9 @@ test('M1/M2 REST + Control Mode + Real TCP MQTT (QoS1, Non-Retained Command, LWT
     body: JSON.stringify({ actuatorKey: 'buzzer', desiredState: { on: true }, ttlSec: 30 })
   });
   assert.equal(cmd.status, 201);
-  // Conflict check
+  // Foreign tenant cannot inspect command receipt
+  assert.equal((await request(`/api/v1/commands/${cmd.body.data.cmdId}`, { headers: headers(memberToken) })).status, 403);
+
   assert.equal((await request(`/api/v1/devices/${deviceId}/commands`, {
     method: 'POST',
     headers: headers(),
@@ -235,22 +243,217 @@ test('M1/M2 REST + Control Mode + Real TCP MQTT (QoS1, Non-Retained Command, LWT
     return st.body.data.status === 'succeeded';
   });
 
-  // Abrupt TCP drop triggers LWT availability=offline -> MySQL devices.status='offline'
+  // Abrupt TCP drop triggers LWT availability=offline
   (client.stream as any).destroy();
   await waitFor(async () => {
     const d = await request(`/api/v1/devices/${deviceId}`, { headers: headers() });
     return d.body.data.status === 'offline';
   });
 
-  // Offline command guard
   assert.equal((await request(`/api/v1/devices/${deviceId}/commands`, {
     method: 'POST',
     headers: headers(),
     body: JSON.stringify({ actuatorKey: 'buzzer', desiredState: { on: false }, ttlSec: 10 })
   })).body.error.code, 'DEVICE_OFFLINE');
 
-  // Audit events + logout 401
   assert.ok((await request(`/api/v1/events?deviceId=${deviceId}`, { headers: headers() })).body.data.length > 0);
+});
+
+test('Enterprise Multi-Tenant Isolation, 6-Digit Pairing, Provisioning, Unbind & Member Sharing', async () => {
+  // 1. Fresh registered user sees ZERO instruments/devices/alarms belonging to admin
+  assert.deepEqual((await request('/api/v1/instruments', { headers: headers(memberToken) })).body.data, []);
+  assert.deepEqual((await request('/api/v1/devices', { headers: headers(memberToken) })).body.data, []);
+  assert.deepEqual((await request('/api/v1/alarms', { headers: headers(memberToken) })).body.data, []);
+  assert.equal((await request(`/api/v1/instruments/${adminInstrumentId}`, { headers: headers(memberToken) })).status, 403);
+  assert.equal((await request(`/api/v1/devices/${deviceId}`, { headers: headers(memberToken) })).status, 403);
+  assert.equal((await request(`/api/v1/events?deviceId=${deviceId}`, { headers: headers(memberToken) })).status, 403);
+
+  // 2. Member creates their own Instrument B -> becomes owner
+  const createdInst = await request('/api/v1/instruments', {
+    method: 'POST',
+    headers: headers(memberToken),
+    body: JSON.stringify({ name: `同学机床-${suffix}`, location: '工训楼 B202' })
+  });
+  assert.equal(createdInst.status, 201);
+  const memberInstId = createdInst.body.data.instrumentId as number;
+  createdInstrumentIds.push(memberInstId);
+  assert.equal(createdInst.body.data.myRole, 'owner');
+
+  // Even global admin MUST NOT access Member's private instrument!
+  assert.equal((await request(`/api/v1/instruments/${memberInstId}`, { headers: headers(adminToken) })).status, 403);
+  assert.equal(
+    (await request('/api/v1/instruments', { headers: headers(adminToken) })).body.data.some((x: any) => x.instrumentId === memberInstId),
+    false
+  );
+
+  // 3. Owner generates 6-digit phone pairing code -> public redemption -> reuse rejected
+  const codeRes = await request(`/api/v1/instruments/${memberInstId}/pairing-codes`, {
+    method: 'POST',
+    headers: headers(memberToken),
+    body: JSON.stringify({ nodeKind: 'phone' })
+  });
+  assert.equal(codeRes.status, 201);
+  const pairingCode = codeRes.body.data.pairingCode as string;
+  assert.match(pairingCode, /^\d{6}$/);
+
+  const redeemRes = await request('/api/v1/pairing/redeem', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ pairingCode, deviceName: 'K60 Pro 边缘节点' })
+  });
+  assert.equal(redeemRes.status, 201);
+  const mobId = redeemRes.body.data.deviceId as string;
+  const mobToken = redeemRes.body.data.deviceToken as string;
+  createdDeviceIds.push(mobId);
+  assert.match(mobId, /^mob-[0-9a-f]{12}$/);
+  assert.equal(redeemRes.body.data.instrumentId, memberInstId);
+  assert.equal(redeemRes.body.data.boardProfile, 'MOBILE');
+
+  // Second redeem of same single-use code MUST fail
+  const reuse = await request('/api/v1/pairing/redeem', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ pairingCode })
+  });
+  assert.equal(reuse.status, 400);
+  assert.equal(reuse.body.error.code, 'INVALID_PAIRING_CODE');
+
+  // Paired phone streams vib + noise telemetry -> shows in Member's unified Instrument Detail
+  const mobPush = await request(`/api/v1/devices/${mobId}/telemetry`, {
+    method: 'POST',
+    headers: { 'x-device-token': mobToken, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      sampleId: `${suffix}-mob-1`,
+      bootId: 'mob-boot',
+      seq: 1,
+      boardProfile: 'MOBILE',
+      readings: [
+        { sensorKey: 'vib', value: 1.25, unit: 'm/s²', quality: 'ok' },
+        { sensorKey: 'noise', value: 52, unit: 'dB', quality: 'ok' }
+      ]
+    })
+  });
+  assert.equal(mobPush.status, 201);
+
+  const detail = await request(`/api/v1/instruments/${memberInstId}`, { headers: headers(memberToken) });
+  assert.equal(detail.status, 200);
+  assert.equal(detail.body.data.nodes.length, 1);
+  assert.equal(detail.body.data.latestReadings.some((r: any) => r.sensorKey === 'vib' && r.deviceId === mobId), true);
+
+  // Member (as owner) can control their own phone strobe; admin gets 403
+  assert.equal(
+    (await request(`/api/v1/devices/${mobId}/commands`, {
+      method: 'POST',
+      headers: headers(memberToken),
+      body: JSON.stringify({ actuatorKey: 'alarm_strobe', desiredState: { on: true }, ttlSec: 30 })
+    })).status,
+    201
+  );
+  assert.equal(
+    (await request(`/api/v1/devices/${mobId}/commands`, {
+      method: 'POST',
+      headers: headers(adminToken),
+      body: JSON.stringify({ actuatorKey: 'alarm_strobe', desiredState: { on: true }, ttlSec: 30 })
+    })).status,
+    403
+  );
+
+  // 4. Provision Hi3861 box + unbind revokes its token immediately
+  const hwRes = await request(`/api/v1/instruments/${memberInstId}/pairing-codes`, {
+    method: 'POST',
+    headers: headers(memberToken),
+    body: JSON.stringify({ nodeKind: 'hi3861' })
+  });
+  assert.equal(hwRes.status, 201);
+  const hwId = hwRes.body.data.deviceId as string;
+  const hwToken = hwRes.body.data.deviceToken as string;
+  createdDeviceIds.push(hwId);
+  assert.match(hwId, /^hw-[0-9a-f]{12}$/);
+
+  const unbindRes = await request(`/api/v1/instruments/${memberInstId}/nodes/hi3861`, {
+    method: 'DELETE',
+    headers: headers(memberToken)
+  });
+  assert.equal(unbindRes.status, 200);
+  assert.equal(unbindRes.body.data.unboundDeviceId, hwId);
+  // Revoked Hi3861 token MUST be rejected
+  assert.equal(
+    (await request(`/api/v1/devices/${hwId}/telemetry`, {
+      method: 'POST',
+      headers: { 'x-device-token': hwToken, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        sampleId: `${suffix}-hw-revoked`,
+        bootId: 'hw-boot',
+        seq: 1,
+        boardProfile: 'ENV',
+        readings: [{ sensorKey: 'temp', value: 25, unit: 'C', quality: 'ok' }]
+      })
+    })).status,
+    403
+  );
+
+  // 5. Sharing lifecycle: admin shares adminInstrumentId with member as viewer -> operator -> removed
+  await pool.execute("UPDATE devices SET status='online', last_seen_at=UTC_TIMESTAMP(3) WHERE device_id=?", [deviceId]);
+  const addViewer = await request(`/api/v1/instruments/${adminInstrumentId}/members`, {
+    method: 'POST',
+    headers: headers(adminToken),
+    body: JSON.stringify({ username: `it${suffix}`, role: 'viewer' })
+  });
+  assert.equal(addViewer.status, 201);
+  // Viewer can read, CANNOT mutate
+  assert.equal((await request(`/api/v1/devices/${deviceId}`, { headers: headers(memberToken) })).status, 200);
+  assert.equal(
+    (await request(`/api/v1/devices/${deviceId}/mode`, {
+      method: 'PATCH',
+      headers: headers(memberToken),
+      body: JSON.stringify({ controlMode: 'manual' })
+    })).status,
+    403
+  );
+  assert.equal(
+    (await request(`/api/v1/devices/${deviceId}/commands`, {
+      method: 'POST',
+      headers: headers(memberToken),
+      body: JSON.stringify({ actuatorKey: 'buzzer', desiredState: { on: true }, ttlSec: 30 })
+    })).status,
+    403
+  );
+
+  // Upgrade to operator -> can control & update thresholds, still blocked on owner-only actions
+  const upgrade = await request(`/api/v1/instruments/${adminInstrumentId}/members`, {
+    method: 'POST',
+    headers: headers(adminToken),
+    body: JSON.stringify({ username: `it${suffix}`, role: 'operator' })
+  });
+  assert.equal(upgrade.status, 201);
+  assert.equal(
+    (await request(`/api/v1/devices/${deviceId}/commands`, {
+      method: 'POST',
+      headers: headers(memberToken),
+      body: JSON.stringify({ actuatorKey: 'oled_msg', desiredState: { text: 'OP OK' }, ttlSec: 30 })
+    })).status,
+    201
+  );
+  assert.equal(
+    (await request(`/api/v1/instruments/${adminInstrumentId}/pairing-codes`, {
+      method: 'POST',
+      headers: headers(memberToken),
+      body: JSON.stringify({ nodeKind: 'phone' })
+    })).status,
+    403
+  );
+
+  // Remove member -> access revoked
+  assert.equal(
+    (await request(`/api/v1/instruments/${adminInstrumentId}/members/${userId}`, {
+      method: 'DELETE',
+      headers: headers(adminToken)
+    })).status,
+    200
+  );
+  assert.equal((await request(`/api/v1/devices/${deviceId}`, { headers: headers(memberToken) })).status, 403);
+
+  // Logout still invalidates bearer token
   assert.equal((await request('/api/v1/auth/logout', { method: 'POST', headers: headers(memberToken) })).status, 200);
   assert.equal((await request('/api/v1/auth/me', { headers: headers(memberToken) })).status, 401);
 });
@@ -315,18 +518,18 @@ test('daily telemetry merges weighted samples and filters whole UTC days', async
   assert.equal((await request(path + '?limit=366', { headers: headers() })).status, 400);
 });
 
-test('auth limits login and registration independently and returns Retry-After', async () => {
+test('auth limits login, registration and pairing redemption independently with Retry-After', async () => {
   const previous = env.authRateLimitMax;
   resetAuthRateLimit();
   env.authRateLimitMax = 3;
   try {
-    for (const route of ['login', 'register']) {
-      const post = () => request('/api/v1/auth/' + route, {
+    for (const path of ['/api/v1/auth/login', '/api/v1/auth/register', '/api/v1/pairing/redeem']) {
+      const post = () => request(path, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}'
       });
-      for (let i = 0; i < 3; i++) assert.equal((await post()).status, 400);
+      for (let i = 0; i < 3; i++) assert.equal((await post()).status, 400, path);
       const blocked = await post();
-      assert.equal(blocked.status, 429);
+      assert.equal(blocked.status, 429, path);
       assert.equal(blocked.body.error.code, 'RATE_LIMITED');
       assert.ok(Number(blocked.headers.get('retry-after')) > 0);
     }

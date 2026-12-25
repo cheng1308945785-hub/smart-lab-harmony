@@ -1,6 +1,8 @@
 export type CommandUiState = 'idle' | 'pending' | 'succeeded' | 'failed' | 'timeout';
 export type ModalTone = 'primary' | 'warn' | 'critical';
 export type TabKey = 'dashboard' | 'control' | 'alarms' | 'history' | 'account';
+export type InstrumentRole = 'owner' | 'operator' | 'viewer';
+export type NodeKind = 'hi3861' | 'phone';
 
 export interface ModalSpec {
   title: string;
@@ -71,6 +73,8 @@ export interface Device {
   firmwareVersion: string;
   boardProfile: string;
   capabilities: string[];
+  instrumentId?: number | null;
+  nodeKind?: NodeKind | null;
   controlMode: string;
   status: string;
   lastSeenAt: string | null;
@@ -78,6 +82,100 @@ export interface Device {
 
 export interface DeviceDetail extends Device {
   actualState: Record<string, Record<string, unknown>>;
+}
+
+export interface InstrumentNode extends Device {
+  instrumentId: number | null;
+  nodeKind: NodeKind | null;
+  actualState?: Record<string, Record<string, unknown>>;
+}
+
+export interface InstrumentSummary {
+  instrumentId: number;
+  name: string;
+  location: string;
+  ownerUserId: number;
+  myRole: InstrumentRole;
+  createdAt: string;
+  updatedAt: string;
+  nodes: InstrumentNode[];
+  openAlarmCount: number;
+  overallStatus: 'alarm' | 'online' | 'offline';
+}
+
+export interface LatestTelemetry {
+  sensorKey: string;
+  value: number;
+  unit: string;
+  rawValue: number | null;
+  quality: string;
+  sampledAt: string | null;
+  receivedAt: string;
+}
+
+export interface InstrumentReading extends LatestTelemetry {
+  deviceId: string;
+  nodeKind: NodeKind | null;
+}
+
+export interface InstrumentMember {
+  userId: number;
+  username: string;
+  displayName: string;
+  role: 'viewer' | 'operator';
+  createdAt: string;
+}
+
+export interface InstrumentDetail {
+  instrumentId: number;
+  name: string;
+  location: string;
+  ownerUserId: number;
+  myRole: InstrumentRole;
+  createdAt: string;
+  updatedAt: string;
+  overallStatus: 'alarm' | 'online' | 'offline';
+  openAlarmCount: number;
+  nodes: InstrumentNode[];
+  latestReadings: InstrumentReading[];
+  openAlarms: Alarm[];
+  members: InstrumentMember[];
+}
+
+export interface InstrumentSnapshot {
+  detail: InstrumentDetail | null;
+  points: TelemetryPoint[];
+  trendSensorKey: string;
+  trendDeviceId: string;
+  updatedAt: string;
+  error: string;
+  chartError: boolean;
+}
+
+export interface PhonePairingCodeResponse {
+  nodeKind: 'phone';
+  pairingCode: string;
+  expiresAt: string;
+  expiresInSec: number;
+  instrumentId: number;
+}
+
+export interface Hi3861ProvisionResponse {
+  nodeKind: 'hi3861';
+  deviceId: string;
+  deviceToken: string;
+  instrumentId: number;
+  mqttPort: number;
+  softApHint: string;
+}
+
+export interface RedeemPairingResponse {
+  deviceId: string;
+  deviceToken: string;
+  instrumentId: number;
+  instrumentName: string;
+  nodeKind: 'phone';
+  boardProfile: 'MOBILE';
 }
 
 export interface TelemetryPoint {
@@ -102,24 +200,6 @@ export interface DailyTelemetry {
   avgValue: number;
   sampleCount: number;
   source: string;
-}
-
-export interface DeviceTelemetrySnapshot {
-  latest: LatestTelemetry[];
-  points: TelemetryPoint[];
-  updatedAt: string;
-  error: string;
-  chartError: boolean;
-}
-
-export interface LatestTelemetry {
-  sensorKey: string;
-  value: number;
-  unit: string;
-  rawValue: number | null;
-  quality: string;
-  sampledAt: string | null;
-  receivedAt: string;
 }
 
 export interface Threshold {

@@ -125,10 +125,15 @@
 - [x] **★ 正式选题拍板（官方表 5-1 第 28 题）& 异构边缘节点合龙（2026-12-25 落地）**：
   - **正式题目**：**《基于鸿蒙的高值实验仪器运行状态监测与告警系统》**（单块 Hi3861 真板固定为 `lab001` 机箱环境节点 + 闲置安卓手机变身 `lab002` MEMS 声振边缘节点 + 华为 MatePad 11.5 S 管理员主控大屏 + 另一台安卓手机成员端）。
   - **安卓端新增「边缘传感节点模式」（`android-app/src/views/SensorNodeView.tsx`）**：同一个 `SmartLab-Android.apk` 可从登录页/设置页一键切入边缘传感终端模式（`MainActivity.java` 启用 `FLAG_KEEP_SCREEN_ON` 屏幕常亮，Manifest 声明 `RECORD_AUDIO` / `MODIFY_AUDIO_SETTINGS` / `VIBRATE`）；实时采集三轴 MEMS 去重力震动峰值（`vib`, `m/s²`）+ 麦克风声学分贝（`noise`, `dB`，拒权自动优雅降级纯震动），每 2.5s 以 `boardProfile: "MOBILE"` 上报公网 MySQL，并每 1.5s 拉取执行远程 `alarm_strobe`（全屏警灯爆闪+双音警报+机身震动）与 `oled_msg`（大字警示牌）指令并回传真实 `cmdId` 回执。
-  - **双端与后端全量对齐**：后端 `init.sql` 预置 `lab002` 的 `vib > 3.5 m/s²`（`critical` 级别）与 `noise > 75 dB` 告警阈值，并将 `alarm_strobe` 纳入 `admin` RBAC 管控；鸿蒙平板 `app/`（已 `hvigorw` 0 报错编译并 `hdc` 覆盖装入 MatePad 11.5 S）与安卓端均已支持 `MOBILE` 节点画像、`仪器震动 (vib)` / `运行噪音 (noise)`、远程声光警报与冷数据日趋势查询。
+  - **双端与后端全量对齐**：后端 `init.sql` 预置 `lab002` 的 `vib > 3.5 m/s²`（`critical` 级别）与 `noise > 75 dB` 告警阈值，并将 `alarm_strobe` 纳入管控。
+- [x] **★ 企业级多租户、多机床自主接入生态全面落地（2026-12-25 落地，CONTRACT v2.0）**：
+  - **数据模型与无损启动迁移**：新增 `instruments`、`instrument_members`、`pairing_codes` 三张核心表与 `devices(instrument_id, node_kind)` 唯一槽位索引；`ensureEnterpriseSchema()` 在后端启动时幂等建表并自动将存量 `lab001`（`hi3861`）+ `lab002`（`phone`）无损归档至 `admin` 的默认机床 `「1号高值仪器 (默认演示)」`。
+  - **严格跨租户隔离与仪器分级 RBAC**：全面替换全局 `admin` 门禁为按仪器分级角色（`owner > operator > viewer`），任意同学自助注册即可创建并完全掌控自己的多台机床，账号间零数据越权（连 `/api/sensor/latest`、`/alarms`、`/events`、`/commands/:cmdId` 均全链路隔离）；已通过独立 Codex 只读安全盲审（零新引入 P0/P1 漏洞）与 **10/10 真 MySQL 8.0.45 + 真 TCP MQTT 集成测试全绿**。
+  - **6 位手机配对码原子核销 & Hi3861 一次性凭据签发**：主控端（鸿蒙平板 / 安卓手机）可一键生成 10 分钟一次性 6 位数字配对码（库内仅存 SHA-256 + 429 防爆破限流），备用手机在「边缘传感节点模式」免登录输入 6 位码即可自动领取 `mob-<12hex>` + 随机 48 字符 Token 入网；Hi3861 环境盒可一键签发 `hw-<12hex>` + 一次性 Token 填入 `192.168.5.1` SoftAP；解绑时事务吊销 Token 并通过 `revocationGen` + `disconnectDevice()` 立即踢断 MQTT。
+  - **安卓 APK + 鸿蒙 MatePad 1:1 多机床驾驶舱**：双端全面升级为以高值仪器（机床）为中心的统一驾驶舱，每台机床同屏融合 5 传感器全景（温度/湿度/烟雾 + 仪器震动/运行噪音）并如实展示双槽位独立在线心跳、支持多机床新增/自定义排序/删除与 `Viewer/Operator` 协作成员共享；安卓端 `tsc + vite build + cap sync android` 通过，鸿蒙端 `hvigorw assembleHap` 0 报错签名产出 `.hap`。
 - [ ] **下一步接力任务清单**：
-  1. **补齐第 2 块真板 `lab002`（炫彩灯板）烧录配网**：烧入桌面 `lab002_colorful_allinone.bin`，连 `SmartLab-002` 进 `192.168.5.1` 15 秒配网，实测双真板同时在线（光照/PIR/RGB 隔空变色）。
-  2. **验收留证与保底素材**：跑 10 项验收矩阵（含 30 分钟压测）、录制 2 分钟一镜到底实物录像、导出答辩保底 SQL 快照。
+  1. **重启本机后端 & 插线安装最新鸿蒙 `.hap` / 下载最新云端 `SmartLab-Android.apk`**：执行 `stop-all.cmd` → `start-all.cmd` 让线上后端跑起 v2.0 迁移；插上 MatePad 11.5 S 执行 `hdc install -r`；在备用手机实测「主控端生成 6 位配对码 → 备用手机输入一键入网 → 同屏看 Hi3861 温湿度 + 手机震动噪音 + 远程声光警示」。
+  2. **验收留证与保底素材**：跑全流程演示路径（含同学新建账号验证跨账号隔离与共享协作）、录制 2 分钟一镜到底实物录像、导出答辩保底 SQL 快照。
   3. **终局文档收割（70% 成绩大头，全部放最后写）**：4 份工程说明书 + 实习日记 + 5000+ 字个人实习报告 + 答辩 PPT + `v1.0-release` 封板！
 - **启动本地全栈 & 编译命令备忘**：
   - 一键启停全套（MySQL + 后端/MQTT + SakuraFrp）：`C:\Users\cheng\Tools\smartlab\start-all.cmd`（停：`stop-all.cmd`）

@@ -11,6 +11,7 @@ export interface MqttBroker {
   publishCommand(deviceId: string, command: unknown): Promise<void>;
   publishThreshold(deviceId: string, threshold: unknown): Promise<void>;
   publishState(deviceId: string, state: unknown): Promise<void>;
+  disconnectDevice(deviceId: string): void;
 }
 
 function decodeJson(payload: Buffer | string): any {
@@ -26,14 +27,27 @@ export async function startMqttBroker(options: { host?: string; port?: number } 
   const host = options.host ?? '0.0.0.0';
   const requestedPort = options.port ?? 1883;
   const authenticatedDevices = new WeakMap<Client, string>();
+  const deviceClients = new Map<string, Set<Client>>();
+  const revocationGen = new Map<string, number>();
   const broker = await Aedes.createBroker({
     authenticate(client, username, password, done) {
       if (!username || !password) {
         done(null, false);
         return;
       }
+      const genBefore = revocationGen.get(username) ?? 0;
       void verifyDeviceToken(username, password.toString('utf8')).then(() => {
+        if ((revocationGen.get(username) ?? 0) !== genBefore) {
+          done(null, false);
+          return;
+        }
         authenticatedDevices.set(client, username);
+        let group = deviceClients.get(username);
+        if (!group) {
+          group = new Set<Client>();
+          deviceClients.set(username, group);
+        }
+        group.add(client);
         done(null, true);
       }).catch(() => done(null, false));
     },
@@ -54,6 +68,15 @@ export async function startMqttBroker(options: { host?: string; port?: number } 
       )) return callback(null, subscription);
       callback(new Error('MQTT subscribe forbidden by topic ACL'), null);
     }
+  });
+
+  broker.on('clientDisconnect', (client) => {
+    const deviceId = authenticatedDevices.get(client);
+    if (!deviceId) return;
+    const group = deviceClients.get(deviceId);
+    if (!group) return;
+    group.delete(client);
+    if (group.size === 0) deviceClients.delete(deviceId);
   });
 
   broker.on('publish', (packet, client) => {
@@ -104,7 +127,20 @@ export async function startMqttBroker(options: { host?: string; port?: number } 
   const publisher = {
     publishCommand: (deviceId: string, command: unknown) => publish(`lab/v1/devices/${deviceId}/commands`, command, false),
     publishThreshold: (deviceId: string, threshold: unknown) => publish(`lab/v1/devices/${deviceId}/thresholds`, threshold, true),
-    publishState: (deviceId: string, state: unknown) => publish(`lab/v1/devices/${deviceId}/state`, state, true)
+    publishState: (deviceId: string, state: unknown) => publish(`lab/v1/devices/${deviceId}/state`, state, true),
+    disconnectDevice: (deviceId: string) => {
+      revocationGen.set(deviceId, (revocationGen.get(deviceId) ?? 0) + 1);
+      const group = deviceClients.get(deviceId);
+      if (!group) return;
+      for (const client of [...group]) {
+        try {
+          client.close();
+        } catch {
+          // ignore disconnect errors
+        }
+      }
+      deviceClients.delete(deviceId);
+    }
   };
   function publish(topic: string, value: unknown, retain: boolean): Promise<void> {
     if (!running) return Promise.reject(new Error('MQTT broker is closed'));

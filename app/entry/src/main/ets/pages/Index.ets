@@ -3,11 +3,11 @@ import { FAST_ANIM, SPRING_ANIM, pressScale, touchKey, opacityForPress,
   sceneTransition, tabPageTransition, bannerSlideTransition } from '../common/motion';
 import { getAccessToken, clearAuth, getUserProfile, formatBeijingTime,
   getRefreshIntervalMs, setRefreshIntervalMs, formatRefreshSeconds,
-  getDeviceOrder, setDeviceOrder, sortDevicesByOrder } from '../common/config';
-import { THEME, NAV_TABS, NavTabItem, BrandMark, Chip } from '../common/theme';
-import { setUnauthorizedHandler, checkHealth, logout, fetchAlarms, fetchDevices,
-  fetchLatest, fetchHistory } from '../services/HttpClient';
-import { User, Device, Alarm, LatestTelemetry, TelemetryPoint, DeviceTelemetrySnapshot } from '../models/types';
+  getInstrumentOrder, setInstrumentOrder, sortInstrumentsByOrder } from '../common/config';
+import { THEME, NAV_TABS, NavTabItem, BrandMark, Chip, roleLabel, nodeKindLabel } from '../common/theme';
+import { setUnauthorizedHandler, checkHealth, logout, fetchInstruments,
+  fetchInstrumentDetail, deleteInstrument, fetchHistory, HttpClientError } from '../services/HttpClient';
+import { User, InstrumentSummary, InstrumentDetail, InstrumentNode, TelemetryPoint, InstrumentSnapshot } from '../models/types';
 import { LoginView, ServerPanel } from '../views/LoginView';
 import { DashboardView } from '../views/DashboardView';
 import { ControlView } from '../views/ControlView';
@@ -16,42 +16,50 @@ import { HistoryLogsView } from '../views/HistoryLogsView';
 
 const REFRESH_PRESETS: number[] = [1000, 2500, 5000, 10000];
 
-function emptySnapshot(): DeviceTelemetrySnapshot {
-  return { latest: [], points: [], updated: '--', error: '', chartError: false };
+function emptySnapshot(): InstrumentSnapshot {
+  return { detail: null, points: [], trendSensorKey: 'temp', updated: '--', error: '', chartError: false };
 }
 
 @Component
 struct AccountView {
-  @Prop deviceId: string = '';
-  @Prop devices: Device[] = [];
+  @Prop selectedInstrumentId: number = -1;
+  @Prop instruments: InstrumentSummary[] = [];
   @Prop refreshIntervalMs: number = 2500;
   onRefresh: () => void = () => {};
   onSetRefreshInterval: (ms: number) => void = () => {};
-  onSetDeviceOrder: (order: string[]) => void = () => {};
+  onSetInstrumentOrder: (order: number[]) => void = () => {};
+  onDeleteInstrument: (id: number) => void = () => {};
   @State busy: boolean = false;
   @State pressed: string = '';
   @State customSeconds: string = formatRefreshSeconds(getRefreshIntervalMs());
   onOpenModal: ModalRequest = () => {};
   private user: User | null = getUserProfile();
 
-  private pinTop(targetId: string): void {
-    const order: string[] = this.devices.map((d: Device) => d.deviceId);
+  private pinTop(targetId: number): void {
+    const order: number[] = this.instruments.map((i: InstrumentSummary) => i.instrumentId);
     const idx: number = order.indexOf(targetId);
     if (idx > 0) {
       order.splice(idx, 1);
       order.unshift(targetId);
-      this.onSetDeviceOrder(order);
+      this.onSetInstrumentOrder(order);
     }
   }
 
-  private moveDevice(index: number, delta: number): void {
+  private moveInstrument(index: number, delta: number): void {
     const target: number = index + delta;
-    const order: string[] = this.devices.map((d: Device) => d.deviceId);
+    const order: number[] = this.instruments.map((i: InstrumentSummary) => i.instrumentId);
     if (target < 0 || target >= order.length) return;
-    const tmp: string = order[target];
+    const tmp: number = order[target];
     order[target] = order[index];
     order[index] = tmp;
-    this.onSetDeviceOrder(order);
+    this.onSetInstrumentOrder(order);
+  }
+
+  private nodesText(inst: InstrumentSummary): string {
+    if (inst.nodes.length === 0) return '尚未绑定传感节点';
+    return inst.nodes.map((n: InstrumentNode) =>
+      `${nodeKindLabel(n.nodeKind)}(${n.deviceId} · ${n.status === 'online' ? '在线' : '离线'} · ${formatBeijingTime(n.lastSeenAt).slice(-8)})`
+    ).join(' / ');
   }
 
   private async signOut(): Promise<void> {
@@ -75,20 +83,21 @@ struct AccountView {
             .width(54).height(54).textAlign(TextAlign.Center).backgroundColor(THEME.tint).borderRadius(THEME.pill)
           Column({ space: 5 }) {
             Text(this.user?.displayName ?? '实验室成员').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
-            Text(this.user?.username ?? '--').fontSize(13).fontColor(THEME.secondary)
+            Text('@' + (this.user?.username ?? '--')).fontSize(13).fontColor(THEME.secondary)
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
           Chip(this.user?.role ?? '--', THEME.primary, THEME.tint)
         }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card).shadow(THEME.shadow)
+
         Column() {
           ServerPanel({ signedIn: true, onOpenModal: this.onOpenModal })
         }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card).shadow(THEME.shadow)
+
         Column({ space: 12 }) {
           Row() {
             Text('数据刷新频率').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
             Chip(`当前 ${formatRefreshSeconds(this.refreshIntervalMs)} 秒`, THEME.primary, THEME.tint)
           }.width('100%')
-          Text('选中设备后将在后台持续保活刷新，切换标签页回概览无需重读。')
-            .fontSize(13).fontColor(THEME.secondary)
+          Text('选中高值仪器后将在后台持续保活刷新，切换标签页回概览无需重读。').fontSize(13).fontColor(THEME.secondary)
           Row({ space: 8 }) {
             ForEach(REFRESH_PRESETS, (ms: number) => {
               Button(formatRefreshSeconds(ms) + '秒')
@@ -118,65 +127,79 @@ struct AccountView {
           }.width('100%')
         }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card)
           .shadow(THEME.shadow).alignItems(HorizontalAlign.Start)
+
         Column({ space: 14 }) {
           Row({ space: 8 }) {
-            Text('设备与系统架构').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
-            Button('恢复默认').height(36).fontSize(13).fontColor(THEME.secondary).backgroundColor(THEME.muted)
-              .onClick(() => { this.onSetDeviceOrder([]); })
+            Text(`我的高值仪器与机床（${this.instruments.length}）`).fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
+            if (this.instruments.length > 1) {
+              Button('恢复默认').height(36).fontSize(13).fontColor(THEME.secondary).backgroundColor(THEME.muted)
+                .onClick(() => { this.onSetInstrumentOrder([]); })
+            }
             Button('刷新').height(36).fontSize(13).fontColor(THEME.primary).backgroundColor(THEME.tint)
               .onClick(() => { this.onRefresh(); })
           }.width('100%')
-          Text('Hi3861V100  /  Wi-Fi · MQTT  /  API · MySQL  /  HarmonyOS').fontSize(13).fontColor(THEME.secondary)
-          ForEach(this.devices, (d: Device, index: number) => {
+          Text('Hi3861V100 + Android MEMS / 多租户隔离 / MySQL 8.0 / HarmonyOS').fontSize(13).fontColor(THEME.secondary)
+          if (this.instruments.length === 0) {
+            Text('当前账号尚未创建或受邀任何高值仪器。').fontSize(13).fontColor(THEME.secondary)
+          }
+          ForEach(this.instruments, (inst: InstrumentSummary, index: number) => {
             Divider().color(THEME.line)
             Column({ space: 10 }) {
               Row({ space: 8 }) {
-                Column({ space: 6 }) {
-                  Text(d.deviceId + (d.deviceId === this.deviceId ? '  ·  当前设备' : ''))
-                    .fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
-                  Text(d.hardwareModel + '  ·  ' + d.boardProfile + '  ·  ' + d.firmwareVersion)
+                Column({ space: 5 }) {
+                  Text(inst.name + (inst.instrumentId === this.selectedInstrumentId ? '  ·  当前' : ''))
+                    .fontSize(16).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+                  Text(roleLabel(inst.myRole) + (inst.location.length > 0 ? '  ·  ' + inst.location : ''))
                     .fontSize(13).fontColor(THEME.secondary)
-                  Text('心跳  ' + formatBeijingTime(d.lastSeenAt)).fontSize(13).fontColor(THEME.secondary)
+                  Text(this.nodesText(inst)).fontSize(12).fontColor(THEME.secondary)
                 }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-                if (d.status === 'online') {
-                  Chip('在线', THEME.safe, THEME.safeTint)
-                } else {
-                  Chip('离线', THEME.secondary, THEME.muted)
-                }
+                Chip(inst.overallStatus === 'alarm' ? '告警中' : (inst.overallStatus === 'online' ? '在线' : '离线'),
+                  inst.overallStatus === 'alarm' ? THEME.critical : (inst.overallStatus === 'online' ? THEME.safe : THEME.secondary),
+                  inst.overallStatus === 'alarm' ? THEME.criticalTint : (inst.overallStatus === 'online' ? THEME.safeTint : THEME.muted))
               }.width('100%')
               Row({ space: 8 }) {
-                Button('置顶').height(32).fontSize(12).padding({ left: 12, right: 12 })
-                  .backgroundColor(THEME.tint).fontColor(THEME.primary).enabled(index > 0)
-                  .onClick(() => { this.pinTop(d.deviceId); })
-                Button('↑ 上移').height(32).fontSize(12).padding({ left: 12, right: 12 })
-                  .backgroundColor(THEME.muted).fontColor(THEME.secondary).enabled(index > 0)
-                  .onClick(() => { this.moveDevice(index, -1); })
-                Button('↓ 下移').height(32).fontSize(12).padding({ left: 12, right: 12 })
-                  .backgroundColor(THEME.muted).fontColor(THEME.secondary).enabled(index < this.devices.length - 1)
-                  .onClick(() => { this.moveDevice(index, 1); })
+                if (this.instruments.length > 1) {
+                  Button('置顶').height(32).fontSize(12).padding({ left: 10, right: 10 })
+                    .backgroundColor(THEME.tint).fontColor(THEME.primary).enabled(index > 0)
+                    .onClick(() => { this.pinTop(inst.instrumentId); })
+                  Button('↑').height(32).fontSize(12).padding({ left: 10, right: 10 })
+                    .backgroundColor(THEME.muted).fontColor(THEME.secondary).enabled(index > 0)
+                    .onClick(() => { this.moveInstrument(index, -1); })
+                  Button('↓').height(32).fontSize(12).padding({ left: 10, right: 10 })
+                    .backgroundColor(THEME.muted).fontColor(THEME.secondary).enabled(index < this.instruments.length - 1)
+                    .onClick(() => { this.moveInstrument(index, 1); })
+                }
+                if (inst.myRole === 'owner') {
+                  Button('删除机床').height(32).fontSize(12).padding({ left: 10, right: 10 })
+                    .backgroundColor(THEME.criticalTint).fontColor(THEME.critical)
+                    .onClick(() => {
+                      this.onOpenModal({
+                        title: `删除「${inst.name}」？`,
+                        message: '删除后将解绑该机床下所有节点并吊销其接入凭据，不可恢复。',
+                        confirmText: '确认删除',
+                        cancelText: '取消',
+                        tone: 'critical'
+                      }, () => { this.onDeleteInstrument(inst.instrumentId); });
+                    })
+                }
               }.width('100%')
             }.width('100%').alignItems(HorizontalAlign.Start)
-          }, (d: Device, index: number) => d.deviceId + ':' + d.status + ':' + index)
+          }, (inst: InstrumentSummary, index: number) => `${inst.instrumentId}:${inst.overallStatus}:${index}`)
         }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card)
           .shadow(THEME.shadow).alignItems(HorizontalAlign.Start)
-        Column({ space: 12 }) {
-          Text('扩展模块').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
-          ForEach(['报告导出'], (name: string) => {
-            Divider().color(THEME.line)
-            Row() {
-              Text(name).fontSize(13).fontColor(THEME.secondary).layoutWeight(1)
-              Chip('Phase-2 · 规划中', THEME.secondary, THEME.muted)
-            }.width('100%')
-          })
-        }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card)
-          .shadow(THEME.shadow).alignItems(HorizontalAlign.Start)
+
         Button('退出当前登录').width('100%').height(50).borderRadius(THEME.inner)
           .fontColor(THEME.critical).backgroundColor(THEME.criticalTint).enabled(!this.busy)
           .scale(pressScale('danger', this.pressed === 'logout')).animation(FAST_ANIM)
           .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'logout', this.pressed); })
           .onClick(() => {
-            this.onOpenModal({ title: '退出当前登录？', message: '退出后需重新登录才能查看和控制设备。',
-              confirmText: '退出登录', cancelText: '取消', tone: 'critical' }, () => { this.signOut(); });
+            this.onOpenModal({
+              title: '退出当前登录？',
+              message: '退出后需重新登录才能查看和控制高值仪器。',
+              confirmText: '退出登录',
+              cancelText: '取消',
+              tone: 'critical'
+            }, () => { this.signOut(); });
           })
       }.width('100%').constraintSize({ maxWidth: 740 }).alignItems(HorizontalAlign.Start).padding(20)
     }.width('100%').height('100%').align(Alignment.Top)
@@ -198,31 +221,32 @@ struct Index {
   private retryTimer: number = -1;
   private delayMs: number = 1000;
   private disposed: boolean = false;
+
   @State tab: string = 'dashboard';
   @State audit: boolean = false;
   @State rulesFirst: boolean = false;
-  @State selectedDevice: string = '';
   @State isLandscape: boolean = false;
   @State user: User | null = getUserProfile();
-  @State openAlarms: Alarm[] = [];
-  @State alarmReady: boolean = false;
-  @State openAlarmCount: number = 0;
   @State refreshIntervalMs: number = getRefreshIntervalMs();
-  @State devices: Device[] = [];
-  @State currentSnapshot: DeviceTelemetrySnapshot = emptySnapshot();
+
+  @State instruments: InstrumentSummary[] = [];
+  @State instrumentsLoaded: boolean = false;
+  @State selectedInstrumentId: number = -1;
+  @State currentSnapshot: InstrumentSnapshot = emptySnapshot();
+  @State openAlarmCount: number = 0;
   @State pollingNow: boolean = false;
+
   private timer: number = -1;
-  private rawDevices: Device[] = [];
-  private deviceOrder: string[] = getDeviceOrder();
-  private explicitDevice: boolean = false;
-  private telemetryCache: Map<string, DeviceTelemetrySnapshot> = new Map<string, DeviceTelemetrySnapshot>();
-  private alarmCache: Map<string, Alarm[]> = new Map<string, Alarm[]>();
-  private inflight: Set<string> = new Set<string>();
+  private rawInstruments: InstrumentSummary[] = [];
+  private instrumentOrder: number[] = getInstrumentOrder();
+  private explicitSelect: boolean = false;
+  private snapshotCache: Map<number, InstrumentSnapshot> = new Map<number, InstrumentSnapshot>();
+  private inflightDetail: Set<number> = new Set<number>();
 
   aboutToAppear(): void {
     this.disposed = false;
     this.refreshIntervalMs = getRefreshIntervalMs();
-    this.deviceOrder = getDeviceOrder();
+    this.instrumentOrder = getInstrumentOrder();
     if (this.networkOffline) this.scheduleProbe();
     setUnauthorizedHandler(() => { this.authState = 'unauthenticated'; });
     if (this.authState === 'authenticated') {
@@ -247,7 +271,6 @@ struct Index {
     }
   }
 
-  // One read-only probe for all tabs. Never replay a command or a mode change.
   private scheduleProbe(): void {
     clearTimeout(this.retryTimer);
     if (!this.networkOffline || this.disposed) return;
@@ -294,12 +317,14 @@ struct Index {
     this.closeModal(false);
     this.tab = 'dashboard';
     this.user = getUserProfile();
-    this.explicitDevice = false;
-    this.selectedDevice = '';
+    this.explicitSelect = false;
+    this.selectedInstrumentId = -1;
+    this.instruments = [];
+    this.rawInstruments = [];
+    this.instrumentsLoaded = false;
+    this.snapshotCache.clear();
     this.currentSnapshot = emptySnapshot();
-    this.openAlarms = [];
     this.openAlarmCount = 0;
-    this.alarmReady = false;
     if (this.authState === 'authenticated') {
       this.fullPoll();
       this.restartPolling();
@@ -324,132 +349,152 @@ struct Index {
     this.restartPolling();
   }
 
-  private setOrder(order: string[]): void {
-    this.deviceOrder = order;
-    setDeviceOrder(order);
-    this.devices = sortDevicesByOrder(this.rawDevices, order);
+  private setOrder(order: number[]): void {
+    this.instrumentOrder = order;
+    setInstrumentOrder(order);
+    this.instruments = sortInstrumentsByOrder(this.rawInstruments, order);
   }
 
   private async fullPoll(): Promise<void> {
     if (this.networkOffline || this.authState !== 'authenticated') return;
-    await this.loadDevices();
-    const id: string = this.selectedDevice;
-    if (id.length > 0) {
-      this.fetchTelemetry(id);
-      this.fetchOpenAlarms(id);
+    await this.loadInstruments();
+    if (this.selectedInstrumentId > 0) {
+      await this.fetchDetail(this.selectedInstrumentId);
     }
   }
 
-  private async loadDevices(): Promise<void> {
+  private async loadInstruments(): Promise<void> {
     try {
-      const result = await fetchDevices();
+      const result = await fetchInstruments();
       if (this.disposed) return;
-      this.rawDevices = result.data ?? [];
-      const ordered: Device[] = sortDevicesByOrder(this.rawDevices, this.deviceOrder);
-      this.devices = ordered;
-      const exists: boolean = this.rawDevices.some((d: Device) => d.deviceId === this.selectedDevice);
-      if ((!this.explicitDevice || this.selectedDevice.length === 0 || !exists) && ordered.length > 0) {
-        const firstId: string = ordered[0].deviceId;
-        if (firstId !== this.selectedDevice) {
-          this.selectedDevice = firstId;
-          const snap: DeviceTelemetrySnapshot | undefined = this.telemetryCache.get(firstId);
-          this.currentSnapshot = snap !== undefined ? snap : emptySnapshot();
-          const cachedAlarms: Alarm[] | undefined = this.alarmCache.get(firstId);
-          if (cachedAlarms !== undefined) {
-            this.openAlarms = cachedAlarms;
-            this.openAlarmCount = cachedAlarms.length;
-            this.alarmReady = true;
-          }
+      this.rawInstruments = result.data ?? [];
+      const ordered: InstrumentSummary[] = sortInstrumentsByOrder(this.rawInstruments, this.instrumentOrder);
+      this.instruments = ordered;
+      this.instrumentsLoaded = true;
+
+      if (ordered.length === 0) {
+        this.selectedInstrumentId = -1;
+        this.currentSnapshot = emptySnapshot();
+        this.openAlarmCount = 0;
+        return;
+      }
+      const exists: boolean = ordered.some((i: InstrumentSummary) => i.instrumentId === this.selectedInstrumentId);
+      if (!this.explicitSelect || this.selectedInstrumentId <= 0 || !exists) {
+        const firstId: number = ordered[0].instrumentId;
+        if (firstId !== this.selectedInstrumentId) {
+          this.selectedInstrumentId = firstId;
+          const cached: InstrumentSnapshot | undefined = this.snapshotCache.get(firstId);
+          this.currentSnapshot = cached !== undefined ? cached : emptySnapshot();
+          this.openAlarmCount = cached?.detail?.openAlarms.length ?? ordered[0].openAlarmCount;
         }
       }
     } catch (error) {
-      // Keep existing device list on transient failure.
+      // retain existing list on transient error
     }
   }
 
-  private async fetchTelemetry(id: string): Promise<void> {
-    if (this.inflight.has(id) || id.length === 0 || this.networkOffline) return;
-    this.inflight.add(id);
-    if (id === this.selectedDevice) this.pollingNow = true;
-    const old: DeviceTelemetrySnapshot = this.telemetryCache.get(id) ?? emptySnapshot();
-    const dev: Device | undefined = this.devices.find((d: Device) => d.deviceId === id);
-    const sensorKey: string = dev?.boardProfile === 'MOBILE' ? 'vib' : ((dev ? dev.boardProfile === 'COLORFUL' : id === 'lab002') ? 'light' : 'temp');
+  private async fetchDetail(instrumentId: number): Promise<void> {
+    if (this.inflightDetail.has(instrumentId) || instrumentId <= 0 || this.networkOffline) return;
+    this.inflightDetail.add(instrumentId);
+    if (instrumentId === this.selectedInstrumentId) this.pollingNow = true;
+    const old: InstrumentSnapshot = this.snapshotCache.get(instrumentId) ?? emptySnapshot();
 
-    let nextLatest: LatestTelemetry[] = old.latest;
-    let nextUpdated: string = old.updated;
-    let nextError: string = '';
     try {
-      const latestResult = await fetchLatest(id);
-      nextLatest = latestResult.data ?? [];
-      nextUpdated = formatBeijingTime(new Date().toISOString()).slice(-8);
-    } catch (error) {
-      nextError = '刷新失败，已显示的数据可能过期';
-    }
-
-    let nextPoints: TelemetryPoint[] = old.points;
-    let nextChartError: boolean = false;
-    try {
-      const historyResult = await fetchHistory(id, sensorKey, 30);
-      nextPoints = historyResult.data ?? [];
-    } catch (error) {
-      nextChartError = old.points.length === 0;
-    }
-
-    const updatedSnap: DeviceTelemetrySnapshot = {
-      latest: nextLatest,
-      points: nextPoints,
-      updated: nextUpdated,
-      error: nextError,
-      chartError: nextChartError
-    };
-    this.telemetryCache.set(id, updatedSnap);
-    if (!this.disposed && id === this.selectedDevice) {
-      this.currentSnapshot = updatedSnap;
-      this.pollingNow = false;
-    }
-    this.inflight.delete(id);
-  }
-
-  private async fetchOpenAlarms(id: string): Promise<void> {
-    if (id.length === 0 || this.networkOffline) return;
-    try {
-      const result = await fetchAlarms(id, 'open');
+      const detailRes = await fetchInstrumentDetail(instrumentId);
       if (this.disposed) return;
-      const alarms: Alarm[] = result.data ?? [];
-      this.alarmCache.set(id, alarms);
-      if (id === this.selectedDevice) {
-        this.openAlarms = alarms;
-        this.openAlarmCount = alarms.length;
-        this.alarmReady = result.data !== null;
+      const detail: InstrumentDetail | null = detailRes.data;
+      if (detail === null) return;
+
+      const envNode: InstrumentNode | undefined = detail.nodes.find((n: InstrumentNode) => n.nodeKind === 'hi3861');
+      const phoneNode: InstrumentNode | undefined = detail.nodes.find((n: InstrumentNode) => n.nodeKind === 'phone');
+      const trendNode: InstrumentNode | undefined = envNode ?? phoneNode ?? detail.nodes[0];
+      const trendSensorKey: string = (trendNode?.nodeKind === 'phone' || trendNode?.boardProfile === 'MOBILE')
+        ? 'vib'
+        : (trendNode?.boardProfile === 'COLORFUL' ? 'light' : 'temp');
+
+      let nextPoints: TelemetryPoint[] = [];
+      let nextChartError: boolean = false;
+      if (trendNode !== undefined) {
+        try {
+          const histRes = await fetchHistory(trendNode.deviceId, trendSensorKey, 30);
+          nextPoints = histRes.data ?? [];
+        } catch (error) {
+          nextPoints = old.points;
+          nextChartError = old.points.length === 0;
+        }
+      }
+
+      const snap: InstrumentSnapshot = {
+        detail,
+        points: nextPoints,
+        trendSensorKey,
+        updated: formatBeijingTime(new Date().toISOString()).slice(-8),
+        error: '',
+        chartError: nextChartError
+      };
+      this.snapshotCache.set(instrumentId, snap);
+      if (!this.disposed && instrumentId === this.selectedInstrumentId) {
+        this.currentSnapshot = snap;
+        this.openAlarmCount = detail.openAlarms.length;
+        this.pollingNow = false;
       }
     } catch (error) {
-      if (!this.disposed && id === this.selectedDevice && !this.alarmCache.has(id)) {
-        this.alarmReady = false;
+      const errSnap: InstrumentSnapshot = {
+        detail: old.detail,
+        points: old.points,
+        trendSensorKey: old.trendSensorKey,
+        updated: old.updated,
+        error: '刷新失败，当前保留缓存快照',
+        chartError: old.chartError
+      };
+      this.snapshotCache.set(instrumentId, errSnap);
+      if (!this.disposed && instrumentId === this.selectedInstrumentId) {
+        this.currentSnapshot = errSnap;
+        this.pollingNow = false;
+      }
+    } finally {
+      this.inflightDetail.delete(instrumentId);
+    }
+  }
+
+  private selectInstrument(id: number): void {
+    this.explicitSelect = true;
+    this.selectedInstrumentId = id;
+    const cached: InstrumentSnapshot | undefined = this.snapshotCache.get(id);
+    this.currentSnapshot = cached !== undefined ? cached : emptySnapshot();
+    const sum: InstrumentSummary | undefined = this.instruments.find((i: InstrumentSummary) => i.instrumentId === id);
+    this.openAlarmCount = cached?.detail?.openAlarms.length ?? (sum?.openAlarmCount ?? 0);
+    this.fetchDetail(id);
+  }
+
+  private handleInstrumentCreated(inst: InstrumentSummary): void {
+    this.explicitSelect = true;
+    this.selectedInstrumentId = inst.instrumentId;
+    this.rawInstruments = this.rawInstruments.concat([inst]);
+    this.instruments = sortInstrumentsByOrder(this.rawInstruments, this.instrumentOrder);
+    this.instrumentsLoaded = true;
+    this.fullPoll();
+  }
+
+  private async handleDeleteInstrument(instrumentId: number): Promise<void> {
+    try {
+      await deleteInstrument(instrumentId);
+      this.snapshotCache.delete(instrumentId);
+      if (this.selectedInstrumentId === instrumentId) {
+        this.explicitSelect = false;
+        this.selectedInstrumentId = -1;
+      }
+      await this.fullPoll();
+    } catch (error) {
+      if (error instanceof HttpClientError) {
+        // swallow or keep existing
       }
     }
   }
 
-  private selectDevice(id: string): void {
-    this.explicitDevice = true;
-    this.selectedDevice = id;
-    const cachedSnap: DeviceTelemetrySnapshot | undefined = this.telemetryCache.get(id);
-    this.currentSnapshot = cachedSnap !== undefined ? cachedSnap : emptySnapshot();
-    const cachedAlarms: Alarm[] | undefined = this.alarmCache.get(id);
-    if (cachedAlarms !== undefined) {
-      this.openAlarms = cachedAlarms;
-      this.openAlarmCount = cachedAlarms.length;
-      this.alarmReady = true;
-    } else {
-      this.openAlarms = [];
-      this.openAlarmCount = 0;
-      this.alarmReady = false;
-    }
-    this.fetchTelemetry(id);
-    this.fetchOpenAlarms(id);
-  }
-
-  private async refreshAlarms(): Promise<void> {
-    if (this.selectedDevice.length > 0) await this.fetchOpenAlarms(this.selectedDevice);
+  private currentInstrumentName(): string {
+    const found: InstrumentSummary | undefined = this.instruments.find((i: InstrumentSummary) => i.instrumentId === this.selectedInstrumentId);
+    return found !== undefined ? found.name : '未创建机床';
   }
 
   private onNavigateTab(key: string): void {
@@ -552,48 +597,59 @@ struct Index {
     if (this.tab === 'dashboard') {
       Column() {
         DashboardView({
-          selectedDevice: this.selectedDevice,
-          devices: this.devices,
+          instruments: this.instruments,
+          instrumentsLoaded: this.instrumentsLoaded,
+          selectedInstrumentId: this.selectedInstrumentId,
           snapshot: this.currentSnapshot,
-          alarms: this.openAlarms,
-          alarmReady: this.alarmReady,
           loading: this.pollingNow,
           refreshIntervalMs: this.refreshIntervalMs,
-          onSelect: (id: string) => { this.selectDevice(id); },
+          onSelectInstrument: (id: number) => { this.selectInstrument(id); },
           onRefresh: () => { this.fullPoll(); },
           onSetRefreshInterval: (ms: number) => { this.setRefreshInterval(ms); },
-          onSetDeviceOrder: (order: string[]) => { this.setOrder(order); },
-          onNavigateTab: (key: string) => { this.onNavigateTab(key); }
+          onSetInstrumentOrder: (order: number[]) => { this.setOrder(order); },
+          onNavigateTab: (key: string) => { this.onNavigateTab(key); },
+          onOpenModal: (spec: ModalSpec, confirm: () => void) => { this.onOpenModal(spec, confirm); },
+          onInstrumentCreated: (inst: InstrumentSummary) => { this.handleInstrumentCreated(inst); }
         })
       }.width('100%').height('100%').transition(tabPageTransition())
     } else if (this.tab === 'control') {
       Column() {
         ControlView({
-          deviceId: this.selectedDevice || 'lab001',
-          onRequestModal: (spec: ModalSpec, confirm: () => void) => { this.onOpenModal(spec, confirm); }
+          instrumentName: this.currentInstrumentName(),
+          detail: this.currentSnapshot.detail,
+          onRequestModal: (spec: ModalSpec, confirm: () => void) => { this.onOpenModal(spec, confirm); },
+          onRefreshInstrument: () => { this.fullPoll(); }
         })
       }.width('100%').height('100%').transition(tabPageTransition())
     } else if (this.tab === 'alarms') {
       Column() {
         ThresholdsAlarmsView({
-          deviceId: this.selectedDevice || 'lab001',
+          instrumentId: this.selectedInstrumentId,
+          instrumentName: this.currentInstrumentName(),
+          detail: this.currentSnapshot.detail,
           rulesFirst: this.rulesFirst,
-          onUpdate: () => { this.refreshAlarms(); }
+          onUpdate: () => { this.fullPoll(); }
         })
       }.width('100%').height('100%').transition(tabPageTransition())
     } else if (this.tab === 'history') {
       Column() {
-        HistoryLogsView({ deviceId: this.selectedDevice || 'lab001', audit: this.audit })
+        HistoryLogsView({
+          instrumentId: this.selectedInstrumentId,
+          instrumentName: this.currentInstrumentName(),
+          detail: this.currentSnapshot.detail,
+          audit: this.audit
+        })
       }.width('100%').height('100%').transition(tabPageTransition())
     } else if (this.tab === 'account') {
       Column() {
         AccountView({
-          deviceId: this.selectedDevice,
-          devices: this.devices,
+          selectedInstrumentId: this.selectedInstrumentId,
+          instruments: this.instruments,
           refreshIntervalMs: this.refreshIntervalMs,
           onRefresh: () => { this.fullPoll(); },
           onSetRefreshInterval: (ms: number) => { this.setRefreshInterval(ms); },
-          onSetDeviceOrder: (order: string[]) => { this.setOrder(order); },
+          onSetInstrumentOrder: (order: number[]) => { this.setOrder(order); },
+          onDeleteInstrument: (id: number) => { this.handleDeleteInstrument(id); },
           onOpenModal: (spec: ModalSpec, confirm: () => void) => { this.onOpenModal(spec, confirm); }
         })
       }.width('100%').height('100%').transition(tabPageTransition())
@@ -608,8 +664,6 @@ struct Index {
         .fontSize(13).fontColor('#92400E').layoutWeight(1)
       Button(this.probing ? '重试中…' : '立即重试').height(38).fontSize(13)
         .backgroundColor('#92400E').fontColor(THEME.surface).enabled(!this.probing)
-        .scale(pressScale('secondary', this.pressed === 'retry')).animation(FAST_ANIM)
-        .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'retry', this.pressed); })
         .onClick(() => { this.retryNow(); })
     }.width('94%').constraintSize({ maxWidth: 460 }).margin({ top: 10 })
       .padding({ left: 16, right: 6, top: 6, bottom: 6 }).borderRadius(THEME.pill)
@@ -633,7 +687,7 @@ struct Index {
               Row({ space: 10 }) {
                 BrandMark()
                 Text('Smart Lab').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
-                Text(this.selectedDevice.length > 0 ? this.selectedDevice : '--')
+                Text(this.currentInstrumentName())
                   .fontSize(12).fontWeight(FontWeight.Medium).fontColor(THEME.primary)
                   .padding({ left: 10, right: 10, top: 5, bottom: 5 })
                   .backgroundColor(THEME.tint).borderRadius(THEME.pill)

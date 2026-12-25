@@ -12,6 +12,46 @@ CREATE TABLE IF NOT EXISTS users (
   PRIMARY KEY (user_id), UNIQUE KEY uq_users_username (username)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS instruments (
+  instrument_id BIGINT NOT NULL AUTO_INCREMENT,
+  name VARCHAR(100) NOT NULL,
+  location VARCHAR(120) NOT NULL DEFAULT '',
+  owner_user_id BIGINT NOT NULL,
+  created_at DATETIME(3) NOT NULL,
+  updated_at DATETIME(3) NOT NULL,
+  PRIMARY KEY (instrument_id),
+  KEY idx_instruments_owner (owner_user_id),
+  CONSTRAINT fk_instruments_owner FOREIGN KEY (owner_user_id) REFERENCES users(user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS instrument_members (
+  instrument_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  role ENUM('viewer', 'operator') NOT NULL DEFAULT 'viewer',
+  created_at DATETIME(3) NOT NULL,
+  PRIMARY KEY (instrument_id, user_id),
+  KEY idx_im_user (user_id),
+  CONSTRAINT fk_im_instrument FOREIGN KEY (instrument_id) REFERENCES instruments(instrument_id) ON DELETE CASCADE,
+  CONSTRAINT fk_im_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS pairing_codes (
+  pairing_id BIGINT NOT NULL AUTO_INCREMENT,
+  code_hash BINARY(32) NOT NULL,
+  instrument_id BIGINT NOT NULL,
+  node_kind ENUM('hi3861', 'phone') NOT NULL,
+  created_by BIGINT NOT NULL,
+  expires_at DATETIME(3) NOT NULL,
+  consumed_at DATETIME(3) NULL,
+  consumed_device_id VARCHAR(64) NULL,
+  created_at DATETIME(3) NOT NULL,
+  PRIMARY KEY (pairing_id),
+  UNIQUE KEY uq_pairing_code_hash (code_hash),
+  KEY idx_pairing_instrument_expires (instrument_id, expires_at),
+  CONSTRAINT fk_pairing_instrument FOREIGN KEY (instrument_id) REFERENCES instruments(instrument_id) ON DELETE CASCADE,
+  CONSTRAINT fk_pairing_creator FOREIGN KEY (created_by) REFERENCES users(user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS devices (
   device_id VARCHAR(64) NOT NULL,
   name VARCHAR(100) NOT NULL,
@@ -20,13 +60,18 @@ CREATE TABLE IF NOT EXISTS devices (
   board_profile VARCHAR(32) NOT NULL,
   capabilities JSON NOT NULL,
   device_token_hash VARCHAR(255) NOT NULL,
+  instrument_id BIGINT NULL,
+  node_kind ENUM('hi3861', 'phone') NULL,
   control_mode VARCHAR(16) NOT NULL DEFAULT 'auto',
   status VARCHAR(16) NOT NULL DEFAULT 'offline',
   last_seen_at DATETIME(3) NULL,
   boot_id VARCHAR(64) NULL,
   created_at DATETIME(3) NOT NULL,
   updated_at DATETIME(3) NOT NULL,
-  PRIMARY KEY (device_id), KEY idx_devices_status_last_seen (status, last_seen_at)
+  PRIMARY KEY (device_id),
+  KEY idx_devices_status_last_seen (status, last_seen_at),
+  UNIQUE KEY uq_devices_instrument_node (instrument_id, node_kind),
+  CONSTRAINT fk_devices_instrument FOREIGN KEY (instrument_id) REFERENCES instruments(instrument_id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS telemetry (
@@ -136,10 +181,12 @@ CREATE TABLE IF NOT EXISTS daily_telemetry (
 -- Demo only. Replace this placeholder with a real bcrypt hash before production use.
 INSERT IGNORE INTO users (user_id, username, password_hash, display_name, role, is_active, created_at)
 VALUES (1, 'admin', '$2b$10$DEMO_ONLY_PLACEHOLDER_BCRYPT_HASH_NOT_VALID', '实验室管理员', 'admin', TRUE, UTC_TIMESTAMP(3));
-INSERT IGNORE INTO devices (device_id, name, hardware_model, firmware_version, board_profile, capabilities, device_token_hash, control_mode, status, created_at, updated_at)
+INSERT IGNORE INTO instruments (instrument_id, name, location, owner_user_id, created_at, updated_at)
+VALUES (1, '1号高值仪器 (默认演示)', '核心实验室 A101', 1, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3));
+INSERT IGNORE INTO devices (device_id, name, hardware_model, firmware_version, board_profile, capabilities, device_token_hash, instrument_id, node_kind, control_mode, status, created_at, updated_at)
 VALUES
-('lab001', '高值仪器机箱环境节点 (Hi3861)', 'Hi3861V100', '1.0.0', 'ENV', JSON_ARRAY('temp','humi','smoke','buzzer','oled_msg'), SHA2('demo-device-token-lab001', 256), 'auto', 'online', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3)),
-('lab002', '高值仪器声振边缘节点 (MEMS)', 'Android-MEMS / Hi3861', '1.0.0', 'MOBILE', JSON_ARRAY('vib','noise','alarm_strobe','oled_msg','light','pir','rgb'), SHA2('demo-device-token-lab002', 256), 'auto', 'offline', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3));
+('lab001', '高值仪器机箱环境节点 (Hi3861)', 'Hi3861V100', '1.0.0', 'ENV', JSON_ARRAY('temp','humi','smoke','buzzer','oled_msg'), SHA2('demo-device-token-lab001', 256), 1, 'hi3861', 'auto', 'online', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3)),
+('lab002', '高值仪器声振边缘节点 (MEMS)', 'Android-MEMS / Hi3861', '1.0.0', 'MOBILE', JSON_ARRAY('vib','noise','alarm_strobe','oled_msg','light','pir','rgb'), SHA2('demo-device-token-lab002', 256), 1, 'phone', 'auto', 'offline', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3));
 INSERT IGNORE INTO thresholds (device_id, sensor_key, low_value, high_value, hysteresis, debounce_samples, cooldown_seconds, enabled, version, updated_by, updated_at)
 VALUES
 ('lab001','temp',10,32,1,3,60,TRUE,1,1,UTC_TIMESTAMP(3)),

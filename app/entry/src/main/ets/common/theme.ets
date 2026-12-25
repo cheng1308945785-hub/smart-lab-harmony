@@ -61,6 +61,19 @@ export function qualityLabel(value: string): string {
   return value || '待接入';
 }
 
+export function roleLabel(role: string): string {
+  if (role === 'owner') return '拥有者 Owner';
+  if (role === 'operator') return '操作员 Operator';
+  if (role === 'viewer') return '只读 Viewer';
+  return role || '--';
+}
+
+export function nodeKindLabel(kind: string | null | undefined): string {
+  if (kind === 'hi3861') return '环境盒 Hi3861';
+  if (kind === 'phone') return '手机声振节点';
+  return '传感节点';
+}
+
 @Builder
 export function Chip(label: string, ink: string, fill: string) {
   Text(label).fontSize(12).fontWeight(FontWeight.Medium).fontColor(ink)

@@ -5,6 +5,7 @@ import {
   postCommandResult,
   postDeviceTelemetry,
   pullPendingCommands,
+  redeemPairingCode,
   type DeviceCommandResultPayload,
   type DeviceTelemetryReading,
 } from '../services/httpClient';
@@ -26,6 +27,10 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
   const [config, setConfig] = useState<NodeConfig>(() => getNodeConfig());
   const [running, setRunning] = useState(false);
   const [networkError, setNetworkError] = useState('');
+  const [pairCode, setPairCode] = useState('');
+  const [pairAlias, setPairAlias] = useState('');
+  const [pairBusy, setPairBusy] = useState(false);
+  const [pairSuccess, setPairSuccess] = useState('');
   const [motionSeen, setMotionSeen] = useState(false);
   const [micStatus, setMicStatus] = useState<'ready' | 'prompt' | 'denied'>('prompt');
   const [vib, setVib] = useState(0);
@@ -42,6 +47,7 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
   const [draft, setDraft] = useState(config);
 
   const runningRef = useRef(false);
+  const configRef = useRef(config);
   const vibRef = useRef(0);
   const vibPeakRef = useRef(0);
   const noiseRef = useRef(32);
@@ -57,6 +63,10 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
   const audioStreamRef = useRef<MediaStream | null>(null);
   const beepTimerRef = useRef<number | null>(null);
 
+  useEffect(() => {
+    configRef.current = config;
+  }, [config]);
+
   const stopBeep = useCallback(() => {
     if (beepTimerRef.current !== null) window.clearInterval(beepTimerRef.current);
     beepTimerRef.current = null;
@@ -66,7 +76,8 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
     stopBeep();
     const play = () => {
       const AudioCtor =
-        window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        window.AudioContext ||
+        (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtor) return;
       const ctx = audioContextRef.current ?? new AudioCtor();
       audioContextRef.current = ctx;
@@ -104,16 +115,14 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
 
   const acknowledge = () => applyStrobe(false);
 
-  const postReceipt = useCallback(
-    async (command: NodeCommand, payload: DeviceCommandResultPayload) => {
-      try {
-        await postCommandResult(config.deviceId, config.deviceToken, command.cmdId, payload);
-      } catch (err) {
-        setNetworkError(err instanceof HttpClientError ? err.apiError.message : '回执上报失败');
-      }
-    },
-    [config.deviceId, config.deviceToken],
-  );
+  const postReceipt = useCallback(async (command: NodeCommand, payload: DeviceCommandResultPayload) => {
+    try {
+      const cfg = configRef.current;
+      await postCommandResult(cfg.deviceId, cfg.deviceToken, command.cmdId, payload);
+    } catch (err) {
+      setNetworkError(err instanceof HttpClientError ? err.apiError.message : '回执上报失败');
+    }
+  }, []);
 
   const handleCommand = useCallback(
     async (command: NodeCommand) => {
@@ -153,17 +162,21 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
   const pollCommands = useCallback(async () => {
     if (!runningRef.current) return;
     try {
-      const response = await pullPendingCommands(config.deviceId, config.deviceToken);
+      const cfg = configRef.current;
+      const response = await pullPendingCommands(cfg.deviceId, cfg.deviceToken);
       const commands = Array.isArray(response.data) ? (response.data as NodeCommand[]) : [];
       for (const command of commands) await handleCommand(command);
       setNetworkError('');
     } catch (err) {
-      setNetworkError(err instanceof HttpClientError ? `[${err.apiError.code}] ${err.apiError.message}` : '指令通道连接异常');
+      setNetworkError(
+        err instanceof HttpClientError ? `[${err.apiError.code}] ${err.apiError.message}` : '指令通道连接异常',
+      );
     }
-  }, [config.deviceId, config.deviceToken, handleCommand]);
+  }, [handleCommand]);
 
   const uploadWindow = useCallback(async () => {
     if (!runningRef.current) return;
+    const cfg = configRef.current;
     const timestamp = new Date().toISOString();
     const vibValue = Number((vibPeakRef.current || vibRef.current).toFixed(2));
     const noiseValue = Math.round(noisePeakRef.current || noiseRef.current);
@@ -191,7 +204,7 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
     }
 
     try {
-      await postDeviceTelemetry(config.deviceId, config.deviceToken, {
+      await postDeviceTelemetry(cfg.deviceId, cfg.deviceToken, {
         sampleId: uuid().slice(0, 36),
         bootId,
         seq: nextSeq,
@@ -204,9 +217,13 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
       setLastUpload(formatBeijingTime(timestamp).slice(-8));
       setNetworkError('');
     } catch (err) {
-      setNetworkError(err instanceof HttpClientError ? `[${err.apiError.code}] ${err.apiError.message}` : '遥测上报失败，请检查服务器与 Token');
+      setNetworkError(
+        err instanceof HttpClientError
+          ? `[${err.apiError.code}] ${err.apiError.message}`
+          : '遥测上报失败，请检查服务器地址或重新配对',
+      );
     }
-  }, [bootId, config.deviceId, config.deviceToken]);
+  }, [bootId]);
 
   const onMotion = useCallback((event: DeviceMotionEvent) => {
     motionSeenRef.current = true;
@@ -280,18 +297,7 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
     return () => window.clearInterval(timer);
   }, [running]);
 
-  const start = async () => {
-    runningRef.current = true;
-    setRunning(true);
-    setNetworkError('');
-    window.addEventListener('devicemotion', onMotion);
-    await acquireMic();
-    await uploadWindow();
-    uploadTimerRef.current = window.setInterval(() => void uploadWindow(), config.intervalMs);
-    commandTimerRef.current = window.setInterval(() => void pollCommands(), 1500);
-  };
-
-  const stop = () => {
+  const stop = useCallback(() => {
     runningRef.current = false;
     setRunning(false);
     window.removeEventListener('devicemotion', onMotion);
@@ -303,6 +309,17 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
     audioStreamRef.current = null;
     analyserRef.current = null;
     micReadyRef.current = false;
+  }, [onMotion]);
+
+  const start = async () => {
+    runningRef.current = true;
+    setRunning(true);
+    setNetworkError('');
+    window.addEventListener('devicemotion', onMotion);
+    await acquireMic();
+    await uploadWindow();
+    uploadTimerRef.current = window.setInterval(() => void uploadWindow(), configRef.current.intervalMs);
+    commandTimerRef.current = window.setInterval(() => void pollCommands(), 1500);
   };
 
   useEffect(
@@ -311,8 +328,46 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
       stopBeep();
       void audioContextRef.current?.close();
     },
-    [stopBeep],
+    [stop, stopBeep],
   );
+
+  const handleRedeem = async () => {
+    const cleanCode = pairCode.replace(/\D/g, '');
+    if (!/^\d{6}$/.test(cleanCode)) {
+      setNetworkError('请输入主控端生成的 6 位数字配对码');
+      return;
+    }
+    setPairBusy(true);
+    setNetworkError('');
+    setPairSuccess('');
+    try {
+      const res = await redeemPairingCode({
+        pairingCode: cleanCode,
+        deviceName: pairAlias.trim() || undefined,
+      });
+      const data = res.data;
+      if (!data) throw new Error('配对响应异常');
+      stop();
+      seqRef.current = 0;
+      setSeq(0);
+      const next = setNodeConfig({
+        deviceId: data.deviceId,
+        deviceToken: data.deviceToken,
+        instrumentName: data.instrumentName,
+        pairedAt: new Date().toISOString(),
+      });
+      configRef.current = next;
+      setConfig(next);
+      setDraft(next);
+      setPairCode('');
+      setPairAlias('');
+      setPairSuccess(`已成功绑定至「${data.instrumentName}」（节点 ${data.deviceId}），点击下方「启动采集与上报」即刻上线！`);
+    } catch (err) {
+      setNetworkError(err instanceof HttpClientError ? err.apiError.message : '配对失败，请确认配对码未过期且服务器可达');
+    } finally {
+      setPairBusy(false);
+    }
+  };
 
   const simulateImpact = () => {
     const value = 5.8;
@@ -327,13 +382,18 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
   };
 
   const saveConfig = () => {
-    const next = setNodeConfig(draft);
+    const next = setNodeConfig({
+      deviceId: draft.deviceId,
+      deviceToken: draft.deviceToken,
+      intervalMs: draft.intervalMs,
+    });
+    configRef.current = next;
     setConfig(next);
     setDraft(next);
     setConfigOpen(false);
   };
 
-  const statusText = networkError ? '网络异常' : running ? '采集中 · 在线' : '已停止';
+  const statusText = networkError ? '连接异常' : running ? '采集中 · 在线' : '待机中';
 
   return (
     <div className="node-page">
@@ -352,17 +412,59 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
         <div>
           <div className="eyebrow">EDGE SENSOR NODE · {config.deviceId}</div>
           <h1>高值仪器声振边缘节点</h1>
-          <p>MEMS 三轴震动 + 声学分贝采集 · 支持远程声光停机告警</p>
+          <p>免登录 · 6 位配对码一键接入 · MEMS 震动 + 声学分贝 + 远程声光警示</p>
         </div>
         <div className="node-actions">
           <Chip tone={networkError ? 'critical' : running ? 'safe' : 'muted'}>{statusText}</Chip>
           <button className="btn btn-muted" type="button" onClick={onExit}>
-            退出节点模式
+            返回主控端
           </button>
         </div>
       </header>
 
       <main className="node-main">
+        {config.instrumentName && (
+          <div className="node-bound-pill">
+            已绑定机床：<strong>{config.instrumentName}</strong> · 节点编号 <span className="mono">{config.deviceId}</span>
+          </div>
+        )}
+
+        <section className="node-pairing-card">
+          <div className="node-pairing-head">
+            <div>
+              <span className="eyebrow">SELF-SERVICE PAIRING</span>
+              <h2>6 位配对码一键接入机床</h2>
+              <p>在主控端平板或手机点「生成 6 位配对码」，在此输入即可自动领取专属 Token 入网</p>
+            </div>
+          </div>
+          <div className="node-pairing-form">
+            <input
+              className="node-pairing-input"
+              inputMode="numeric"
+              maxLength={6}
+              placeholder="输入6位配对码"
+              value={pairCode}
+              onChange={(e) => setPairCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+            />
+            <input
+              className="input node-alias-input"
+              maxLength={60}
+              placeholder="节点备注（选填，如：主轴箱K60）"
+              value={pairAlias}
+              onChange={(e) => setPairAlias(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn btn-primary btn-lg"
+              disabled={pairBusy || pairCode.length !== 6}
+              onClick={() => void handleRedeem()}
+            >
+              {pairBusy ? '配对中…' : '一键配对接入'}
+            </button>
+          </div>
+          {pairSuccess && <div className="node-success-box">{pairSuccess}</div>}
+        </section>
+
         <div className="node-banner">
           <strong>{remoteText}</strong>
           <span>Server · {getServerUrl()}</span>
@@ -432,7 +534,7 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
               {running ? '停止采集' : '启动采集与上报'}
             </button>
             <button type="button" className="btn btn-muted" onClick={() => setConfigOpen((v) => !v)}>
-              节点配置 {configOpen ? '⌃' : '⌄'}
+              手动配置 / 服务器 {configOpen ? '⌃' : '⌄'}
             </button>
           </div>
           {configOpen && (
@@ -466,7 +568,7 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
               </label>
               <ServerPanel />
               <button type="button" className="btn btn-primary" onClick={saveConfig}>
-                保存节点配置
+                保存手动配置
               </button>
             </div>
           )}

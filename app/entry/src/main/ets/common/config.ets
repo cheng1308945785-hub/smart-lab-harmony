@@ -1,14 +1,16 @@
 ﻿import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
-import { User, Device } from '../models/types';
+import { User, InstrumentSummary } from '../models/types';
+
+export const PUBLIC_MQTT_ENDPOINT: string = 'frp-cat.com:44315';
 
 const PREFERENCES_NAME: string = 'smart_lab_config';
 const SERVER_URL_KEY: string = 'serverUrl';
 const ACCESS_TOKEN_KEY: string = 'accessToken';
 const USER_PROFILE_KEY: string = 'userProfile';
-const DEFAULT_SERVER_URL: string = 'http://127.0.0.1:3000';
+const DEFAULT_SERVER_URL: string = 'https://yd.frp-cat.com:51694';
 const REFRESH_INTERVAL_KEY: string = 'refreshIntervalMs';
-const DEVICE_ORDER_KEY: string = 'deviceOrder';
+const INSTRUMENT_ORDER_KEY: string = 'instrumentOrder';
 const DEFAULT_REFRESH_INTERVAL_MS: number = 2500;
 
 let preferenceStore: preferences.Preferences | undefined = undefined;
@@ -121,7 +123,9 @@ export function getRefreshIntervalMs(): number {
   try {
     const value: number = Number(preferenceStore.getSync(REFRESH_INTERVAL_KEY, DEFAULT_REFRESH_INTERVAL_MS));
     return Math.max(1000, Math.min(60000, Number.isFinite(value) ? value : DEFAULT_REFRESH_INTERVAL_MS));
-  } catch (error) { return DEFAULT_REFRESH_INTERVAL_MS; }
+  } catch (error) {
+    return DEFAULT_REFRESH_INTERVAL_MS;
+  }
 }
 
 export function setRefreshIntervalMs(ms: number): void {
@@ -138,27 +142,32 @@ export function formatRefreshSeconds(ms: number): string {
   return Number.isInteger(seconds) ? String(seconds) : seconds.toFixed(1);
 }
 
-export function getDeviceOrder(): string[] {
+export function getInstrumentOrder(): number[] {
   if (preferenceStore === undefined) return [];
   try {
-    const raw: string = String(preferenceStore.getSync(DEVICE_ORDER_KEY, ''));
+    const raw: string = String(preferenceStore.getSync(INSTRUMENT_ORDER_KEY, ''));
     if (raw.length === 0) return [];
-    const parsed: string[] = JSON.parse(raw) as string[];
+    const parsed: number[] = JSON.parse(raw) as number[];
     return Array.isArray(parsed) ? parsed : [];
-  } catch (error) { return []; }
+  } catch (error) {
+    return [];
+  }
 }
 
-export function setDeviceOrder(order: string[]): void {
+export function setInstrumentOrder(order: number[]): void {
   if (preferenceStore === undefined) return;
-  try { preferenceStore.putSync(DEVICE_ORDER_KEY, JSON.stringify(order)); preferenceStore.flushSync(); } catch (error) { }
+  try {
+    preferenceStore.putSync(INSTRUMENT_ORDER_KEY, JSON.stringify(order));
+    preferenceStore.flushSync();
+  } catch (error) { }
 }
 
-export function sortDevicesByOrder(devices: Device[], order: string[]): Device[] {
-  const rank: Map<string, number> = new Map<string, number>();
-  order.forEach((id: string, index: number) => rank.set(id, index));
-  return devices.slice().sort((a: Device, b: Device) => {
-    const ar: number = rank.has(a.deviceId) ? rank.get(a.deviceId) as number : 999999;
-    const br: number = rank.has(b.deviceId) ? rank.get(b.deviceId) as number : 999999;
+export function sortInstrumentsByOrder(list: InstrumentSummary[], order: number[]): InstrumentSummary[] {
+  const rank: Map<number, number> = new Map<number, number>();
+  order.forEach((id: number, index: number) => rank.set(id, index));
+  return list.slice().sort((a: InstrumentSummary, b: InstrumentSummary) => {
+    const ar: number = rank.has(a.instrumentId) ? (rank.get(a.instrumentId) as number) : 999999;
+    const br: number = rank.has(b.instrumentId) ? (rank.get(b.instrumentId) as number) : 999999;
     return ar - br;
   });
 }

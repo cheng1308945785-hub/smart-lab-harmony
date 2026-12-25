@@ -1,15 +1,16 @@
 import { ModalRequest } from '../components/SmartModal';
-import { FAST_ANIM, SPRING_ANIM, pressScale, touchKey, tabPageTransition } from '../common/motion';
-import { CommandUiState, DesiredState, CommandCreate } from '../models/types';
-import { createCommand, fetchCommand, fetchDevice, updateControlMode, HttpClientError } from '../services/HttpClient';
-import { THEME, Chip } from '../common/theme';
+import { FAST_ANIM, pressScale, touchKey, tabPageTransition } from '../common/motion';
+import { CommandUiState, DesiredState, CommandCreate, InstrumentDetail, InstrumentNode } from '../models/types';
+import { createCommand, fetchCommand, updateControlMode, HttpClientError } from '../services/HttpClient';
+import { THEME, Chip, nodeKindLabel, roleLabel } from '../common/theme';
 
 @Component
 struct ActuatorCard {
   @Prop deviceId: string = '';
+  @Prop nodeLabel: string = '';
   @Prop actuator: string = '';
   @Prop title: string = '';
-  @Prop nativeBoard: boolean = false;
+  @Prop readOnly: boolean = false;
   @State pressed: string = '';
   onRequestModal: ModalRequest = () => {};
   @State phase: CommandUiState = 'idle';
@@ -26,6 +27,7 @@ struct ActuatorCard {
   }
 
   private confirm(on: boolean): void {
+    if (this.readOnly) return;
     const label: string = this.actuator === 'oled_msg' ? this.draft.trim() : (on ? '开启' : '关闭');
     const desired: DesiredState = {};
     if (this.actuator === 'oled_msg') {
@@ -37,14 +39,15 @@ struct ActuatorCard {
     }
     this.onRequestModal({
       title: '确认下发指令',
-      message: this.deviceId + ' · ' + this.title + '\n' + label,
-      confirmText: '确认下发', cancelText: '取消',
+      message: `${this.deviceId} (${this.nodeLabel}) · ${this.title}\n${label}`,
+      confirmText: '确认下发',
+      cancelText: '取消',
       tone: (this.actuator === 'buzzer' || this.actuator === 'alarm_strobe') && on ? 'critical' : 'primary'
     }, () => { this.send(desired, label); });
   }
 
   private async send(desired: DesiredState, label: string): Promise<void> {
-    if (this.phase === 'pending' || this.disposed) return;
+    if (this.phase === 'pending' || this.disposed || this.readOnly) return;
     this.phase = 'pending';
     this.actionName = label;
     this.message = '正在提交指令…';
@@ -55,16 +58,15 @@ struct ActuatorCard {
       if (this.disposed) return;
       if (!result.data?.cmdId) throw new Error();
       this.cmdId = result.data.cmdId;
-      this.message = '已入队，等待板端回执';
+      this.message = '已入队，等待节点回执';
       this.query(15);
     } catch (error) {
       if (this.disposed) return;
       this.phase = 'failed';
-      this.message = error instanceof HttpClientError ? error.apiError.message : '未获取指令编号，请核实设备状态';
+      this.message = error instanceof HttpClientError ? error.apiError.message : '未获取指令编号，请核实节点状态';
     }
   }
 
-  // Recovery is read-only. Only an explicit, confirmed action creates a command.
   private async query(remaining: number): Promise<void> {
     this.phase = 'pending';
     try {
@@ -74,12 +76,12 @@ struct ActuatorCard {
         detail.actuatorKey === this.actuator) {
         if (detail.status === 'succeeded') {
           this.phase = 'succeeded';
-          this.message = this.actionName + ' · ' + (detail.resultMessage || '板端已确认');
+          this.message = this.actionName + ' · ' + (detail.resultMessage || '节点已确认');
           return;
         }
         if (detail.status === 'failed') {
           this.phase = 'failed';
-          this.message = detail.resultMessage || '板端执行失败';
+          this.message = detail.resultMessage || '节点执行失败';
           return;
         }
         if (detail.status === 'expired') remaining = 0;
@@ -121,21 +123,26 @@ struct ActuatorCard {
   build() {
     Column({ space: 16 }) {
       Row({ space: 6 }) {
-        Text(this.title).fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
-        Chip(this.nativeBoard ? '板载' : '非板载', this.nativeBoard ? THEME.primary : THEME.secondary,
-          this.nativeBoard ? THEME.tint : THEME.muted)
-        Chip(this.label(), this.color(), THEME.muted)
+        Column({ space: 3 }) {
+          Text(this.title).fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+          Text(`${this.nodeLabel} · ${this.deviceId}`).fontSize(12).fontColor(THEME.secondary)
+        }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+        Text(this.label()).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.color())
+          .padding({ left: 10, right: 10, top: 5, bottom: 5 }).backgroundColor(THEME.muted).borderRadius(THEME.pill)
       }.width('100%')
       if (this.actuator === 'oled_msg') {
-        TextInput({ text: this.draft, placeholder: '输入屏显短文本' }).type(InputType.Normal).height(48).fontSize(15).fontColor(THEME.ink).backgroundColor(THEME.muted).borderRadius(THEME.inner)
-          .maxLength(32).onChange((v: string) => { this.draft = v; })
+        TextInput({ text: this.draft, placeholder: '输入屏显警示短文本' }).type(InputType.Normal).height(48)
+          .fontSize(15).fontColor(THEME.ink).backgroundColor(THEME.muted).borderRadius(THEME.inner)
+          .maxLength(32).enabled(!this.readOnly).onChange((v: string) => { this.draft = v; })
         Flex({ wrap: FlexWrap.Wrap }) {
           ForEach(['LAB SAFE', 'CHECK VIB', 'STOP MACHINE'], (preset: string) => {
-            Button(preset).height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).fontSize(11).padding({ left: 9, right: 9 }).margin({ right: 4, bottom: 4 })
+            Button(preset).height(36).fontSize(11).fontColor(THEME.primary).backgroundColor(THEME.tint)
+              .padding({ left: 10, right: 10 }).margin({ right: 6, bottom: 6 }).enabled(!this.readOnly)
               .onClick(() => { this.draft = preset; })
           })
         }.width('100%')
-        Button('发送至 OLED').height(44).fontSize(15).fontColor(THEME.surface).backgroundColor(THEME.primary).width('100%').enabled(this.phase !== 'pending' && this.draft.trim().length > 0)
+        Button('下发屏显文本').height(44).fontSize(15).fontColor(THEME.surface).backgroundColor(THEME.primary)
+          .width('100%').enabled(!this.readOnly && this.phase !== 'pending' && this.draft.trim().length > 0)
           .scale(pressScale('primary', this.pressed === 'send')).animation(FAST_ANIM)
           .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'send', this.pressed); })
           .onClick(() => { this.confirm(true); })
@@ -143,13 +150,16 @@ struct ActuatorCard {
         Row({ space: 10 }) {
           Button('开启').height(44).fontSize(15).fontColor(THEME.surface).layoutWeight(1)
             .backgroundColor(this.actuator === 'buzzer' || this.actuator === 'alarm_strobe' ? THEME.critical : THEME.primary)
-            .scale(pressScale(this.actuator === 'buzzer' || this.actuator === 'alarm_strobe' ? 'danger' : 'primary', this.pressed === 'on')).animation(FAST_ANIM)
+            .enabled(!this.readOnly && this.phase !== 'pending')
+            .scale(pressScale('danger', this.pressed === 'on')).animation(FAST_ANIM)
             .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'on', this.pressed); })
             .onClick(() => { this.confirm(true); })
-          Button('关闭').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).height(44).layoutWeight(1).scale(pressScale('secondary', this.pressed === 'off')).animation(FAST_ANIM)
+          Button('关闭').height(44).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).layoutWeight(1)
+            .enabled(!this.readOnly && this.phase !== 'pending')
+            .scale(pressScale('secondary', this.pressed === 'off')).animation(FAST_ANIM)
             .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'off', this.pressed); })
             .onClick(() => { this.confirm(false); })
-        }.width('100%').enabled(this.phase !== 'pending')
+        }.width('100%')
       }
       Row({ space: 6 }) {
         this.step('就绪', true, THEME.primary)
@@ -157,7 +167,7 @@ struct ActuatorCard {
         this.step(this.phase === 'failed' || this.phase === 'timeout' ? this.label() : '硬件已回执',
           this.phase !== 'idle' && this.phase !== 'pending', this.color())
       }.width('100%')
-      Text(this.message).fontSize(13).fontColor(this.color()).width('100%')
+      Text(this.readOnly ? '只读权限（Viewer）无法下发控制' : this.message).fontSize(13).fontColor(this.color()).width('100%')
       Text('cmdId  ' + (this.cmdId || '—')).fontFamily('monospace').fontSize(11).fontColor(THEME.secondary)
         .padding(10).width('100%').backgroundColor(THEME.muted).borderRadius(THEME.inner).copyOption(CopyOptions.InApp)
       if (this.phase === 'timeout') {
@@ -169,155 +179,161 @@ struct ActuatorCard {
 
 @Component
 export struct ControlView {
-  @Prop deviceId: string = 'lab001';
-  @StorageProp('networkOffline') @Watch('networkChanged') networkOffline: boolean = false;
-  @State mode: string = '';
-  @State profile: string = '';
-  @State busy: boolean = false;
-  @State error: string = '';
-  @State pressed: string = '';
+  @Prop instrumentName: string = '';
+  @Prop detail: InstrumentDetail | null = null;
+  @StorageProp('networkOffline') networkOffline: boolean = false;
+  @State busyDevice: string = '';
+  @State modeError: string = '';
   onRequestModal: ModalRequest = () => {};
-  private disposed: boolean = false;
+  onRefreshInstrument: () => void = () => {};
 
-  aboutToAppear(): void {
-    this.disposed = false;
-    this.loadMode();
+  private nodes(): InstrumentNode[] {
+    return this.detail !== null ? this.detail.nodes : [];
   }
 
-  aboutToDisappear(): void {
-    this.disposed = true;
+  private envNode(): InstrumentNode | undefined {
+    return this.nodes().find((n: InstrumentNode) => n.nodeKind === 'hi3861');
   }
 
-  networkChanged(): void {
-    if (!this.networkOffline && !this.busy) this.loadMode();
+  private phoneNode(): InstrumentNode | undefined {
+    return this.nodes().find((n: InstrumentNode) => n.nodeKind === 'phone');
   }
 
-  private async loadMode(): Promise<void> {
-    if (this.networkOffline || this.busy) return;
-    this.busy = true;
-    try {
-      const device = (await fetchDevice(this.deviceId)).data;
-      if (this.disposed) return;
-      if (!device || device.deviceId !== this.deviceId) throw new Error();
-      this.profile = device.boardProfile;
-      this.mode = device.controlMode;
-      this.error = '';
-    } catch (error) {
-      this.error = '无法读取设备模式';
-    } finally {
-      this.busy = false;
-    }
+  private isReadOnly(): boolean {
+    return (this.detail?.myRole ?? 'viewer') === 'viewer';
   }
 
-  private confirmMode(target: string): void {
-    if (this.busy || target === this.mode || !this.mode) return;
+  private confirmMode(node: InstrumentNode, target: string): void {
+    if (this.isReadOnly() || this.busyDevice.length > 0 || node.controlMode === target) return;
     this.onRequestModal({
       title: target === 'auto' ? '切换到自动模式？' : '切换到手动模式？',
-      message: this.deviceId + ' · ' + (target === 'auto' ? '恢复常规自动联动。' : '暂停常规自动联动。') +
-        '\n自动模式下，手动指令优先 60 秒。烟雾达到危险阈值时，安全联动始终优先。',
-      confirmText: '确认切换', cancelText: '取消', tone: target === 'manual' ? 'warn' : 'primary'
-    }, () => { this.saveMode(target); });
+      message: `${node.deviceId} (${nodeKindLabel(node.nodeKind)}) · ${target === 'auto' ? '恢复常规自动联动。' : '暂停常规自动联动。'}\n自动模式下手动指令优先 60 秒；危险告警安全联动始终优先。`,
+      confirmText: '确认切换',
+      cancelText: '取消',
+      tone: target === 'manual' ? 'warn' : 'primary'
+    }, () => { this.saveMode(node.deviceId, target); });
   }
 
-  private async saveMode(target: string): Promise<void> {
-    if (this.busy || this.disposed) return;
-    this.busy = true;
-    this.error = '';
+  private async saveMode(deviceId: string, target: string): Promise<void> {
+    this.busyDevice = deviceId;
+    this.modeError = '';
     try {
-      const device = (await updateControlMode(this.deviceId, target)).data;
-      if (this.disposed) return;
-      if (!device || device.deviceId !== this.deviceId || device.controlMode !== target) throw new Error();
-      this.getUIContext().animateTo(SPRING_ANIM, () => { this.mode = target; });
+      await updateControlMode(deviceId, target);
+      this.onRefreshInstrument();
     } catch (error) {
-      this.mode = '';
-      this.error = error instanceof HttpClientError ? error.apiError.message : '切换结果未确认，请重新读取';
+      this.modeError = error instanceof HttpClientError ? error.apiError.message : '模式切换失败';
     } finally {
-      this.busy = false;
+      this.busyDevice = '';
     }
-  }
-
-  @Builder
-  segment(target: string, label: string) {
-    Button(label).height(44).layoutWeight(1).fontSize(14).borderRadius(THEME.pill)
-      .backgroundColor(this.mode === target ? THEME.surface : Color.Transparent)
-      .fontColor(this.mode === target ? THEME.primary : THEME.secondary)
-      .scale(pressScale('secondary', this.pressed === target)).animation(FAST_ANIM)
-      .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, target, this.pressed); })
-      .onClick(() => { this.confirmMode(target); })
-  }
-
-  @Builder
-  modePanel() {
-    Column({ space: 12 }) {
-      Row() {
-        Text('控制模式').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
-        if (this.busy) {
-          LoadingProgress().height(22).width(22).color(THEME.primary)
-        } else if (this.error) {
-          Button('重新读取').height(34).fontSize(13).fontColor(THEME.primary).backgroundColor(THEME.tint)
-            .onClick(() => { this.loadMode(); })
-        } else {
-          Chip(this.profile || '待同步', THEME.secondary, THEME.muted)
-        }
-      }.width('100%').height(34)
-      Row() {
-        this.segment('auto', '自动模式 (AUTO)')
-        this.segment('manual', '手动模式 (MANUAL)')
-      }.width('100%').padding(4).borderRadius(THEME.pill).backgroundColor(THEME.muted)
-        .enabled(!this.busy && !this.networkOffline && this.mode.length > 0)
-      Text('自动模式下，手动指令优先 60 秒。危险烟雾告警在两种模式下均可抢占控制。')
-        .fontSize(13).fontColor(THEME.secondary).lineHeight(20)
-      if (this.error) {
-        Text(this.error).fontSize(13).fontColor(THEME.critical)
-      }
-    }.width('100%').padding(20).alignItems(HorizontalAlign.Start)
-      .backgroundColor(THEME.surface).borderRadius(THEME.card).shadow(THEME.shadow)
-  }
-
-  private isMobile(): boolean {
-    return this.profile === 'MOBILE';
-  }
-
-  private colorful(): boolean {
-    return this.profile === 'COLORFUL';
-  }
-
-  private actuatorTitle(key: string): string {
-    if (key === 'alarm_strobe') return '移动端声光震动警报';
-    if (key === 'rgb') return 'PWM 三色指示灯';
-    if (key === 'buzzer') return 'PWM0 声光蜂鸣器';
-    return this.isMobile() ? '终端屏显警示牌' : 'I2C0 0.96寸屏显';
-  }
-
-  private actuatorKeys(): string[] {
-    if (this.isMobile()) return ['alarm_strobe', 'oled_msg', 'buzzer'];
-    return this.colorful() ? ['rgb', 'buzzer', 'oled_msg'] : ['buzzer', 'oled_msg', 'rgb'];
-  }
-
-  private isNativeActuator(key: string): boolean {
-    if (this.isMobile()) return key === 'alarm_strobe' || key === 'oled_msg';
-    if (this.colorful()) return key === 'rgb';
-    return key === 'buzzer' || key === 'oled_msg';
   }
 
   build() {
     Scroll() {
       Column({ space: 16 }) {
         Row() {
-          Text('远程控制').fontSize(27).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
-          Chip(this.deviceId, THEME.primary, THEME.tint)
+          Column({ space: 4 }) {
+            Text('远程控制').fontSize(27).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+            Text((this.instrumentName || '未选择仪器') + ' · 按节点路由执行器指令').fontSize(13).fontColor(THEME.secondary)
+          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+          Chip(roleLabel(this.detail?.myRole ?? 'viewer'), this.isReadOnly() ? THEME.secondary : THEME.primary,
+            this.isReadOnly() ? THEME.muted : THEME.tint)
         }.width('100%')
-        this.modePanel()
-        Text('仅在收到开发板真实回执后显示指令成功').fontSize(13).fontColor(THEME.secondary)
-        GridRow({ columns: { sm: 1, lg: 2 }, gutter: 16,
-          breakpoints: { value: ['0vp', '520vp', '760vp'], reference: BreakpointsReference.ComponentSize } }) {
-          ForEach(this.actuatorKeys(), (key: string) => {
-            GridCol() {
-              ActuatorCard({ deviceId: this.deviceId, actuator: key, title: this.actuatorTitle(key),
-                nativeBoard: this.isNativeActuator(key), onRequestModal: this.onRequestModal })
-            }.transition(tabPageTransition())
-          }, (key: string) => this.deviceId + ':' + key)
-        }.width('100%')
+
+        if (this.isReadOnly() && this.detail !== null) {
+          Text('当前账号在该仪器上为只读权限（Viewer），不能切换模式或下发控制指令。')
+            .fontSize(13).fontColor(THEME.critical)
+        }
+
+        if (this.nodes().length === 0) {
+          Text('当前仪器尚未绑定任何传感/执行节点，请先在「概览」页完成绑定。')
+            .fontSize(14).fontColor(THEME.secondary).width('100%').padding(24)
+            .backgroundColor(THEME.surface).borderRadius(THEME.card)
+        } else {
+          GridRow({ columns: { sm: 1, lg: 2 }, gutter: 16,
+            breakpoints: { value: ['0vp', '520vp', '760vp'], reference: BreakpointsReference.ComponentSize } }) {
+            ForEach(this.nodes(), (node: InstrumentNode) => {
+              GridCol() {
+                Column({ space: 12 }) {
+                  Row() {
+                    Column({ space: 3 }) {
+                      Text(`${nodeKindLabel(node.nodeKind)} · 控制模式`).fontSize(16).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+                      Text(node.deviceId).fontFamily('monospace').fontSize(12).fontColor(THEME.secondary)
+                    }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+                    Chip(node.status === 'online' ? '在线' : '离线',
+                      node.status === 'online' ? THEME.safe : THEME.secondary,
+                      node.status === 'online' ? THEME.safeTint : THEME.muted)
+                  }.width('100%')
+                  Row() {
+                    Button('自动模式 (AUTO)').height(42).layoutWeight(1).fontSize(13).borderRadius(THEME.pill)
+                      .backgroundColor(node.controlMode === 'auto' ? THEME.surface : Color.Transparent)
+                      .fontColor(node.controlMode === 'auto' ? THEME.primary : THEME.secondary)
+                      .enabled(!this.isReadOnly() && !this.networkOffline && this.busyDevice !== node.deviceId)
+                      .onClick(() => { this.confirmMode(node, 'auto'); })
+                    Button('手动模式 (MANUAL)').height(42).layoutWeight(1).fontSize(13).borderRadius(THEME.pill)
+                      .backgroundColor(node.controlMode === 'manual' ? THEME.surface : Color.Transparent)
+                      .fontColor(node.controlMode === 'manual' ? THEME.primary : THEME.secondary)
+                      .enabled(!this.isReadOnly() && !this.networkOffline && this.busyDevice !== node.deviceId)
+                      .onClick(() => { this.confirmMode(node, 'manual'); })
+                  }.width('100%').padding(4).borderRadius(THEME.pill).backgroundColor(THEME.muted)
+                }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card).shadow(THEME.shadow)
+              }
+            }, (node: InstrumentNode) => `${node.deviceId}:${node.controlMode}:${node.status}`)
+          }.width('100%')
+
+          if (this.modeError.length > 0) {
+            Text(this.modeError).fontSize(13).fontColor(THEME.critical)
+          }
+
+          Text('仅在收到目标节点真实回执后显示指令成功').fontSize(13).fontColor(THEME.secondary)
+
+          GridRow({ columns: { sm: 1, lg: 2 }, gutter: 16,
+            breakpoints: { value: ['0vp', '520vp', '760vp'], reference: BreakpointsReference.ComponentSize } }) {
+            if (this.envNode() !== undefined) {
+              GridCol() {
+                ActuatorCard({
+                  deviceId: this.envNode()?.deviceId ?? '',
+                  nodeLabel: '环境盒 Hi3861',
+                  actuator: 'buzzer',
+                  title: 'PWM0 声光蜂鸣器',
+                  readOnly: this.isReadOnly(),
+                  onRequestModal: this.onRequestModal
+                })
+              }.transition(tabPageTransition())
+              GridCol() {
+                ActuatorCard({
+                  deviceId: this.envNode()?.deviceId ?? '',
+                  nodeLabel: '环境盒 Hi3861',
+                  actuator: 'oled_msg',
+                  title: 'I2C0 0.96寸 OLED 屏显',
+                  readOnly: this.isReadOnly(),
+                  onRequestModal: this.onRequestModal
+                })
+              }.transition(tabPageTransition())
+            }
+            if (this.phoneNode() !== undefined) {
+              GridCol() {
+                ActuatorCard({
+                  deviceId: this.phoneNode()?.deviceId ?? '',
+                  nodeLabel: '手机声振节点',
+                  actuator: 'alarm_strobe',
+                  title: '移动端声光震动停机警报',
+                  readOnly: this.isReadOnly(),
+                  onRequestModal: this.onRequestModal
+                })
+              }.transition(tabPageTransition())
+              GridCol() {
+                ActuatorCard({
+                  deviceId: this.phoneNode()?.deviceId ?? '',
+                  nodeLabel: '手机声振节点',
+                  actuator: 'oled_msg',
+                  title: '移动端现场警示牌文字',
+                  readOnly: this.isReadOnly(),
+                  onRequestModal: this.onRequestModal
+                })
+              }.transition(tabPageTransition())
+            }
+          }.width('100%')
+        }
       }.width('100%').alignItems(HorizontalAlign.Start).padding(20)
     }.width('100%').height('100%').align(Alignment.Top)
   }

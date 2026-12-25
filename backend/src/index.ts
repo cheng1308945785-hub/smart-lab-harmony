@@ -1,10 +1,11 @@
 import { createApp } from './app.js';
 import { env } from './config/env.js';
-import { ensureSeedAdmin, pool } from './db/pool.js';
+import { ensureEnterpriseSchema, ensureSeedAdmin, pool } from './db/pool.js';
 import { sweepMaintenance } from './services/labService.js';
 import { drainRetentionSweep, runRetentionSweep } from './services/retentionService.js';
 import { startMqttBroker, type MqttBroker } from './mqtt/brokerAndBridge.js';
 
+await ensureEnterpriseSchema();
 await ensureSeedAdmin();
 let mqttBroker: MqttBroker | undefined;
 if (env.mqttEnabled) {

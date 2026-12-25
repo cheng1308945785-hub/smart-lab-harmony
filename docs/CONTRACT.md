@@ -1,7 +1,7 @@
-# 四端统一接口与通信契约（CONTRACT v1.1）
+# 四端统一接口与通信契约（CONTRACT v2.0）
 
 > **状态**：现行权威契约（与 `backend/src/`、Hi3861 固件、HarmonyOS 26.0.1 App、Android APK 100% 同步）  
-> **适用范围**：南向 Hi3861 固件、中间 Node.js + MySQL 8.0 + 内嵌 Aedes MQTT 后端、北向鸿蒙 / 安卓双端  
+> **适用范围**：南向 Hi3861 环境盒 + 闲置安卓 MEMS 声振节点、中间 Node.js + MySQL 8.0 + 内嵌 Aedes MQTT 后端、北向鸿蒙 / 安卓双端  
 > **变更规则**：任何字段改名或删除必须先更新本文档并通知全组，严禁私自改字段导致联调崩溃。
 
 ---
@@ -11,18 +11,19 @@
 ### 1.1 Base URL 与端口
 - 正式 REST API 前缀：`/api/v1`（本机监听 `0.0.0.0:3000`，公网穿透自动 HTTPS `https://yd.frp-cat.com:51694`）
 - 内嵌 MQTT 3.1.1 Broker：`0.0.0.0:1883`（公网穿透 `frp-cat.com:44315`）
-- Day 1 课件兼容别名：`GET /api/sensor/latest?deviceId=lab001`（返回课件约定扁平 JSON，与正式接口共享同一份数据源）
+- Day 1 课件兼容别名：`GET /api/sensor/latest?deviceId=lab001`（现已接入 JWT 登录态与 `viewer` 仪器权限核验，杜绝跨租户泄露）
 
 ### 1.2 时间格式铁律
 - 后端数据库全部使用 `DATETIME(3)` 存储 **UTC** 时间（`daily_telemetry.day` 按 UTC 自然日归档）；
 - `/api/v1/*` 接口统一返回 ISO-8601 UTC 时间字符串（如 `"2026-12-25T01:00:05.120Z"`）；
-- `/api/sensor/latest` 兼容接口返回带 `+08:00` 偏移量的 ISO-8601 字符串（如 `"2026-12-25T09:00:05+08:00"`），严格符合 Day 1 课件示例；
+- `/api/sensor/latest` 兼容接口返回带 `+08:00` 偏移量的 ISO-8601 字符串（如 `"2026-12-25T09:00:05+08:00"`）；
 - 客户端统一将时间格式化为东八区（北京时间）展示。
 
-### 1.3 全链路可追溯三 ID
-- `deviceId`：设备唯一编号（如 `lab001`、`lab002`）
-- `sampleId` + `(bootId, seq)`：采样唯一样本号 + 硬件 TRNG 上电周期单调序号（复合主键与唯一索引幂等防重）
-- `cmdId`：控制指令全局 UUID（重发必须复用同一个 `cmdId`，板端维护最近 16 条环形缓存防重复触发）
+### 1.3 全链路可追溯四 ID
+- `instrumentId`：高值仪器 / 机床资产唯一数字主键（聚合 `1` 台 `hi3861` 环境盒 + `1` 台 `phone` 声振边缘节点）
+- `deviceId`：物理/边缘节点唯一编号（存量演示 `lab001`/`lab002`，自助入网自动签发 48-bit 随机编号 `hw-<12hex>` / `mob-<12hex>`）
+- `sampleId` + `(bootId, seq)`：采样唯一样本号 + 上电周期单调序号（复合主键与唯一索引幂等防重）
+- `cmdId`：控制指令全局 UUID（重发复用同一 `cmdId`，板端维护最近 16 条环形缓存防重触发）
 
 ### 1.4 统一响应信封（`/api/v1/*`）
 成功：
@@ -41,8 +42,8 @@
   "ok": false,
   "data": null,
   "error": {
-    "code": "DEVICE_OFFLINE",
-    "message": "设备已离线，无法下发指令",
+    "code": "FORBIDDEN",
+    "message": "Insufficient instrument permission",
     "details": {}
   },
   "traceId": "9c3a7e10-1111-4222-8333-444455556666",
@@ -53,124 +54,85 @@
 ### 1.5 标准错误码表
 | 错误码 | HTTP 状态码 | 含义 |
 |---|---|---|
-| `AUTH_REQUIRED` | 401 | 未登录、Token 缺失或已过期/吊销 |
-| `FORBIDDEN` | 403 | 已认证但角色权限不足（如非 `admin` 修改阈值/模式/蜂鸣器）或设备 Token 错误 |
-| `VALIDATION_ERROR` | 400 | 参数缺失、类型错误或超出合理物理范围 |
-| `DEVICE_NOT_FOUND` | 404 | 指定 `deviceId` 不存在 |
+| `AUTH_REQUIRED` | 401 | 未登录、JWT 缺失或已过期/注销 |
+| `FORBIDDEN` | 403 | 跨账号无权访问目标仪器/节点、仪器角色不足、设备已解绑或 `X-Device-Token` 错误 |
+| `VALIDATION_ERROR` | 400 / 404 | 参数校验失败、或目标仪器/告警/指令/成员不存在 |
+| `INVALID_PAIRING_CODE` | 400 | 6 位手机配对码无效、已使用或超过 10 分钟有效期 |
+| `DEVICE_NOT_FOUND` | 404 | 指定 `deviceId` 不存在或该槽位未绑定节点 |
 | `DUPLICATE_SAMPLE` | 409 | 重复提交相同 `sampleId` 或 `(deviceId, bootId, seq)` |
-| `DEVICE_OFFLINE` | 409 | 设备离线，拒绝下发远程控制指令 |
+| `DEVICE_OFFLINE` | 409 | 节点离线，拒绝下发远程控制指令 |
 | `COMMAND_EXPIRED` | 410 | 控制指令已超过 `expiresAt` 失效 |
-| `COMMAND_CONFLICT` | 409 | 同一设备的同一执行器存在未结束的在途指令 |
-| `RATE_LIMITED` | 429 | 认证接口（登录/注册）触发滑动窗口限流，响应头含 `Retry-After`（秒） |
+| `COMMAND_CONFLICT` | 409 | 同一节点的同一执行器存在未结束的在途指令 |
+| `RATE_LIMITED` | 429 | 登录、注册或配对码核销触发滑动窗口限流，响应头含 `Retry-After`（秒） |
 | `INTERNAL_ERROR` | 500 | 服务端内部错误 |
 
-### 1.6 角色权限边界（RBAC）与安全策略
-| 角色 | 允许操作 | 拦截动作（返回 `403 FORBIDDEN`） |
-|---|---|---|
-| `admin` | 全部读写、修改阈值规则、切换 `auto/manual` 控制模式、控制全部执行器（含高危 `buzzer`） | 无 |
-| `member` | 查看设备/实时遥测/历史与冷数据日趋势/告警/审计日志、确认告警（`ack`）、控制常规执行器（`oled_msg`、`rgb`） | 禁止 `PUT /thresholds/:sensorKey`、`PATCH /mode`、`POST /commands`（`actuatorKey="buzzer"`） |
+### 1.6 企业级多租户隔离与仪器分级权限（Per-Instrument RBAC）
+所有用户（包括 `admin`）均严格隔离，仅可访问**自己创建的**或**被显式共享的**高值仪器及其下属节点、遥测、告警、指令与审计事件：
 
-- **认证防爆破限流**：`POST /api/v1/auth/login` 与 `POST /api/v1/auth/register` 分别启用有界滑动窗口限流（默认每 IP 每路由 60 秒最多 20 次，可通过 `AUTH_RATE_LIMIT_MAX` / `AUTH_RATE_LIMIT_WINDOW_SEC` 配置），超限返回 `429 RATE_LIMITED` 与 `Retry-After` 响应头。
+| 仪器角色 | 允许操作 | 拦截动作（返回 `403 FORBIDDEN`） |
+|---|---|---|
+| `owner`（创建者） | 全部读写控制 + 生成 6 位手机配对码 + 签发 Hi3861 凭据 + 解绑节点 + 添加/移除协作成员 + 删除仪器 | 无（跨账号仍严格隔离） |
+| `operator`（受邀操作员） | 全部读写 + 修改阈值 + 切换 `auto/manual` 模式 + 下发全部执行器指令 + 确认告警（`ack`） | 禁止生成配对码/签发硬件凭据、解绑节点、管理成员、删除仪器 |
+| `viewer`（受邀只读成员） | 查看仪器详情、实时遥测、热历史与冷数据日趋势、告警、指令回执与审计日志 | 禁止任何写入/控制/阈值修改/模式切换/告警确认 |
+
+- **防爆破限流**：`POST /api/v1/auth/login`、`POST /api/v1/auth/register`、`POST /api/v1/pairing/redeem` 分别启用有界滑动窗口限流（默认每 IP 每路由 60 秒最多 20 次），超限返回 `429 RATE_LIMITED` + `Retry-After`。
+- **解绑即吊销**：解绑节点或删除仪器时在数据库事务内轮换 `device_token_hash`、作废在途指令、置空 `instrument_id`，并立即通过 MQTT Broker `disconnectDevice` 踢断在线会话（含 `revocationGen` 世代校验封堵异步认证 TOCTOU），同时完整保留历史遥测数据。
 
 ---
 
 ## 2. REST API 详细契约
 
 ### 2.1 健康检查与存储观测
-- **`GET /api/v1/health`**（同时支持 `GET /health`）
-- 鉴权：无
-- 返回 `data`：
-  ```json
-  {
-    "status": "up",
-    "mode": "mysql",
-    "db": "up",
-    "uptimeSec": 120,
-    "mqtt": { "enabled": true, "running": true, "port": 1883 },
-    "storage": {
-      "telemetryRows": 11475,
-      "eventLogRows": 5698,
-      "dailySummaryRows": 12,
-      "telemetryMaxRows": 50000,
-      "telemetryRetentionDays": 7,
-      "eventLogMaxRows": 20000,
-      "lastSweepAt": "2026-12-25T01:00:00.000Z"
-    }
-  }
-  ```
+- **`GET /api/v1/health`**（同时支持 `GET /health`，免鉴权）
+- 返回数据库、内嵌 MQTT 1883 状态及热/冷存储水位统计 `storage`。
 
 ### 2.2 用户认证（App）
-- **`POST /api/v1/auth/register`**（限流）：Body `{ "username": "stu01", "password": "******", "displayName": "张同学" }`，默认创建 `role: "member"`
-- **`POST /api/v1/auth/login`**（限流）：Body `{ "username": "admin", "password": "******" }`  
-  返回 `data`：`{ "accessToken": "...", "tokenType": "Bearer", "expiresInSec": 86400, "user": { "userId": 1, "username": "admin", "displayName": "实验室管理员", "role": "admin" } }`
-- **`POST /api/v1/auth/logout`**：Header `Authorization: Bearer <token>`，吊销当前 Token
-- **`GET /api/v1/auth/me`**：Header `Authorization: Bearer <token>`，返回当前用户信息
+- **`POST /api/v1/auth/register`**（限流）：Body `{ "username": "stu01", "password": "******", "displayName": "张同学" }`，自助注册后即可创建自己的高值仪器并绑定传感套餐。
+- **`POST /api/v1/auth/login`**（限流）：Body `{ "username": "admin", "password": "******" }`，返回 JWT Bearer Token 与 `user`。
+- **`POST /api/v1/auth/logout`**（需登录）：注销当前会话 Token。
+- **`GET /api/v1/auth/me`**（需登录）：返回当前用户信息。
 
-### 2.3 设备管理与控制模式（App）
-- **`GET /api/v1/devices`**：返回设备列表（含 `deviceId`, `name`, `hardwareModel`, `firmwareVersion`, `boardProfile`, `capabilities`, `controlMode`, `status`, `lastSeenAt`）
-- **`GET /api/v1/devices/:deviceId`**：返回单设备详情与最新执行器真实状态快照 `actualState`
-- **`PATCH /api/v1/devices/:deviceId/mode`**（需 `admin` 角色）：Body `{ "controlMode": "auto" | "manual" }`  
-  更新数据库 `control_mode`、记录 `CONTROL_MODE_UPDATED` 审计日志，并向 MQTT Retained 主题 `lab/v1/devices/{deviceId}/state` 下发最新模式供板端实时生效。
+### 2.3 高值仪器资产、自助配网与成员共享（App / 边缘手机节点）
+- **`GET /api/v1/instruments`**（需登录）  
+  返回当前账号可见（自建 + 受邀共享）的全部高值仪器列表，每项含 `instrumentId`, `name`, `location`, `ownerUserId`, `myRole`, `nodes[]`, `openAlarmCount`, `overallStatus` (`"alarm" | "online" | "offline"`)。
+- **`POST /api/v1/instruments`**（需登录，`201`）  
+  Body `{ "name": "2号数控机床", "location": "工训楼 B202" }`，创建者自动成为 `owner`。
+- **`GET /api/v1/instruments/:instrumentId`**（需 `viewer`+）  
+  返回单台高值仪器统一驾驶舱聚合数据：`nodes[]`（含各节点独立在线态、心跳与 `actualState`）、`latestReadings[]`（跨节点合并最新读数并标注来源 `deviceId` 与 `nodeKind`）、`openAlarms[]` 与 `members[]`（仅 `owner` 返回成员列表）。
+- **`DELETE /api/v1/instruments/:instrumentId`**（需 `owner`）  
+  事务解绑全部下属节点并吊销其 Token、断开 MQTT、删除仪器。
+- **`POST /api/v1/instruments/:instrumentId/pairing-codes`**（需 `owner`，`201`）
+  - Body `{ "nodeKind": "phone" }`：事务作废该仪器旧未用码，生成 6 位加密随机配对码（库内仅存 SHA-256 `BINARY(32)` 摘要，10 分钟有效，一次性核销），返回 `{ nodeKind: "phone", pairingCode, expiresAt, expiresInSec: 600, instrumentId }`。
+  - Body `{ "nodeKind": "hi3861", "deviceName"?: "..." }`：事务解绑旧环境盒槽位（如有），签发 `hw-<12hex>` + 48 位随机 `deviceToken`（库内仅存 SHA-256），自动写入默认 `temp/humi/smoke` 阈值，一次性返回 `{ nodeKind: "hi3861", deviceId, deviceToken, instrumentId, mqttPort, softApHint: "192.168.5.1" }`。
+- **`POST /api/v1/pairing/redeem`**（**公开免登录** + `authRateLimit`，`201`）  
+  Body `{ "pairingCode": "482917", "deviceName"?: "主轴箱K60" }`。事务加锁核验并一次性消费 6 位码，自动解绑该仪器旧手机槽位，签发 `mob-<12hex>` + 随机 `deviceToken`，写入默认 `vib`（上限 `3.5`）/`noise`（上限 `75`）阈值，返回 `{ deviceId, deviceToken, instrumentId, instrumentName, nodeKind: "phone", boardProfile: "MOBILE" }`。
+- **`DELETE /api/v1/instruments/:instrumentId/nodes/:nodeKind`**（需 `owner`，`nodeKind` 为 `hi3861` 或 `phone`）  
+  解绑目标槽位节点、轮换吊销 Token、作废在途指令并踢断 MQTT，保留历史数据。
+- **`POST /api/v1/instruments/:instrumentId/members`**（需 `owner`，`201`）  
+  Body `{ "username": "stu02", "role": "viewer" | "operator" }`，按用户名邀请或变更协作成员角色。
+- **`DELETE /api/v1/instruments/:instrumentId/members/:userId`**（需 `owner`）  
+  移除指定协作成员，立即收回其访问权限。
 
-### 2.4 遥测上报、热历史与冷日聚合查询（Hi3861 / App）
-- **`POST /api/v1/devices/:deviceId/telemetry`**（Header `X-Device-Token: <token>`）
-  请求体：
-  ```json
-  {
-    "sampleId": "s101",
-    "bootId": "b-20261225-01",
-    "seq": 101,
-    "boardProfile": "ENV",
-    "readings": [
-      { "sensorKey": "temp", "value": 26.4, "unit": "C", "quality": "ok" },
-      { "sensorKey": "humi", "value": 55.0, "unit": "%", "quality": "ok" },
-      { "sensorKey": "smoke", "value": 180, "unit": "adc", "rawValue": 180, "quality": "ok" }
-    ]
-  }
-  ```
-- **`GET /api/v1/devices/:deviceId/telemetry/latest`**（App，需鉴权）  
-  返回该设备各传感器最新读数数组与 `receivedAt`。
-- **`GET /api/sensor/latest?deviceId=lab001`**（Day 1 课件兼容别名，免鉴权以便 Apifox/浏览器直测）  
-  返回扁平 JSON：`{ "deviceId": "lab001", "temperatureC": 26.4, "humidityPct": 55, "sampledAt": "2026-12-25T09:00:05+08:00" }`
-- **`GET /api/v1/devices/:deviceId/telemetry?sensor=temp&from=&to=&limit=50`**（App，需鉴权）  
-  有界热数据历史分页查询（`limit` 默认 50，最大 200）。
-- **`GET /api/v1/devices/:deviceId/telemetry/daily?sensor=temp&from=2026-12-01&to=2026-12-31&limit=30`**（App，需鉴权）  
-  **冷热融合日聚合查询**：在同一查询中将 `daily_telemetry` 冷归档表与 `telemetry` 热表按 UTC 自然日加权合并（`limit` 1–365，默认 30），返回：
-  ```json
-  [
-    {
-      "day": "2026-12-25",
-      "deviceId": "lab001",
-      "sensorKey": "temp",
-      "minValue": 19.8,
-      "maxValue": 26.4,
-      "avgValue": 22.7,
-      "sampleCount": 1840,
-      "source": "merged"
-    }
-  ]
-  ```
-  `source` 取值：`"cold"`（纯冷归档）、`"live"`（纯当日热数据）、`"merged"`（跨滚动清理的冷热精准加权合并）。
+### 2.4 节点遥测、热历史与冷日聚合（受租户权限隔离）
+- **`GET /api/v1/devices`**（需登录）：仅返回当前账号有权访问仪器下的绑定节点（含 `instrumentId`, `nodeKind`）。
+- **`GET /api/v1/devices/:deviceId`**（需 `viewer`+）：单节点详情与 `actualState`。
+- **`PATCH /api/v1/devices/:deviceId/mode`**（需 `operator`+）：Body `{ "controlMode": "auto" | "manual" }`，同步写库与 MQTT Retained `/state`。
+- **`POST /api/v1/devices/:deviceId/telemetry`**（设备 `X-Device-Token` 鉴权，且要求 `instrument_id IS NOT NULL`）
+  支持 `boardProfile: "ENV"`（`temp`/`humi`/`smoke`）、`"MOBILE"`（`vib`/`noise`）与 `"COLORFUL"`（`light`/`pir`）。
+- **`GET /api/v1/devices/:deviceId/telemetry/latest`**（需 `viewer`+）
+- **`GET /api/sensor/latest?deviceId=...`**（需登录 + `viewer`+）
+- **`GET /api/v1/devices/:deviceId/telemetry?sensor=&from=&to=&limit=50`**（需 `viewer`+）
+- **`GET /api/v1/devices/:deviceId/telemetry/daily?sensor=&from=&to=&limit=30`**（需 `viewer`+）：单快照冷热精准加权日聚合，返回 `source: "cold" | "live" | "merged"`。
 
-### 2.5 阈值配置与告警中心（App / Hi3861）
-- **`GET /api/v1/devices/:deviceId/thresholds`**：返回该设备所有传感器阈值及 `version`
-- **`PUT /api/v1/devices/:deviceId/thresholds/:sensorKey`**（需 `admin` 角色）  
-  Body：`{ "lowValue": 10, "highValue": 32, "hysteresis": 1.0, "debounceSamples": 3, "cooldownSeconds": 60, "enabled": true }`  
-  更新后自动递增 `version`、记审计日志，并推送至 MQTT Retained 主题 `thresholds`。
-- **`GET /api/v1/alarms?deviceId=&state=&from=&to=`**：查询告警列表（`state`: `open` / `acked` / `resolved`）
-- **`POST /api/v1/alarms/:alarmId/ack`**：人工确认告警（`open → acked`）
-
-### 2.6 远程控制与闭环回执（App / Hi3861）
-- **`POST /api/v1/devices/:deviceId/commands`**（App，需鉴权；`actuatorKey="buzzer"` 限 `admin` 角色）  
-  Body：`{ "actuatorKey": "buzzer", "desiredState": { "on": true, "duty": 50 }, "ttlSec": 15 }`  
-  校验设备在线 & 同执行器无在途指令，返回 `cmdId` 与 `status: "queued"`，并经 MQTT Non-Retained 主题下发。
-- **`GET /api/v1/devices/:deviceId/commands/pending`**（HTTP 兜底轮询，`X-Device-Token`）
-- **`POST /api/v1/devices/:deviceId/commands/:cmdId/result`**（HTTP 兜底回传，`X-Device-Token`）
-- **`GET /api/v1/commands/:cmdId`**（App 轮询回执，需鉴权）  
-  返回指令状态（`queued` / `sent` / `acknowledged` / `succeeded` / `failed` / `expired`）及板端真实 `actualState`。
-
-### 2.7 系统审计日志（App）
-- **`GET /api/v1/events?deviceId=&traceId=&from=&to=&limit=50`**（App，需鉴权）
+### 2.5 阈值、告警、远程控制与审计（受租户权限隔离）
+- **`GET /api/v1/devices/:deviceId/thresholds`**（需 `viewer`+）
+- **`PUT /api/v1/devices/:deviceId/thresholds/:sensorKey`**（需 `operator`+）：更新规则并 `version++` 同步 MQTT Retained `/thresholds`。
+- **`GET /api/v1/alarms?deviceId=&state=&from=&to=`**（需登录）：若传 `deviceId` 则校验 `viewer`+（越权返 `403`）；否则仅聚合当前账号可见节点的告警。
+- **`POST /api/v1/alarms/:alarmId/ack`**（需 `operator`+）
+- **`POST /api/v1/devices/:deviceId/commands`**（需 `operator`+，`201`）：支持 `buzzer`、`oled_msg`、`alarm_strobe`、`rgb`，校验在线与防冲突后经 MQTT Non-Retained 下发。
+- **`GET /api/v1/devices/:deviceId/commands/pending`** & **`POST /api/v1/devices/:deviceId/commands/:cmdId/result`**（设备 `X-Device-Token` 鉴权，供手机节点/HTTP 兜底轮询与回执）。
+- **`GET /api/v1/commands/:cmdId`**（需 `viewer`+）
+- **`GET /api/v1/events?deviceId=&traceId=&from=&to=&limit=50`**（需登录）：严格限制在当前账号可见节点事件或本人用户级事件内（禁止跨租户借 `traceId` 窥探）。
 
 ---
 
@@ -181,12 +143,13 @@
 |---|---|---|---|---|
 | `lab/v1/devices/{deviceId}/telemetry` | 板端 → 后端 | 1 | `false` | 遥测上报，带 `sampleId`/`bootId`/`seq` 去重 |
 | `lab/v1/devices/{deviceId}/availability` | 板端 → 后端 | 1 | `true` | 上线发 `online`，LWT 遗嘱发 `offline` |
-| `lab/v1/devices/{deviceId}/state` | 后端 ↔ 板端 | 1 | `true` | 控制模式 `controlMode`（`auto`/`manual`）与执行器状态；板端解析 `controlMode` 实时生效 |
+| `lab/v1/devices/{deviceId}/state` | 后端 ↔ 板端 | 1 | `true` | 控制模式 `controlMode`（`auto`/`manual`）与执行器状态 |
 | `lab/v1/devices/{deviceId}/thresholds` | 后端 → 板端 | 1 | `true` | 最新阈值与 `version`，断网重连自动拉齐 |
 | `lab/v1/devices/{deviceId}/commands` | 后端 → 板端 | 1 | **`false`（严禁 true）** | 下行控制指令，带 `cmdId` 与 `expiresAt` |
 | `lab/v1/devices/{deviceId}/command-results` | 板端 → 后端 | 1 | `false` | 板端执行回执与真实硬件状态（烟雾告警拒关返 `LOCAL_ALARM_ACTIVE`） |
 
-### 3.2 Broker 主题级白名单隔离（Deny-by-Default ACL）
-- **认证**：设备以 `username = deviceId`、`password = deviceToken` 登录，后端通过 SHA-256 + `timingSafeEqual` 核验。
-- **发布白名单（`authorizePublish`）**：仅允许客户端向 **自身** `deviceId` 的 `telemetry`、`availability`、`command-results` 三个精确主题发布，拒绝向其他设备或下行控制主题发布。
-- **订阅白名单（`authorizeSubscribe`）**：仅允许客户端订阅 **自身** `deviceId` 的 `commands`、`thresholds`、`state` 三个精确主题，严禁 `+`/`#` 通配符订阅与跨设备监听。
+### 3.2 Broker 主题级白名单与实时吊销
+- **认证**：校验 `devices.instrument_id IS NOT NULL` + SHA-256 `timingSafeEqual` + `revocationGen` 世代号。
+- **发布白名单（`authorizePublish`）**：仅允许向自身 `deviceId` 的 `telemetry`、`availability`、`command-results` 发布。
+- **订阅白名单（`authorizeSubscribe`）**：仅允许订阅自身 `deviceId` 的 `commands`、`thresholds`、`state`，禁止 `+`/`#` 通配符。
+- **解绑踢线**：调用 `disconnectDevice(deviceId)` 递增世代号并立即关闭该设备所有活跃 TCP MQTT 会话。

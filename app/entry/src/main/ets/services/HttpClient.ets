@@ -1,23 +1,75 @@
 import { http } from '@kit.NetworkKit';
 import { getAccessToken, getServerUrl, getBundledCaPath, clearAuth } from '../common/config';
-import { ApiEnvelope, ApiError, ControlModeRequest, HealthData, LoginData, LoginRequest, RegisterRequest, User, Device, DeviceDetail, LatestTelemetry, TelemetryPoint, DailyTelemetry, Threshold, ThresholdUpdate, Alarm, CommandCreate, CommandReceipt, CommandDetail, EventLog } from '../models/types';
+import {
+  ApiEnvelope,
+  ApiError,
+  ControlModeRequest,
+  HealthData,
+  LoginData,
+  LoginRequest,
+  RegisterRequest,
+  User,
+  Device,
+  DeviceDetail,
+  InstrumentSummary,
+  InstrumentDetail,
+  InstrumentCreateRequest,
+  PairingCodeRequest,
+  PhonePairingCodeResponse,
+  Hi3861ProvisionResponse,
+  MemberUpsertRequest,
+  InstrumentMember,
+  DeleteResult,
+  UnbindNodeResult,
+  RemoveMemberResult,
+  LatestTelemetry,
+  TelemetryPoint,
+  DailyTelemetry,
+  Threshold,
+  ThresholdUpdate,
+  Alarm,
+  CommandCreate,
+  CommandReceipt,
+  CommandDetail,
+  EventLog
+} from '../models/types';
 
 export class HttpClientError extends Error {
   public apiError: ApiError;
   public statusCode: number;
   public traceId: string;
-  constructor(apiError: ApiError, statusCode: number, traceId: string) { super(apiError.message); this.apiError = apiError; this.statusCode = statusCode; this.traceId = traceId; }
+  constructor(apiError: ApiError, statusCode: number, traceId: string) {
+    super(apiError.message);
+    this.apiError = apiError;
+    this.statusCode = statusCode;
+    this.traceId = traceId;
+  }
 }
+
 interface RequestHeaders { 'Content-Type': string; Authorization?: string; }
 interface QueryOptions { sensor?: string; limit?: number; deviceId?: string; state?: string; }
 export interface LogoutResult { loggedOut: boolean; }
 export interface AckResult { alarmId: number; state: string; }
+
 let unauthorizedHandler: (() => void) | undefined = undefined;
 export function setUnauthorizedHandler(handler: () => void): void { unauthorizedHandler = handler; }
+
 function endpoint(path: string): string { return `${getServerUrl().replace(/\/$/, '')}${path}`; }
+
 function parseEnvelope<T>(raw: string): ApiEnvelope<T> {
-  try { return JSON.parse(raw) as ApiEnvelope<T>; } catch (error) { return { ok: false, data: null, error: { code: 'PARSE_ERROR', message: 'Invalid server response' }, traceId: '', serverTime: '' }; }
+  try {
+    return JSON.parse(raw) as ApiEnvelope<T>;
+  } catch (error) {
+    return {
+      ok: false,
+      data: null,
+      error: { code: 'PARSE_ERROR', message: 'Invalid server response' },
+      traceId: '',
+      serverTime: ''
+    };
+  }
 }
+
 async function request<T>(path: string, method: http.RequestMethod, body?: Object): Promise<ApiEnvelope<T>> {
   const requestObject: http.HttpRequest = http.createHttp();
   try {
@@ -25,7 +77,14 @@ async function request<T>(path: string, method: http.RequestMethod, body?: Objec
     const token: string = getAccessToken();
     if (token.length > 0) headers.Authorization = `Bearer ${token}`;
     const url: string = endpoint(path);
-    const options: http.HttpRequestOptions = { method, connectTimeout: 8000, readTimeout: 8000, expectDataType: http.HttpDataType.STRING, header: headers, extraData: body === undefined ? undefined : JSON.stringify(body) };
+    const options: http.HttpRequestOptions = {
+      method,
+      connectTimeout: 8000,
+      readTimeout: 8000,
+      expectDataType: http.HttpDataType.STRING,
+      header: headers,
+      extraData: body === undefined ? undefined : JSON.stringify(body)
+    };
     const caPath: string = getBundledCaPath();
     if (url.toLowerCase().startsWith('https://') && url.toLowerCase().includes('frp-cat.com') && caPath.length > 0) {
       options.caPath = caPath;
@@ -40,19 +99,24 @@ async function request<T>(path: string, method: http.RequestMethod, body?: Objec
       AppStorage.setOrCreate<boolean>('networkOffline', true);
       throw error as Error;
     }
-    // Even a rejected API request proves the server is reachable.
     AppStorage.setOrCreate<number>('networkRetryCount', 0);
     AppStorage.setOrCreate<string>('networkErrorMsg', '');
     AppStorage.setOrCreate<boolean>('networkOffline', false);
     const envelope: ApiEnvelope<T> = parseEnvelope<T>(String(response.result));
-    if (response.responseCode === 401) { clearAuth(); if (unauthorizedHandler !== undefined) unauthorizedHandler(); }
+    if (response.responseCode === 401) {
+      clearAuth();
+      if (unauthorizedHandler !== undefined) unauthorizedHandler();
+    }
     if (!envelope.ok || response.responseCode < 200 || response.responseCode >= 300) {
       const error: ApiError = envelope.error ?? { code: `HTTP_${response.responseCode}`, message: 'Request failed' };
       throw new HttpClientError(error, response.responseCode, envelope.traceId);
     }
     return envelope;
-  } finally { requestObject.destroy(); }
+  } finally {
+    requestObject.destroy();
+  }
 }
+
 function query(options: QueryOptions): string {
   const values: string[] = [];
   if (options.sensor !== undefined) values.push(`sensor=${encodeURIComponent(options.sensor)}`);
@@ -61,16 +125,50 @@ function query(options: QueryOptions): string {
   if (options.state !== undefined) values.push(`state=${encodeURIComponent(options.state)}`);
   return values.length > 0 ? `?${values.join('&')}` : '';
 }
+
 export async function checkHealth(): Promise<ApiEnvelope<HealthData>> { return request<HealthData>('/api/v1/health', http.RequestMethod.GET); }
 export async function login(payload: LoginRequest): Promise<ApiEnvelope<LoginData>> { return request<LoginData>('/api/v1/auth/login', http.RequestMethod.POST, payload as Object); }
 export async function register(payload: RegisterRequest): Promise<ApiEnvelope<User>> { return request<User>('/api/v1/auth/register', http.RequestMethod.POST, payload as Object); }
 export async function logout(): Promise<ApiEnvelope<LogoutResult>> { return request<LogoutResult>('/api/v1/auth/logout', http.RequestMethod.POST); }
 export async function me(): Promise<ApiEnvelope<User>> { return request<User>('/api/v1/auth/me', http.RequestMethod.GET); }
+
+// Enterprise Instruments & Self-Service Pairing
+export async function fetchInstruments(): Promise<ApiEnvelope<InstrumentSummary[]>> {
+  return request<InstrumentSummary[]>('/api/v1/instruments', http.RequestMethod.GET);
+}
+export async function createInstrument(payload: InstrumentCreateRequest): Promise<ApiEnvelope<InstrumentSummary>> {
+  return request<InstrumentSummary>('/api/v1/instruments', http.RequestMethod.POST, payload as Object);
+}
+export async function fetchInstrumentDetail(instrumentId: number): Promise<ApiEnvelope<InstrumentDetail>> {
+  return request<InstrumentDetail>(`/api/v1/instruments/${instrumentId}`, http.RequestMethod.GET);
+}
+export async function deleteInstrument(instrumentId: number): Promise<ApiEnvelope<DeleteResult>> {
+  return request<DeleteResult>(`/api/v1/instruments/${instrumentId}`, http.RequestMethod.DELETE);
+}
+export async function createPhonePairingCode(instrumentId: number): Promise<ApiEnvelope<PhonePairingCodeResponse>> {
+  const payload: PairingCodeRequest = { nodeKind: 'phone' };
+  return request<PhonePairingCodeResponse>(`/api/v1/instruments/${instrumentId}/pairing-codes`, http.RequestMethod.POST, payload as Object);
+}
+export async function provisionHi3861Node(instrumentId: number): Promise<ApiEnvelope<Hi3861ProvisionResponse>> {
+  const payload: PairingCodeRequest = { nodeKind: 'hi3861' };
+  return request<Hi3861ProvisionResponse>(`/api/v1/instruments/${instrumentId}/pairing-codes`, http.RequestMethod.POST, payload as Object);
+}
+export async function unbindInstrumentNode(instrumentId: number, nodeKind: string): Promise<ApiEnvelope<UnbindNodeResult>> {
+  return request<UnbindNodeResult>(`/api/v1/instruments/${instrumentId}/nodes/${encodeURIComponent(nodeKind)}`, http.RequestMethod.DELETE);
+}
+export async function upsertInstrumentMember(instrumentId: number, payload: MemberUpsertRequest): Promise<ApiEnvelope<InstrumentMember>> {
+  return request<InstrumentMember>(`/api/v1/instruments/${instrumentId}/members`, http.RequestMethod.POST, payload as Object);
+}
+export async function removeInstrumentMember(instrumentId: number, userId: number): Promise<ApiEnvelope<RemoveMemberResult>> {
+  return request<RemoveMemberResult>(`/api/v1/instruments/${instrumentId}/members/${userId}`, http.RequestMethod.DELETE);
+}
+
+// Device APIs
 export async function fetchDevices(): Promise<ApiEnvelope<Device[]>> { return request<Device[]>('/api/v1/devices', http.RequestMethod.GET); }
 export async function fetchDevice(deviceId: string): Promise<ApiEnvelope<DeviceDetail>> { return request<DeviceDetail>(`/api/v1/devices/${encodeURIComponent(deviceId)}`, http.RequestMethod.GET); }
 export async function updateControlMode(deviceId: string, controlMode: string): Promise<ApiEnvelope<Device>> {
   const payload: ControlModeRequest = { controlMode };
-  return request<Device>(`/api/v1/devices/${encodeURIComponent(deviceId)}/mode`, http.RequestMethod.PATCH, payload);
+  return request<Device>(`/api/v1/devices/${encodeURIComponent(deviceId)}/mode`, http.RequestMethod.PATCH, payload as Object);
 }
 export async function fetchLatest(deviceId: string): Promise<ApiEnvelope<LatestTelemetry[]>> { return request<LatestTelemetry[]>(`/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry/latest`, http.RequestMethod.GET); }
 export async function fetchHistory(deviceId: string, sensor: string, limit: number): Promise<ApiEnvelope<TelemetryPoint[]>> { return request<TelemetryPoint[]>(`/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry${query({ sensor, limit })}`, http.RequestMethod.GET); }

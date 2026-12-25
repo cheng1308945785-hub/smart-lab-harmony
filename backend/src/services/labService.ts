@@ -5,6 +5,7 @@ import { pool, toUtcMysqlDateTime } from '../db/pool.js';
 import { AppError } from '../middleware/envelope.js';
 import { logoutToken as revoke } from '../middleware/auth.js';
 import { env } from '../config/env.js';
+import { assertDeviceRole, getAccessibleDeviceIds } from './instrumentService.js';
 interface TimeRange {
   from?: string;
   to?: string;
@@ -54,6 +55,7 @@ export interface MqttPublisher {
   publishCommand(deviceId: string, command: unknown): void | Promise<void>;
   publishThreshold(deviceId: string, threshold: unknown): void | Promise<void>;
   publishState(deviceId: string, state: unknown): void | Promise<void>;
+  disconnectDevice?(deviceId: string): void;
 }
 let mqttPublisher: MqttPublisher | null = null;
 let mqttPort = env.mqttPort;
@@ -61,6 +63,14 @@ let mqttPort = env.mqttPort;
 export function setMqttPublisher(pub: MqttPublisher | null, port = env.mqttPort): void {
   mqttPublisher = pub;
   mqttPort = port;
+}
+
+export function disconnectMqttDevice(deviceId: string): void {
+  try {
+    mqttPublisher?.disconnectDevice?.(deviceId);
+  } catch (error) {
+    console.error('MQTT disconnect failed', error);
+  }
 }
 
 export function getMqttStatus(): {
@@ -78,13 +88,14 @@ function publishSafely(publish: () => void | Promise<void>): void {
   }
 }
 
-async function event(type: string, message: string, traceId: string, actorType = 'user', actorId?: string, deviceId?: string, details?: unknown) {
+export async function recordEvent(type: string, message: string, traceId: string, actorType = 'user', actorId?: string, deviceId?: string, details?: unknown) {
   await pool.execute(
     `INSERT INTO event_logs (occurred_at, level, actor_type, actor_id, device_id, trace_id,
        event_type, message, details) VALUES (?, 'info',?,?,?,?,?,?,?)`, [
     now(), actorType, actorId ?? null, deviceId ?? null, traceId, type, message, details ? JSON.stringify(details) : null
   ]);
 }
+const event = recordEvent;
 const userShape = (r: mysql.RowDataPacket) => ({
   userId: Number(r.user_id),
   username: r.username,
@@ -162,6 +173,8 @@ function deviceShape(r: mysql.RowDataPacket) {
     firmwareVersion: r.firmware_version,
     boardProfile: r.board_profile,
     capabilities: json(r.capabilities),
+    instrumentId: r.instrument_id ? Number(r.instrument_id) : null,
+    nodeKind: r.node_kind ?? null,
     controlMode: r.control_mode,
     status: r.status,
     lastSeenAt: r.last_seen_at ? new Date(r.last_seen_at).toISOString() : null
@@ -194,8 +207,17 @@ export async function updateDeviceControlMode(deviceId: string, controlMode: 'au
   return device;
 }
 
-export async function listDevices() {
-  const [r] = await pool.query<mysql.RowDataPacket[]>('SELECT * FROM devices ORDER BY device_id');
+export async function listDevices(userId: number) {
+  const [r] = await pool.execute<mysql.RowDataPacket[]>(
+    `SELECT d.*
+       FROM devices d
+       JOIN instruments i ON i.instrument_id = d.instrument_id
+       LEFT JOIN instrument_members m
+         ON m.instrument_id = i.instrument_id AND m.user_id = ?
+      WHERE i.owner_user_id = ? OR m.user_id IS NOT NULL
+      ORDER BY d.device_id`,
+    [userId, userId]
+  );
   return r.map(deviceShape);
 }
 
@@ -401,10 +423,13 @@ export async function upsertThreshold(id: string, key: string, b: ThresholdInput
   return updatedThreshold;
 }
 
-export async function listAlarms(q: TimeRange & {
-  deviceId?: string;
-  state?: string;
-}) {
+export async function listAlarms(
+  q: TimeRange & {
+    deviceId?: string;
+    state?: string;
+  },
+  userId: number
+) {
   const p: string[] = [];
   let s =
     `SELECT alarm_id alarmId, device_id deviceId, sensor_key sensorKey, sample_id sampleId,
@@ -413,11 +438,20 @@ export async function listAlarms(q: TimeRange & {
        occurrence_count occurrenceCount
      FROM alarms
      WHERE 1=1`;
-  for (const [k, col] of [['deviceId', 'device_id'], ['state', 'state']] as const)
-    if (q[k]) {
-      s += ` AND ${col}=?`;
-      p.push(q[k]);
-    }
+  if (q.deviceId) {
+    await assertDeviceRole(userId, q.deviceId, 'viewer');
+    s += ' AND device_id=?';
+    p.push(q.deviceId);
+  } else {
+    const allowed = await getAccessibleDeviceIds(userId);
+    if (allowed.length === 0) return [];
+    s += ` AND device_id IN (${allowed.map(() => '?').join(',')})`;
+    p.push(...allowed);
+  }
+  if (q.state) {
+    s += ' AND state=?';
+    p.push(q.state);
+  }
   if (q.from) {
     s += ' AND opened_at>=?';
     p.push(toUtcMysqlDateTime(new Date(q.from)));
@@ -450,9 +484,11 @@ export async function createCommand(id: string, b: CommandInput, userId: number,
   const c = await pool.getConnection();
   try {
     await c.beginTransaction();
-    const [d] = await c.execute<mysql.RowDataPacket[]>('SELECT status FROM devices WHERE device_id=? FOR UPDATE', [id]);
+    const [d] = await c.execute<mysql.RowDataPacket[]>('SELECT status, instrument_id FROM devices WHERE device_id=? FOR UPDATE', [id]);
     if (!d[0])
       throw new AppError(404, 'DEVICE_NOT_FOUND', 'Device not found');
+    if (d[0].instrument_id === null)
+      throw new AppError(403, 'FORBIDDEN', 'Device is not bound to an instrument');
     if (d[0].status !== 'online')
       throw new AppError(409, 'DEVICE_OFFLINE', 'Device is offline');
     await c.execute(
@@ -573,11 +609,14 @@ export async function getCommandById(id: string) {
   };
 }
 
-export async function listEvents(q: TimeRange & {
-  deviceId?: string;
-  traceId?: string;
-  limit?: number;
-}) {
+export async function listEvents(
+  q: TimeRange & {
+    deviceId?: string;
+    traceId?: string;
+    limit?: number;
+  },
+  userId: number
+) {
   const limit = Math.max(1, Math.min(Math.trunc(Number(q.limit ?? 50)) || 50, 200));
   const p: string[] = [];
   let s =
@@ -585,11 +624,24 @@ export async function listEvents(q: TimeRange & {
        device_id deviceId, trace_id traceId, event_type eventType, message, details
      FROM event_logs
      WHERE 1=1`;
-  for (const [k, col] of [['deviceId', 'device_id'], ['traceId', 'trace_id']] as const)
-    if (q[k]) {
-      s += ` AND ${col}=?`;
-      p.push(q[k]);
+  if (q.deviceId) {
+    await assertDeviceRole(userId, q.deviceId, 'viewer');
+    s += ' AND device_id=?';
+    p.push(q.deviceId);
+  } else {
+    const allowed = await getAccessibleDeviceIds(userId);
+    if (allowed.length > 0) {
+      s += ` AND ((device_id IS NULL AND actor_type='user' AND actor_id=?) OR device_id IN (${allowed.map(() => '?').join(',')}))`;
+      p.push(String(userId), ...allowed);
+    } else {
+      s += " AND (device_id IS NULL AND actor_type='user' AND actor_id=?)";
+      p.push(String(userId));
     }
+  }
+  if (q.traceId) {
+    s += ' AND trace_id=?';
+    p.push(q.traceId);
+  }
   if (q.from) {
     s += ' AND occurred_at>=?';
     p.push(toUtcMysqlDateTime(new Date(q.from)));

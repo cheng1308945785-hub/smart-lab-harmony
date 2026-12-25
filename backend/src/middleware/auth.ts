@@ -16,8 +16,9 @@ export function authenticate(req: Request, _res: Response, next: NextFunction): 
 }
 export async function verifyDeviceToken(deviceId: string, rawToken: string | undefined): Promise<void> {
   if (!rawToken) throw new AppError(403, 'FORBIDDEN', 'Invalid device token');
-  const [rows] = await pool.execute('SELECT device_token_hash FROM devices WHERE device_id=?', [deviceId]) as [Array<{device_token_hash: string}>, unknown];
+  const [rows] = await pool.execute('SELECT device_token_hash, instrument_id FROM devices WHERE device_id=?', [deviceId]) as [Array<{device_token_hash: string; instrument_id: number | null}>, unknown];
   if (!rows.length) throw new AppError(404, 'DEVICE_NOT_FOUND', 'Device not found');
+  if (rows[0].instrument_id === null) throw new AppError(403, 'FORBIDDEN', 'Device is not bound to an instrument');
   const expected = Buffer.from(rows[0].device_token_hash, 'hex'); const actual = createHash('sha256').update(rawToken).digest();
   if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) throw new AppError(403, 'FORBIDDEN', 'Invalid device token');
 }

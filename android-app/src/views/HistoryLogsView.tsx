@@ -3,11 +3,19 @@ import { formatBeijingTime, formatSensorValue, qualityLabel, sensorName } from '
 import { fetchDailyTelemetry, fetchEvents, fetchHistory, HttpClientError } from '../services/httpClient';
 import { Chip, type ChipTone } from '../components/Icons';
 import { TrendChart } from '../components/TrendChart';
-import type { DailyTelemetry, EventLog, TelemetryPoint } from '../types';
+import type { DailyTelemetry, EventLog, InstrumentDetail, InstrumentSummary, TelemetryPoint } from '../types';
 
-const SENSOR_KEYS = ['temp', 'humi', 'smoke', 'vib', 'noise', 'light', 'pir'];
+const SENSOR_KEYS = ['temp', 'humi', 'smoke', 'vib', 'noise'];
 
-export function HistoryLogsView({ deviceId, audit }: { deviceId: string; audit: boolean }) {
+export function HistoryLogsView({
+  instrument,
+  detail,
+  audit,
+}: {
+  instrument?: InstrumentSummary;
+  detail?: InstrumentDetail | null;
+  audit: boolean;
+}) {
   const [subTab, setSubTab] = useState<'sensor' | 'daily' | 'events'>(audit ? 'events' : 'sensor');
   const [sensor, setSensor] = useState('temp');
   const [points, setPoints] = useState<TelemetryPoint[]>([]);
@@ -16,6 +24,15 @@ export function HistoryLogsView({ deviceId, audit }: { deviceId: string; audit: 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const loadSeqRef = useRef(0);
+
+  const nodes = detail?.nodes ?? instrument?.nodes ?? [];
+  const envNode = nodes.find((n) => n.nodeKind === 'hi3861');
+  const phoneNode = nodes.find((n) => n.nodeKind === 'phone');
+  const targetDeviceId =
+    sensor === 'vib' || sensor === 'noise'
+      ? (phoneNode?.deviceId ?? envNode?.deviceId ?? '')
+      : (envNode?.deviceId ?? phoneNode?.deviceId ?? '');
+  const nodeSignature = nodes.map((n) => n.deviceId).join(',');
 
   useEffect(() => {
     setSubTab(audit ? 'events' : 'sensor');
@@ -27,17 +44,35 @@ export function HistoryLogsView({ deviceId, audit }: { deviceId: string; audit: 
     setError('');
     try {
       if (subTab === 'sensor') {
-        const res = await fetchHistory(deviceId, sensor, 60);
+        if (!targetDeviceId) {
+          setPoints([]);
+          return;
+        }
+        const res = await fetchHistory(targetDeviceId, sensor, 60);
         if (seq !== loadSeqRef.current) return;
         setPoints(res.data ?? []);
       } else if (subTab === 'daily') {
-        const res = await fetchDailyTelemetry(deviceId, sensor, 30);
+        if (!targetDeviceId) {
+          setDaily([]);
+          return;
+        }
+        const res = await fetchDailyTelemetry(targetDeviceId, sensor, 30);
         if (seq !== loadSeqRef.current) return;
         setDaily(res.data ?? []);
       } else {
-        const res = await fetchEvents(deviceId, 50);
+        if (nodes.length === 0) {
+          const res = await fetchEvents(undefined, 50);
+          if (seq !== loadSeqRef.current) return;
+          setEvents(res.data ?? []);
+          return;
+        }
+        const lists = await Promise.all(nodes.map((n) => fetchEvents(n.deviceId, 40)));
         if (seq !== loadSeqRef.current) return;
-        setEvents(res.data ?? []);
+        const merged = lists
+          .flatMap((r) => r.data ?? [])
+          .sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt))
+          .slice(0, 60);
+        setEvents(merged);
       }
     } catch (err) {
       if (seq !== loadSeqRef.current) return;
@@ -49,7 +84,8 @@ export function HistoryLogsView({ deviceId, audit }: { deviceId: string; audit: 
     } finally {
       if (seq === loadSeqRef.current) setLoading(false);
     }
-  }, [deviceId, sensor, subTab]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetDeviceId, nodeSignature, sensor, subTab]);
 
   useEffect(() => {
     void load();
@@ -114,7 +150,7 @@ export function HistoryLogsView({ deviceId, audit }: { deviceId: string; audit: 
   const eventTone = (eventType: string): ChipTone => {
     if (eventType.includes('ALARM')) return 'critical';
     if (eventType.includes('COMMAND')) return 'primary';
-    if (eventType.includes('THRESHOLD')) return 'warn';
+    if (eventType.includes('THRESHOLD') || eventType.includes('PAIR') || eventType.includes('UNBIND')) return 'warn';
     return 'safe';
   };
 
@@ -133,12 +169,23 @@ export function HistoryLogsView({ deviceId, audit }: { deviceId: string; audit: 
     </div>
   );
 
+  if (!instrument) {
+    return (
+      <div className="page">
+        <h1 className="page-title">趋势与审计</h1>
+        <div className="card empty-card">请先在「概览」页创建或选择一台高值仪器</div>
+      </div>
+    );
+  }
+
   return (
     <div className="page">
       <div className="page-header">
         <div>
           <h1 className="page-title">趋势与审计</h1>
-          <p className="hint-text">当前节点 {deviceId} · MySQL 8.0 热表 + 冷日聚合（东八区渲染）</p>
+          <p className="hint-text">
+            {instrument.name} · 节点 {targetDeviceId || '未绑定'} · MySQL 8.0 热表 + 冷日聚合
+          </p>
         </div>
         <button type="button" className="btn btn-tint btn-pill" disabled={loading} onClick={() => void load()}>
           {loading ? '加载中…' : '刷新'}
@@ -278,7 +325,7 @@ export function HistoryLogsView({ deviceId, audit }: { deviceId: string; audit: 
                 </div>
                 <p className="event-msg">
                   {ev.message}
-                  {ev.deviceId ? ` · 设备 ${ev.deviceId}` : ''}
+                  {ev.deviceId ? ` · 节点 ${ev.deviceId}` : ''}
                 </p>
                 <div className="event-trace">traceId: {ev.traceId}</div>
               </article>
