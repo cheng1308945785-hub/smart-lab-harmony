@@ -1,9 +1,9 @@
-import { createHash, randomBytes, randomInt } from 'node:crypto';
+﻿import { createHash, randomBytes, randomInt } from 'node:crypto';
 import type mysql from 'mysql2/promise';
 import { pool, toUtcMysqlDateTime } from '../db/pool.js';
 import { AppError } from '../middleware/envelope.js';
 import { env } from '../config/env.js';
-import { disconnectMqttDevice, recordEvent } from './labService.js';
+import { disconnectMqttDevice, recordEvent, queryDailyTelemetry } from './labService.js';
 
 export type InstrumentRole = 'viewer' | 'operator' | 'owner';
 export type NodeKind = 'hi3861' | 'phone';
@@ -274,6 +274,18 @@ export async function createInstrument(
   };
 }
 
+export async function updateInstrument(userId: number, instrumentId: number, input: { name?: string; location?: string }, traceId: string) {
+  await assertInstrumentRole(userId, instrumentId, 'owner');
+  const [rows] = await pool.execute<mysql.RowDataPacket[]>('SELECT * FROM instruments WHERE instrument_id=? LIMIT 1', [instrumentId]);
+  if (!rows[0]) throw new AppError(404, 'VALIDATION_ERROR', 'Instrument not found');
+  const name = input.name === undefined ? String(rows[0].name) : input.name.trim();
+  const location = input.location === undefined ? String(rows[0].location ?? '') : input.location.trim();
+  const ts = now();
+  await pool.execute('UPDATE instruments SET name=?, location=?, updated_at=? WHERE instrument_id=?', [name, location, ts, instrumentId]);
+  await recordEvent('INSTRUMENT_UPDATED', `Instrument "${name}" updated`, traceId, 'user', String(userId), undefined, { instrumentId, name, location });
+  return getInstrumentDetail(userId, instrumentId);
+}
+
 export async function getInstrumentDetail(userId: number, instrumentId: number) {
   const myRole = await assertInstrumentRole(userId, instrumentId, 'viewer');
 
@@ -367,14 +379,17 @@ export async function getInstrumentDetail(userId: number, instrumentId: number) 
     }
 
     const [alarmRows] = await pool.execute<mysql.RowDataPacket[]>(
-      `SELECT alarm_id alarmId, device_id deviceId, sensor_key sensorKey, sample_id sampleId,
-              threshold_version thresholdVersion, severity, state, trigger_value triggerValue,
-              message, opened_at openedAt, last_seen_at lastSeenAt, closed_at closedAt,
-              occurrence_count occurrenceCount
-         FROM alarms
-        WHERE device_id IN (${placeholders})
-          AND state IN ('open', 'acked')
-        ORDER BY opened_at DESC
+      `SELECT a.alarm_id alarmId, a.device_id deviceId, a.sensor_key sensorKey, a.sample_id sampleId,
+              a.threshold_version thresholdVersion, a.severity, a.state, a.trigger_value triggerValue,
+              a.message, a.opened_at openedAt, a.last_seen_at lastSeenAt, a.closed_at closedAt,
+              a.occurrence_count occurrenceCount, t.low_value thresholdLow, t.high_value thresholdHigh,
+              d.node_kind nodeKind, d.name deviceName
+         FROM alarms a
+         LEFT JOIN thresholds t ON t.device_id=a.device_id AND t.sensor_key=a.sensor_key
+         LEFT JOIN devices d ON d.device_id=a.device_id
+        WHERE a.device_id IN (${placeholders})
+          AND a.state IN ('open', 'acked')
+        ORDER BY a.opened_at DESC
         LIMIT 100`,
       deviceIds
     );
@@ -386,7 +401,11 @@ export async function getInstrumentDetail(userId: number, instrumentId: number) 
       occurrenceCount: Number(x.occurrenceCount),
       openedAt: new Date(x.openedAt).toISOString(),
       lastSeenAt: new Date(x.lastSeenAt).toISOString(),
-      closedAt: x.closedAt ? new Date(x.closedAt).toISOString() : null
+      closedAt: x.closedAt ? new Date(x.closedAt).toISOString() : null,
+      thresholdLow: x.thresholdLow === null ? null : Number(x.thresholdLow),
+      thresholdHigh: x.thresholdHigh === null ? null : Number(x.thresholdHigh),
+      nodeKind: x.nodeKind ?? null,
+      deviceName: x.deviceName ?? null
     }));
   }
 
@@ -638,7 +657,9 @@ export async function createPairingOrProvision(
     deviceId: newDeviceId,
     deviceToken: rawToken,
     instrumentId,
-    mqttPort: env.mqttPort,
+    mqttHost: env.publicMqttHost,
+    mqttPort: env.publicMqttPort,
+    mqttEndpoint: `${env.publicMqttHost}:${env.publicMqttPort}`,
     softApHint: '192.168.5.1'
   };
 }
@@ -847,3 +868,47 @@ export async function removeInstrumentMember(
   });
   return { instrumentId, userId: targetUserId, removed: true };
 }
+
+
+function csvCell(value: unknown): string {
+  const isNumber = (typeof value === 'number' && Number.isFinite(value)) || (typeof value === 'string' && /^-?\d+(\.\d+)?$/.test(value));
+  let text = value === null || value === undefined ? '' : String(value);
+  if (!isNumber && (/^[\t\r ]*[=+\-@]/.test(text) || /^[\t\r]/.test(text))) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+export async function exportInstrumentReport(userId: number, instrumentId: number, days = 7) {
+  await assertInstrumentRole(userId, instrumentId, 'viewer');
+  const [instRows] = await pool.execute<mysql.RowDataPacket[]>('SELECT instrument_id,name,location,owner_user_id,created_at,updated_at FROM instruments WHERE instrument_id=?', [instrumentId]);
+  if (!instRows[0]) throw new AppError(404, 'VALIDATION_ERROR', 'Instrument not found');
+  const [nodes] = await pool.execute<mysql.RowDataPacket[]>('SELECT device_id,node_kind,name FROM devices WHERE instrument_id=? ORDER BY device_id', [instrumentId]);
+  const ids = nodes.map(n => String(n.device_id));
+  const telemetry: mysql.RowDataPacket[] = [];
+  const daily: unknown[] = [];
+  const alarms: mysql.RowDataPacket[] = [];
+  if (ids.length) {
+    const ph = ids.map(() => '?').join(',');
+    const [t] = await pool.execute<mysql.RowDataPacket[]>(`SELECT device_id,sensor_key,\`value\`,unit,quality,sampled_at,received_at FROM telemetry WHERE device_id IN (${ph}) AND received_at>=DATE_SUB(UTC_TIMESTAMP(3), INTERVAL ? DAY) ORDER BY received_at DESC LIMIT 500`, [...ids, days]);
+    telemetry.push(...t);
+    for (const id of ids) daily.push(...await queryDailyTelemetry(id, { limit: 90 }));
+    const [a] = await pool.execute<mysql.RowDataPacket[]>(`SELECT a.alarm_id alarmId,a.device_id deviceId,a.sensor_key sensorKey,a.severity,a.state,a.trigger_value triggerValue,a.message,a.opened_at openedAt,a.closed_at closedAt,t.low_value thresholdLow,t.high_value thresholdHigh,d.node_kind nodeKind,d.name deviceName FROM alarms a LEFT JOIN thresholds t ON t.device_id=a.device_id AND t.sensor_key=a.sensor_key LEFT JOIN devices d ON d.device_id=a.device_id WHERE a.device_id IN (${ph}) ORDER BY a.opened_at DESC LIMIT 200`, ids);
+    alarms.push(...a);
+  }
+  const rows: string[][] = [];
+  rows.push(['Instrument summary']);
+  rows.push(['instrumentId','name','location','ownerUserId','createdAt','updatedAt']);
+  rows.push([instRows[0].instrument_id,instRows[0].name,instRows[0].location,instRows[0].owner_user_id,new Date(instRows[0].created_at).toISOString(),new Date(instRows[0].updated_at).toISOString()] as string[]);
+  rows.push([]); rows.push(['Daily trend summary']);
+  rows.push(['day','deviceId','sensorKey','minValue','maxValue','avgValue','sampleCount','source']);
+  for (const d of daily as any[]) rows.push([d.day,d.deviceId,d.sensorKey,d.minValue,d.maxValue,d.avgValue,d.sampleCount,d.source]);
+  rows.push([]); rows.push(['Recent telemetry samples']);
+  rows.push(['deviceId','sensorKey','value','unit','quality','sampledAt','receivedAt']);
+  for (const t of telemetry) rows.push([t.device_id,t.sensor_key,t.value,t.unit,t.quality,t.sampled_at ? new Date(t.sampled_at).toISOString() : '',new Date(t.received_at).toISOString()] as string[]);
+  rows.push([]); rows.push(['Alarm history']);
+  rows.push(['alarmId','deviceId','sensorKey','severity','state','triggerValue','thresholdLow','thresholdHigh','nodeKind','deviceName','message','openedAt','closedAt']);
+  for (const a of alarms) rows.push([a.alarmId,a.deviceId,a.sensorKey,a.severity,a.state,a.triggerValue,a.thresholdLow,a.thresholdHigh,a.nodeKind,a.deviceName,a.message,a.openedAt ? new Date(a.openedAt).toISOString() : '',a.closedAt ? new Date(a.closedAt).toISOString() : ''] as string[]);
+  const csv = '\uFEFF' + rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+  const filename = `instrument-${instrumentId}-report.csv`;
+  return { filename, csv, stats: { telemetryCount: telemetry.length, dailyCount: daily.length, alarmCount: alarms.length } };
+}
+

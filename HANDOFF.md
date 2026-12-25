@@ -130,7 +130,12 @@
   - **数据模型与无损启动迁移**：新增 `instruments`、`instrument_members`、`pairing_codes` 三张核心表与 `devices(instrument_id, node_kind)` 唯一槽位索引；`ensureEnterpriseSchema()` 在后端启动时幂等建表并自动将存量 `lab001`（`hi3861`）+ `lab002`（`phone`）无损归档至 `admin` 的默认机床 `「1号高值仪器 (默认演示)」`。
   - **严格跨租户隔离与仪器分级 RBAC**：全面替换全局 `admin` 门禁为按仪器分级角色（`owner > operator > viewer`），任意同学自助注册即可创建并完全掌控自己的多台机床，账号间零数据越权（连 `/api/sensor/latest`、`/alarms`、`/events`、`/commands/:cmdId` 均全链路隔离）；已通过独立 Codex 只读安全盲审（零新引入 P0/P1 漏洞）与 **10/10 真 MySQL 8.0.45 + 真 TCP MQTT 集成测试全绿**。
   - **6 位手机配对码原子核销 & Hi3861 一次性凭据签发**：主控端（鸿蒙平板 / 安卓手机）可一键生成 10 分钟一次性 6 位数字配对码（库内仅存 SHA-256 + 429 防爆破限流），备用手机在「边缘传感节点模式」免登录输入 6 位码即可自动领取 `mob-<12hex>` + 随机 48 字符 Token 入网；Hi3861 环境盒可一键签发 `hw-<12hex>` + 一次性 Token 填入 `192.168.5.1` SoftAP；解绑时事务吊销 Token 并通过 `revocationGen` + `disconnectDevice()` 立即踢断 MQTT。
-  - **安卓 APK + 鸿蒙 MatePad 1:1 多机床驾驶舱**：双端全面升级为以高值仪器（机床）为中心的统一驾驶舱，每台机床同屏融合 5 传感器全景（温度/湿度/烟雾 + 仪器震动/运行噪音）并如实展示双槽位独立在线心跳、支持多机床新增/自定义排序/删除与 `Viewer/Operator` 协作成员共享；安卓端 `tsc + vite build + cap sync android` 通过，鸿蒙端 `hvigorw assembleHap` 0 报错签名产出 `.hap`。
+  - **安卓 APK + 鸿蒙 MatePad 1:1 多机床驾驶舱**：双端全面升级为以高值仪器（机床）为中心的统一驾驶舱，每台机床同屏融合 5 传感器全景（温度/湿度/烟雾 + 仪器震动/运行噪音）并如实展示双槽位独立在线心跳、支持多机床新增/编辑/自定义排序/删除与 `Viewer/Operator` 协作成员共享。
+- [x] **★ 工程级全面精修与全套收尾能力合龙（2026-12-25 落地，v2.1 工程封板）**：
+  - **后端最后 4 项企业级补齐（独立 Codex 盲审 `NO P0/P1 FINDINGS` + `10/10` 真库+真 MQTT 全绿）**：① MySQL `revoked_tokens`（`jti`）持久化注销与过期自动清理（多端登出互不踢线且重启不失效）；② `.env` 统一配置 `PUBLIC_MQTT_HOST`/`PUBLIC_MQTT_PORT` 并在 `/health` 与 Hi3861 凭据接口动态下发；③ `PATCH /api/v1/instruments/:id` 拥有者编辑机床名称/位置；④ `GET /api/v1/instruments/:id/export` 真 CSV/JSON 巡检报表导出（UTF-8 BOM + 防 Excel 公式注入）+ 告警列表补齐 `thresholdLow`/`thresholdHigh`/`nodeKind`/`deviceName` 元信息。
+  - **鸿蒙平板原生 2×4 桌面服务卡片（`FormExtensionAbility` + `InstrumentCard.ets`）**：在 `module.json5` 注册 `EntryFormAbility` 与 `form_config.json`，主应用轮询时通过 `formProvider.updateForm` 实时推送选中机床的温湿度/震动/噪音/告警状态至桌面卡片，点击卡片经 `EntryAbility` 路由直达概览或告警页。
+  - **双端精修界面 + 真 CSV 导出 + 告警详情弹层 + 手机节点断网续传队列**：双端传感器卡升级微进度量程条与等宽防抖读数、大气渐变状态横幅、告警点击弹层（展示触发值 vs 生效阈值区间 + 一键 Ack）、真 CSV 导出（鸿蒙 `CoreFileKit` 落盘沙箱 + `pasteboard` 一键复制；安卓 Blob 下载 + 预览复制）；安卓 `SensorNodeView` 新增 50 条 `localStorage` 断网缓存队列，联网后按原 `sampleId` 自动补传（幂等兼容 `409 DUPLICATE_SAMPLE`）。
+  - **全端构建与签名验证**：后端 `tsc` + 10/10 真库测试全绿；安卓 `tsc + vite build + cap sync android` + GitHub Actions 云端 APK 全绿；鸿蒙 `hvigorw assembleHap` **0 报错 0 警告**产出最新已签名 `.hap`。
 - [ ] **下一步接力任务清单**：
   1. **重启本机后端 & 插线安装最新鸿蒙 `.hap` / 下载最新云端 `SmartLab-Android.apk`**：执行 `stop-all.cmd` → `start-all.cmd` 让线上后端跑起 v2.0 迁移；插上 MatePad 11.5 S 执行 `hdc install -r`；在备用手机实测「主控端生成 6 位配对码 → 备用手机输入一键入网 → 同屏看 Hi3861 温湿度 + 手机震动噪音 + 远程声光警示」。
   2. **验收留证与保底素材**：跑全流程演示路径（含同学新建账号验证跨账号隔离与共享协作）、录制 2 分钟一镜到底实物录像、导出答辩保底 SQL 快照。

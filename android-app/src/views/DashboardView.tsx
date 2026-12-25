@@ -12,15 +12,18 @@ import {
   HttpClientError,
   createInstrument,
   createPhonePairingCode,
+  exportInstrumentReport,
   provisionHi3861Node,
   removeInstrumentMember,
   unbindInstrumentNode,
+  updateInstrument,
   upsertInstrumentMember,
 } from '../services/httpClient';
 import { Chip } from '../components/Icons';
 import { TrendChart } from '../components/TrendChart';
 import type {
   Hi3861ProvisionResponse,
+  InstrumentExportReport,
   InstrumentNode,
   InstrumentReading,
   InstrumentSnapshot,
@@ -35,15 +38,33 @@ interface PanoramaTile {
   model: string;
   accent: string;
   slot: NodeKind;
+  min: number;
+  max: number;
 }
 
 const PANORAMA_SENSORS: PanoramaTile[] = [
-  { key: 'temp', model: 'AHT20 · 环境盒', accent: '#D97706', slot: 'hi3861' },
-  { key: 'humi', model: 'AHT20 · 环境盒', accent: '#0066FF', slot: 'hi3861' },
-  { key: 'smoke', model: 'MQ-2 · 环境盒', accent: '#475569', slot: 'hi3861' },
-  { key: 'vib', model: 'MEMS · 手机节点', accent: '#E11D48', slot: 'phone' },
-  { key: 'noise', model: '声学 · 手机节点', accent: '#0EA5E9', slot: 'phone' },
+  { key: 'temp', model: 'AHT20 · 环境盒', accent: '#D97706', slot: 'hi3861', min: 0, max: 50 },
+  { key: 'humi', model: 'AHT20 · 环境盒', accent: '#0066FF', slot: 'hi3861', min: 0, max: 100 },
+  { key: 'smoke', model: 'MQ-2 · 环境盒', accent: '#475569', slot: 'hi3861', min: 0, max: 500 },
+  { key: 'vib', model: 'MEMS · 手机节点', accent: '#E11D48', slot: 'phone', min: 0, max: 8 },
+  { key: 'noise', model: '声学 · 手机节点', accent: '#0EA5E9', slot: 'phone', min: 30, max: 100 },
 ];
+
+export function triggerCsvDownload(filename: string, csv: string): void {
+  try {
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    // WebView may block blob downloads; user can use one-tap Copy CSV inside modal
+  }
+}
 
 export function DashboardView({
   instruments,
@@ -83,6 +104,15 @@ export function DashboardView({
   const [newLocation, setNewLocation] = useState('');
   const [createBusy, setCreateBusy] = useState(false);
   const [createErr, setCreateErr] = useState('');
+
+  const [showEdit, setShowEdit] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editLocation, setEditLocation] = useState('');
+  const [editBusy, setEditBusy] = useState(false);
+  const [editErr, setEditErr] = useState('');
+
+  const [exportModal, setExportModal] = useState<InstrumentExportReport | null>(null);
+  const [exportBusy, setExportBusy] = useState(false);
 
   const [phoneCodeModal, setPhoneCodeModal] = useState<PhonePairingCodeResponse | null>(null);
   const [hwProvisionModal, setHwProvisionModal] = useState<Hi3861ProvisionResponse | null>(null);
@@ -160,6 +190,51 @@ export function DashboardView({
       setCreateErr(err instanceof HttpClientError ? err.apiError.message : '创建失败，请重试');
     } finally {
       setCreateBusy(false);
+    }
+  };
+
+  const openEditModal = () => {
+    if (!currentSummary) return;
+    setEditName(currentSummary.name);
+    setEditLocation(currentSummary.location || '');
+    setEditErr('');
+    setShowEdit(true);
+  };
+
+  const submitEdit = async () => {
+    if (!selectedInstrumentId) return;
+    const cleanName = editName.trim();
+    if (!cleanName) {
+      setEditErr('仪器名称不能为空');
+      return;
+    }
+    setEditBusy(true);
+    setEditErr('');
+    try {
+      await updateInstrument(selectedInstrumentId, { name: cleanName, location: editLocation.trim() });
+      setShowEdit(false);
+      setActionFeedback('机床信息已更新');
+      onRefresh();
+    } catch (err) {
+      setEditErr(err instanceof HttpClientError ? err.apiError.message : '更新失败，请重试');
+    } finally {
+      setEditBusy(false);
+    }
+  };
+
+  const handleExportCsv = async () => {
+    if (!selectedInstrumentId || exportBusy) return;
+    setExportBusy(true);
+    setActionFeedback('');
+    try {
+      const res = await exportInstrumentReport(selectedInstrumentId, 7);
+      if (res.data) {
+        setExportModal(res.data);
+      }
+    } catch (err) {
+      setActionFeedback(err instanceof HttpClientError ? err.apiError.message : '导出报表失败');
+    } finally {
+      setExportBusy(false);
     }
   };
 
@@ -252,25 +327,34 @@ export function DashboardView({
 
   const formatPairingCode = (code: string) => `${code.slice(0, 3)} ${code.slice(3)}`;
 
+  const gaugePct = (tile: PanoramaTile, val: number | undefined): number => {
+    if (val === undefined || Number.isNaN(val)) return 0;
+    return Math.max(4, Math.min(100, ((val - tile.min) / (tile.max - tile.min)) * 100));
+  };
+
   const renderSlotCard = (kind: NodeKind, node?: InstrumentNode) => {
     const isEnv = kind === 'hi3861';
     const title = isEnv ? '机箱环境盒 (Hi3861)' : '声振边缘节点 (手机 MEMS)';
     const subtitle = isEnv ? '温度 / 湿度 / 烟雾 / 蜂鸣器 / OLED' : '三轴震动 / 声学噪音 / 声光警示';
+    const online = node?.status === 'online';
     return (
-      <div className="kit-slot" key={kind}>
+      <div className={`kit-slot ${online ? 'kit-slot-online' : ''}`} key={kind}>
         <div className="kit-slot-top">
           <div>
-            <div className="kit-slot-title">{title}</div>
+            <div className="kit-slot-title">
+              <span className={`slot-indicator ${online ? 'ind-online' : node ? 'ind-offline' : 'ind-empty'}`} />
+              {title}
+            </div>
             <div className="hint-text">{subtitle}</div>
           </div>
-          <Chip tone={node ? (node.status === 'online' ? 'safe' : 'muted') : 'warn'}>
-            {node ? (node.status === 'online' ? '在线' : '离线') : '未绑定'}
+          <Chip tone={node ? (online ? 'safe' : 'muted') : 'warn'}>
+            {node ? (online ? '在线' : '离线') : '未绑定'}
           </Chip>
         </div>
         {node ? (
           <div className="kit-slot-meta">
             <span className="mono">{node.deviceId}</span>
-            <span>心跳 {formatBeijingTime(node.lastSeenAt).slice(-8)}</span>
+            <span className="tabular-nums">心跳 {formatBeijingTime(node.lastSeenAt).slice(-8)}</span>
           </div>
         ) : (
           <div className="kit-slot-meta">
@@ -329,7 +413,7 @@ export function DashboardView({
           >
             <span className={`pulse-dot ${error ? 'bg-warn' : 'bg-primary'}`} />
             {networkOffline ? '离线快照 · ' : `每 ${formatRefreshSeconds(refreshIntervalMs)} 秒刷新 · `}
-            {snapshot?.updatedAt ?? '--'} ▾
+            <span className="tabular-nums">{snapshot?.updatedAt ?? '--'}</span> ▾
           </button>
           {showRefreshPicker && (
             <div className="quick-picker">
@@ -382,6 +466,7 @@ export function DashboardView({
                   }`}
                 />
                 {inst.name}
+                {inst.openAlarmCount > 0 && <span className="pill-count">{inst.openAlarmCount}</span>}
               </button>
             ))}
           </div>
@@ -454,6 +539,21 @@ export function DashboardView({
               <p className="hero-desc">
                 [{openAlarms[0].deviceId}] {openAlarms[0].message}
               </p>
+              <div className="chip-row" onClick={(e) => e.stopPropagation()}>
+                {isOwner && (
+                  <button type="button" className="btn btn-surface btn-sm" onClick={openEditModal}>
+                    ✎ 编辑机床
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-surface btn-sm"
+                  disabled={exportBusy || networkOffline}
+                  onClick={() => void handleExportCsv()}
+                >
+                  {exportBusy ? '导出中…' : '↓ 导出 CSV'}
+                </button>
+              </div>
             </div>
           ) : (
             <div className={`hero-banner ${safe ? 'hero-safe' : 'hero-neutral'}`}>
@@ -471,6 +571,19 @@ export function DashboardView({
                   <Chip tone={isOwner ? 'primary' : myRole === 'operator' ? 'safe' : 'muted'}>
                     {roleLabel(myRole)}
                   </Chip>
+                  {isOwner && (
+                    <button type="button" className="btn btn-surface btn-sm" onClick={openEditModal}>
+                      ✎ 编辑
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-surface btn-sm"
+                    disabled={exportBusy || networkOffline}
+                    onClick={() => void handleExportCsv()}
+                  >
+                    {exportBusy ? '导出中…' : '↓ CSV 报表'}
+                  </button>
                   {isOwner && (
                     <button
                       type="button"
@@ -516,8 +629,12 @@ export function DashboardView({
                     ? 'warn'
                     : 'muted';
               const badgeText = !slotNode ? '未绑节点' : point ? qualityLabel(point.quality) : '待上报';
+              const fillPct = point ? gaugePct(tile, point.value) : 0;
               return (
-                <article className="card sensor-card" key={`${selectedInstrumentId}:${tile.key}`}>
+                <article
+                  className={`card sensor-card ${!slotNode ? 'sensor-card-dim' : ''}`}
+                  key={`${selectedInstrumentId}:${tile.key}`}
+                >
                   <div className="sensor-head">
                     <span className="sensor-bar" style={{ backgroundColor: tile.accent }} />
                     <span className="sensor-name">
@@ -526,10 +643,13 @@ export function DashboardView({
                     <Chip tone={badgeTone}>{badgeText}</Chip>
                   </div>
                   <div className="sensor-reading">
-                    <span className="sensor-value">{formatSensorValue(tile.key, point?.value)}</span>
+                    <span className="sensor-value tabular-nums">{formatSensorValue(tile.key, point?.value)}</span>
                     <span className="sensor-unit">{point?.unit ?? ''}</span>
                   </div>
-                  <div className="sensor-time">
+                  <div className="sensor-meter">
+                    <span style={{ width: `${fillPct}%`, backgroundColor: tile.accent }} />
+                  </div>
+                  <div className="sensor-time tabular-nums">
                     {!slotNode
                       ? '请在上方节点槽位完成绑定'
                       : point
@@ -628,6 +748,108 @@ export function DashboardView({
         </div>
       )}
 
+      {showEdit && (
+        <div className="modal-backdrop" onClick={() => setShowEdit(false)}>
+          <section
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label="编辑机床信息"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="modal-pill tone-primary" />
+            <h2 className="modal-title">编辑高值仪器信息</h2>
+            <p className="hint-text">仅拥有者可修改机床名称与安装位置，已绑定节点与历史数据不受影响。</p>
+            <input
+              className="input"
+              maxLength={100}
+              placeholder="仪器名称"
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+            />
+            <input
+              className="input"
+              maxLength={120}
+              placeholder="所在实验室 / 工位（选填）"
+              value={editLocation}
+              onChange={(e) => setEditLocation(e.target.value)}
+            />
+            {editErr && <div className="error-line">{editErr}</div>}
+            <div className="modal-actions">
+              <button type="button" className="btn-modal-cancel" onClick={() => setShowEdit(false)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="btn-modal-confirm tone-primary"
+                disabled={editBusy}
+                onClick={() => void submitEdit()}
+              >
+                {editBusy ? '保存中…' : '保存修改'}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {exportModal && (
+        <div className="modal-backdrop" onClick={() => setExportModal(null)}>
+          <section
+            className="modal-card order-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label="CSV 报表导出"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="modal-pill tone-primary" />
+            <h2 className="modal-title">巡检数据 CSV 报表已就绪</h2>
+            <p className="hint-text">
+              文件名：<span className="mono">{exportModal.filename}</span>（UTF-8 BOM 编码，Excel 直开无乱码，已开启防公式注入清洗）
+            </p>
+            <div className="export-stats">
+              <div className="kpi-card">
+                <div className="kpi-label">近期热采样</div>
+                <div className="kpi-val text-primary">{exportModal.stats.telemetryCount}</div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-label">冷热日统计</div>
+                <div className="kpi-val text-safe">{exportModal.stats.dailyCount}</div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-label">历史告警</div>
+                <div className="kpi-val text-warn">{exportModal.stats.alarmCount}</div>
+              </div>
+            </div>
+            <pre className="csv-preview">{exportModal.csv.slice(0, 680)}{exportModal.csv.length > 680 ? '\n…（已截断预览，点击下方按钮导出完整内容）' : ''}</pre>
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn btn-tint flex-1"
+                onClick={() => void copyText('csv', exportModal.csv)}
+              >
+                {copiedKey === 'csv' ? '已复制完整 CSV ✓' : '复制完整 CSV'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary flex-1"
+                onClick={() => triggerCsvDownload(exportModal.filename, exportModal.csv)}
+              >
+                下载 .csv 文件
+              </button>
+            </div>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-modal-cancel"
+                onClick={() => setExportModal(null)}
+              >
+                关闭
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
       {phoneCodeModal && (
         <div className="modal-backdrop" onClick={() => setPhoneCodeModal(null)}>
           <section
@@ -708,8 +930,8 @@ export function DashboardView({
                 </button>
               </div>
               <div className="cred-row">
-                <span>公网 MQTT 地址</span>
-                <strong className="mono">{PUBLIC_MQTT_ENDPOINT}</strong>
+                <span>公网 MQTT 地址（服务端配置）</span>
+                <strong className="mono">{hwProvisionModal.mqttEndpoint || PUBLIC_MQTT_ENDPOINT}</strong>
               </div>
             </div>
             <div className="modal-actions">

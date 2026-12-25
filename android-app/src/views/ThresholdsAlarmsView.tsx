@@ -32,6 +32,7 @@ export function ThresholdsAlarmsView({
   const [band, setBand] = useState('');
   const [active, setActive] = useState(true);
   const [validation, setValidation] = useState('');
+  const [selectedAlarm, setSelectedAlarm] = useState<Alarm | null>(null);
 
   const nodes = detail?.nodes ?? instrument?.nodes ?? [];
   const nodeKey = nodes.map((n) => n.deviceId).join(',');
@@ -67,6 +68,9 @@ export function ThresholdsAlarmsView({
         const mergedThresholds = results.flatMap((r) => r.thresholds);
         setAlarms(mergedAlarms);
         setThresholds(mergedThresholds);
+        setSelectedAlarm((prev) =>
+          prev ? (mergedAlarms.find((a) => a.alarmId === prev.alarmId) ?? prev) : null,
+        );
         onUpdate();
       } catch {
         setMessage('同步失败，请检查服务器连接');
@@ -82,6 +86,7 @@ export function ThresholdsAlarmsView({
   useEffect(() => {
     setMessage('');
     setEditKey('');
+    setSelectedAlarm(null);
     void load(filter);
   }, [nodeKey, filter, load]);
 
@@ -157,7 +162,16 @@ export function ThresholdsAlarmsView({
   };
 
   const stateLabel = (state: string) =>
-    state === 'open' ? '活跃' : state === 'acked' ? '已确认' : state === 'resolved' ? '已恢复' : '全部';
+    state === 'open' ? '活跃未处理' : state === 'acked' ? '已确认处置' : state === 'resolved' ? '已自动恢复' : '全部';
+
+  const thresholdRangeText = (alarm: Alarm) => {
+    const lo = alarm.thresholdLow ?? null;
+    const hi = alarm.thresholdHigh ?? null;
+    if (lo === null && hi === null) return '未配置限值';
+    if (lo !== null && hi !== null) return `${lo} ~ ${hi}`;
+    if (hi !== null) return `上限 ≤ ${hi}`;
+    return `下限 ≥ ${lo}`;
+  };
 
   if (!instrument) {
     return (
@@ -295,7 +309,7 @@ export function ThresholdsAlarmsView({
               }
             }}
           >
-            {stateLabel(key)}
+            {key === 'all' ? '全部' : key === 'open' ? '活跃' : key === 'acked' ? '已确认' : '已恢复'}
           </button>
         ))}
       </div>
@@ -305,10 +319,17 @@ export function ThresholdsAlarmsView({
       )}
 
       {alarms.map((alarm) => (
-        <article className={`card stack-10 alarm-card alarm-${alarm.state}`} key={alarm.alarmId}>
+        <article
+          className={`card stack-10 alarm-card alarm-clickable alarm-${alarm.state}`}
+          key={alarm.alarmId}
+          onClick={() => setSelectedAlarm(alarm)}
+        >
           <div className="card-head">
             <div className="inline-head">
               <span className="card-title">{sensorName(alarm.sensorKey)}</span>
+              <Chip tone={alarm.severity === 'critical' ? 'critical' : 'warn'}>
+                {alarm.severity.toUpperCase()}
+              </Chip>
               <Chip tone="muted">{alarm.deviceId}</Chip>
             </div>
             <div className="inline-head">
@@ -317,25 +338,26 @@ export function ThresholdsAlarmsView({
             </div>
           </div>
           <p className="alarm-msg">{alarm.message}</p>
-          <p className="hint-text">
-            {alarm.severity.toUpperCase()} · 触发值 {alarm.triggerValue}
+          <p className="hint-text tabular-nums">
+            触发值 <b>{alarm.triggerValue}</b> · 阈值 {thresholdRangeText(alarm)} · 点击查看详情 ›
           </p>
           <hr className="divider" />
-          <p className="hint-text">首次 {formatBeijingTime(alarm.openedAt)}</p>
-          <p className="hint-text">最近 {formatBeijingTime(alarm.lastSeenAt)}</p>
-          {alarm.closedAt && <p className="hint-text">恢复 {formatBeijingTime(alarm.closedAt)}</p>}
-          {alarm.state === 'open' && !readOnly && (
-            <div>
+          <div className="alarm-foot">
+            <span className="hint-text tabular-nums">最近 {formatBeijingTime(alarm.lastSeenAt)}</span>
+            {alarm.state === 'open' && !readOnly && (
               <button
                 type="button"
-                className="btn btn-tint"
+                className="btn btn-tint btn-sm"
                 disabled={busy}
-                onClick={() => void ack(alarm.alarmId)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void ack(alarm.alarmId);
+                }}
               >
                 确认 Ack
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </article>
       ))}
     </section>
@@ -360,7 +382,7 @@ export function ThresholdsAlarmsView({
         </button>
       </div>
 
-      {readOnly && <div className="hint-text">只读权限（Viewer）：可查看所有告警与规则，暂不可修改或确认。</div>}
+      {readOnly && <div className="hint-text">只读权限（Viewer）：可查看告警详情与规则，暂不可修改或确认。</div>}
 
       {message && (
         <div>
@@ -372,6 +394,101 @@ export function ThresholdsAlarmsView({
         <div className="col-rules">{rulesSection}</div>
         <div className="col-alarms">{alarmsSection}</div>
       </div>
+
+      {selectedAlarm && (
+        <div className="modal-backdrop" onClick={() => setSelectedAlarm(null)}>
+          <section
+            className="modal-card order-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label="告警详情"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={`modal-pill tone-${selectedAlarm.severity === 'critical' ? 'critical' : 'warn'}`} />
+            <div className="card-head">
+              <h2 className="modal-title">
+                告警详情 #{selectedAlarm.alarmId}
+              </h2>
+              <Chip tone={selectedAlarm.severity === 'critical' ? 'critical' : 'warn'}>
+                {selectedAlarm.severity.toUpperCase()}
+              </Chip>
+            </div>
+            <p className="alarm-msg">{selectedAlarm.message}</p>
+
+            <div className="export-stats">
+              <div className="kpi-card">
+                <div className="kpi-label">触发值</div>
+                <div className="kpi-val text-critical tabular-nums">{selectedAlarm.triggerValue}</div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-label">生效阈值区间</div>
+                <div className="kpi-val text-primary tabular-nums">{thresholdRangeText(selectedAlarm)}</div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-label">处置状态</div>
+                <div className={`kpi-val state-${selectedAlarm.state}`}>{stateLabel(selectedAlarm.state)}</div>
+              </div>
+            </div>
+
+            <div className="cred-box">
+              <div className="cred-row">
+                <span>所属节点</span>
+                <strong className="mono">
+                  {selectedAlarm.deviceName || nodeKindLabel(selectedAlarm.nodeKind)} ({selectedAlarm.deviceId})
+                </strong>
+              </div>
+              <div className="cred-row">
+                <span>传感器 / 阈值版本</span>
+                <strong>
+                  {sensorName(selectedAlarm.sensorKey)} ({selectedAlarm.sensorKey}) · v{selectedAlarm.thresholdVersion}
+                </strong>
+              </div>
+              <div className="cred-row">
+                <span>累计触发次数</span>
+                <strong>{selectedAlarm.occurrenceCount} 次</strong>
+              </div>
+              <div className="cred-row">
+                <span>触发样本 sampleId</span>
+                <strong className="mono">{selectedAlarm.sampleId || '--'}</strong>
+              </div>
+              <div className="cred-row">
+                <span>首次触发（北京时间）</span>
+                <strong className="tabular-nums">{formatBeijingTime(selectedAlarm.openedAt)}</strong>
+              </div>
+              <div className="cred-row">
+                <span>最近持续（北京时间）</span>
+                <strong className="tabular-nums">{formatBeijingTime(selectedAlarm.lastSeenAt)}</strong>
+              </div>
+              {selectedAlarm.closedAt && (
+                <div className="cred-row">
+                  <span>恢复时间（北京时间）</span>
+                  <strong className="tabular-nums">{formatBeijingTime(selectedAlarm.closedAt)}</strong>
+                </div>
+              )}
+            </div>
+
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-modal-cancel"
+                onClick={() => setSelectedAlarm(null)}
+              >
+                关闭
+              </button>
+              {selectedAlarm.state === 'open' && !readOnly && (
+                <button
+                  type="button"
+                  className="btn-modal-confirm tone-primary"
+                  disabled={busy}
+                  onClick={() => void ack(selectedAlarm.alarmId)}
+                >
+                  {busy ? '处理中…' : '确认处置 Ack'}
+                </button>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

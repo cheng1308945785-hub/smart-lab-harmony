@@ -2,6 +2,7 @@ import { Threshold, ThresholdUpdate, Alarm, InstrumentDetail, InstrumentNode } f
 import { fetchThresholds, updateThreshold, fetchAlarms, ackAlarm, HttpClientError } from '../services/HttpClient';
 import { formatBeijingTime } from '../common/config';
 import { THEME, Chip, sensorName, nodeKindLabel, roleLabel } from '../common/theme';
+import { modalBackdropTransition, modalCardTransition } from '../common/motion';
 
 interface BoundThreshold {
   deviceId: string;
@@ -29,6 +30,7 @@ export struct ThresholdsAlarmsView {
   @State active: boolean = true;
   @State validation: string = '';
   @State split: boolean = false;
+  @State selectedAlarm: Alarm | null = null;
   private lastSig: string = '';
 
   aboutToAppear(): void {
@@ -45,6 +47,15 @@ export struct ThresholdsAlarmsView {
 
   private isReadOnly(): boolean {
     return (this.detail?.myRole ?? 'viewer') === 'viewer';
+  }
+
+  private thresholdRangeText(alarm: Alarm): string {
+    const lo: number | null = alarm.thresholdLow !== undefined ? alarm.thresholdLow : null;
+    const hi: number | null = alarm.thresholdHigh !== undefined ? alarm.thresholdHigh : null;
+    if (lo === null && hi === null) return '未配置限值';
+    if (lo !== null && hi !== null) return `${lo} ~ ${hi}`;
+    if (hi !== null) return `上限 ≤ ${hi}`;
+    return `下限 ≥ ${lo}`;
   }
 
   private async load(force: boolean): Promise<void> {
@@ -77,6 +88,10 @@ export struct ThresholdsAlarmsView {
       mergedAlarms.sort((a: Alarm, b: Alarm) => Date.parse(b.openedAt) - Date.parse(a.openedAt));
       this.alarms = mergedAlarms;
       this.thresholds = mergedRules;
+      if (this.selectedAlarm !== null) {
+        const found: Alarm | undefined = mergedAlarms.find((a: Alarm) => a.alarmId === this.selectedAlarm?.alarmId);
+        if (found !== undefined) this.selectedAlarm = found;
+      }
       this.onUpdate();
     } catch (error) {
       this.message = '同步失败，请检查服务器连接';
@@ -151,6 +166,13 @@ export struct ThresholdsAlarmsView {
   }
 
   private label(state: string): string {
+    if (state === 'open') return '活跃未处理';
+    if (state === 'acked') return '已确认处置';
+    if (state === 'resolved') return '已自动恢复';
+    return '全部';
+  }
+
+  private shortLabel(state: string): string {
     if (state === 'open') return '活跃';
     if (state === 'acked') return '已确认';
     if (state === 'resolved') return '已恢复';
@@ -224,8 +246,8 @@ export struct ThresholdsAlarmsView {
           if (this.editKey === `${item.deviceId}:${item.rule.sensorKey}`) {
             this.editor(item)
           }
-        }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card)
-          .shadow(THEME.shadow).alignItems(HorizontalAlign.Start)
+        }.width('100%').padding(20).backgroundColor(THEME.surface).border({ width: 1, color: THEME.line })
+          .borderRadius(THEME.card).shadow(THEME.shadow).alignItems(HorizontalAlign.Start)
       }, (item: BoundThreshold) => `${item.deviceId}:${item.rule.sensorKey}:${item.rule.version}`)
     }.width('100%').alignItems(HorizontalAlign.Start)
   }
@@ -235,7 +257,7 @@ export struct ThresholdsAlarmsView {
     Column({ space: 12 }) {
       Row() {
         ForEach(['all', 'open', 'acked', 'resolved'], (key: string) => {
-          Button(this.label(key)).layoutWeight(1).height(36).padding(0).fontSize(13).borderRadius(11)
+          Button(this.shortLabel(key)).layoutWeight(1).height(36).padding(0).fontSize(13).borderRadius(11)
             .backgroundColor(this.filter === key ? THEME.surface : Color.Transparent)
             .fontColor(this.filter === key ? THEME.ink : THEME.secondary)
             .onClick(() => {
@@ -256,50 +278,114 @@ export struct ThresholdsAlarmsView {
         Column({ space: 10 }) {
           Row({ space: 8 }) {
             Text(sensorName(alarm.sensorKey)).fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+            Chip(alarm.severity.toUpperCase(), alarm.severity === 'critical' ? THEME.critical : THEME.warn,
+              alarm.severity === 'critical' ? THEME.criticalTint : THEME.warnTint)
             Chip(alarm.deviceId, THEME.secondary, THEME.muted)
             Blank()
-            Text(this.label(alarm.state)).fontSize(13).fontColor(this.color(alarm.state))
+            Text(this.shortLabel(alarm.state)).fontSize(13).fontColor(this.color(alarm.state))
             Chip('×' + alarm.occurrenceCount, this.color(alarm.state), THEME.muted)
           }.width('100%')
           Text(alarm.message).fontSize(15).fontColor(THEME.ink)
-          Text(alarm.severity.toUpperCase() + '   ·   触发值 ' + alarm.triggerValue).fontSize(13).fontColor(THEME.secondary)
+          Text(`触发值 ${alarm.triggerValue}  ·  阈值 ${this.thresholdRangeText(alarm)}  ·  点击查看详情 ›`)
+            .fontSize(13).fontColor(THEME.secondary)
           Divider().color(THEME.line)
-          Text('首次  ' + formatBeijingTime(alarm.openedAt)).fontSize(13).fontColor(THEME.secondary)
-          Text('最近  ' + formatBeijingTime(alarm.lastSeenAt)).fontSize(13).fontColor(THEME.secondary)
-          if (alarm.closedAt) {
-            Text('恢复  ' + formatBeijingTime(alarm.closedAt)).fontSize(13).fontColor(THEME.secondary)
-          }
-          if (alarm.state === 'open' && !this.isReadOnly()) {
-            Button('确认 Ack').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint)
-              .enabled(!this.busy).onClick(() => { this.ack(alarm.alarmId); })
-          }
+          Row() {
+            Text('最近  ' + formatBeijingTime(alarm.lastSeenAt)).fontSize(12).fontColor(THEME.secondary).layoutWeight(1)
+            if (alarm.state === 'open' && !this.isReadOnly()) {
+              Button('确认 Ack').height(34).fontSize(13).fontColor(THEME.primary).backgroundColor(THEME.tint)
+                .enabled(!this.busy).onClick(() => { this.ack(alarm.alarmId); })
+            }
+          }.width('100%')
         }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card)
           .shadow(THEME.shadow).alignItems(HorizontalAlign.Start).borderWidth({ left: 4 }).borderColor(this.color(alarm.state))
+          .onClick(() => { this.selectedAlarm = alarm; })
       }, (alarm: Alarm) => `${alarm.alarmId}:${alarm.state}:${alarm.occurrenceCount}`)
     }.width('100%')
   }
 
-  build() {
-    Scroll() {
-      Column({ space: 16 }) {
+  @Builder
+  alarmDetailModal() {
+    Stack({ alignContent: Alignment.Center }) {
+      Row().width('100%').height('100%').backgroundColor('rgba(15, 23, 42, 0.38)')
+        .transition(modalBackdropTransition()).onClick(() => { this.selectedAlarm = null; })
+      Column({ space: 12 }) {
+        Row().width(36).height(5).borderRadius(THEME.pill)
+          .backgroundColor(this.selectedAlarm?.severity === 'critical' ? THEME.critical : THEME.warn)
         Row() {
-          Column({ space: 5 }) {
-            Text('告警中心').fontSize(27).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
-            Text(`${this.instrumentName || '未选择仪器'}  ·  ${roleLabel(this.detail?.myRole ?? 'viewer')}  ·  北京时间`)
-              .fontSize(13).fontColor(THEME.secondary)
-          }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-          Button('刷新').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint)
-            .enabled(!this.busy && this.editKey.length === 0).onClick(() => { this.load(true); })
+          Text(`告警详情 #${this.selectedAlarm?.alarmId ?? ''}`).fontSize(21).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
+          Chip((this.selectedAlarm?.severity ?? '').toUpperCase(),
+            this.selectedAlarm?.severity === 'critical' ? THEME.critical : THEME.warn,
+            this.selectedAlarm?.severity === 'critical' ? THEME.criticalTint : THEME.warnTint)
         }.width('100%')
-        if (this.message.length > 0) {
-          Chip(this.message, this.failed ? THEME.critical : THEME.safe, this.failed ? THEME.criticalTint : THEME.safeTint)
-        }
-        GridRow({ columns: { sm: 1, lg: 2 }, gutter: 18,
-          breakpoints: { value: ['0vp', '520vp', '760vp'], reference: BreakpointsReference.ComponentSize } }) {
-          GridCol({ order: this.split || this.rulesFirst ? 0 : 1 }) { this.rules() }
-          GridCol({ order: this.split || this.rulesFirst ? 1 : 0 }) { this.center() }
-        }.width('100%').onAreaChange((_old: Area, area: Area) => { this.split = Number(area.width) >= 760; })
-      }.width('100%').padding(20)
-    }.width('100%').height('100%').align(Alignment.Top)
+        Text(this.selectedAlarm?.message ?? '').fontSize(15).fontColor(THEME.ink)
+        Row({ space: 8 }) {
+          Column({ space: 4 }) {
+            Text('触发值').fontSize(11).fontColor(THEME.secondary)
+            Text(String(this.selectedAlarm?.triggerValue ?? '--')).fontSize(18).fontWeight(FontWeight.Bold).fontColor(THEME.critical)
+          }.layoutWeight(1).padding(10).backgroundColor(THEME.canvas).borderRadius(12)
+          Column({ space: 4 }) {
+            Text('生效阈值').fontSize(11).fontColor(THEME.secondary)
+            Text(this.selectedAlarm !== null ? this.thresholdRangeText(this.selectedAlarm) : '--').fontSize(15).fontWeight(FontWeight.Bold).fontColor(THEME.primary)
+          }.layoutWeight(1).padding(10).backgroundColor(THEME.canvas).borderRadius(12)
+          Column({ space: 4 }) {
+            Text('处置状态').fontSize(11).fontColor(THEME.secondary)
+            Text(this.label(this.selectedAlarm?.state ?? '')).fontSize(13).fontWeight(FontWeight.Bold).fontColor(this.color(this.selectedAlarm?.state ?? ''))
+          }.layoutWeight(1).padding(10).backgroundColor(THEME.canvas).borderRadius(12)
+        }.width('100%')
+        Column({ space: 6 }) {
+          Text(`所属节点：${this.selectedAlarm?.deviceName || nodeKindLabel(this.selectedAlarm?.nodeKind)} (${this.selectedAlarm?.deviceId ?? ''})`).fontSize(12).fontColor(THEME.ink)
+          Text(`传感器与阈值版本：${sensorName(this.selectedAlarm?.sensorKey ?? '')} · v${this.selectedAlarm?.thresholdVersion ?? 1}`).fontSize(12).fontColor(THEME.secondary)
+          Text(`累计触发：${this.selectedAlarm?.occurrenceCount ?? 1} 次`).fontSize(12).fontColor(THEME.secondary)
+          Text(`sampleId：${this.selectedAlarm?.sampleId || '--'}`).fontFamily('monospace').fontSize(11).fontColor(THEME.secondary)
+          Text(`首次触发：${formatBeijingTime(this.selectedAlarm?.openedAt ?? null)}`).fontSize(12).fontColor(THEME.secondary)
+          Text(`最近持续：${formatBeijingTime(this.selectedAlarm?.lastSeenAt ?? null)}`).fontSize(12).fontColor(THEME.secondary)
+          if (this.selectedAlarm?.closedAt) {
+            Text(`恢复时间：${formatBeijingTime(this.selectedAlarm?.closedAt ?? null)}`).fontSize(12).fontColor(THEME.safe)
+          }
+        }.width('100%').padding(14).backgroundColor(THEME.muted).borderRadius(14).alignItems(HorizontalAlign.Start)
+        Row({ space: 10 }) {
+          Button('关闭').layoutWeight(1).height(44).borderRadius(THEME.pill)
+            .backgroundColor(THEME.muted).fontColor(THEME.secondary).onClick(() => { this.selectedAlarm = null; })
+          if (this.selectedAlarm?.state === 'open' && !this.isReadOnly()) {
+            Button(this.busy ? '处理中…' : '确认处置 Ack').layoutWeight(1).height(44).borderRadius(THEME.pill)
+              .backgroundColor(THEME.primary).fontColor(THEME.surface).enabled(!this.busy)
+              .onClick(() => {
+                if (this.selectedAlarm !== null) this.ack(this.selectedAlarm.alarmId);
+              })
+          }
+        }.width('100%')
+      }.width('92%').constraintSize({ maxWidth: 480 }).padding(24).alignItems(HorizontalAlign.Start)
+        .backgroundColor(THEME.surface).borderRadius(24).onClick(() => {}).transition(modalCardTransition())
+    }.width('100%').height('100%')
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.Top }) {
+      Scroll() {
+        Column({ space: 16 }) {
+          Row() {
+            Column({ space: 5 }) {
+              Text('告警中心').fontSize(27).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+              Text(`${this.instrumentName || '未选择仪器'}  ·  ${roleLabel(this.detail?.myRole ?? 'viewer')}  ·  北京时间`)
+                .fontSize(13).fontColor(THEME.secondary)
+            }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+            Button('刷新').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint)
+              .enabled(!this.busy && this.editKey.length === 0).onClick(() => { this.load(true); })
+          }.width('100%')
+          if (this.message.length > 0) {
+            Chip(this.message, this.failed ? THEME.critical : THEME.safe, this.failed ? THEME.criticalTint : THEME.safeTint)
+          }
+          GridRow({ columns: { sm: 1, lg: 2 }, gutter: 18,
+            breakpoints: { value: ['0vp', '520vp', '760vp'], reference: BreakpointsReference.ComponentSize } }) {
+            GridCol({ order: this.split || this.rulesFirst ? 0 : 1 }) { this.rules() }
+            GridCol({ order: this.split || this.rulesFirst ? 1 : 0 }) { this.center() }
+          }.width('100%').onAreaChange((_old: Area, area: Area) => { this.split = Number(area.width) >= 760; })
+        }.width('100%').padding(20)
+      }.width('100%').height('100%').align(Alignment.Top)
+
+      if (this.selectedAlarm !== null) {
+        this.alarmDetailModal()
+      }
+    }.width('100%').height('100%')
   }
 }

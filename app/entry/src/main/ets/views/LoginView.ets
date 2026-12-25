@@ -156,12 +156,12 @@ export struct LoginView {
       Text('Smart Lab').fontSize(46).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
       Text('高值实验仪器运行状态监测与告警').fontSize(21).fontColor(THEME.secondary)
       Column({ space: 10 }) {
-        ForEach(['01   感知层   ·   Hi3861 / 移动 MEMS 节点', '02   传输层   ·   MQTT ACL / HTTPS',
-          '03   服务层   ·   API / MySQL 冷热分层', '04   应用层   ·   HarmonyOS / Android'], (item: string) => {
+        ForEach(['01   感知层   ·   Hi3861 环境盒 + 手机 MEMS 声振', '02   传输层   ·   MQTT 主题 ACL + 6 位码秒配',
+          '03   服务层   ·   多租户隔离 + MySQL 冷热分层', '04   应用层   ·   鸿蒙平板 + 桌面卡片 + 安卓协同'], (item: string) => {
           Chip(item, THEME.secondary, THEME.surface)
         })
       }.alignItems(HorizontalAlign.Start)
-      Chip('MatePad 11.5 S   ·   HarmonyOS 26.0.1', THEME.primary, THEME.tint)
+      Chip('MatePad 11.5 S   ·   HarmonyOS 26.0.1 · v2.0', THEME.primary, THEME.tint)
     }.layoutWeight(1).alignItems(HorizontalAlign.Start)
   }
 

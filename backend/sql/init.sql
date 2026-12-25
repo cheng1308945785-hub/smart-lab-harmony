@@ -12,6 +12,12 @@ CREATE TABLE IF NOT EXISTS users (
   PRIMARY KEY (user_id), UNIQUE KEY uq_users_username (username)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS revoked_tokens (
+  jti CHAR(36) NOT NULL PRIMARY KEY,
+  expires_at DATETIME(3) NOT NULL,
+  KEY idx_revoked_expires (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS instruments (
   instrument_id BIGINT NOT NULL AUTO_INCREMENT,
   name VARCHAR(100) NOT NULL,

@@ -28,6 +28,8 @@ export const env = {
   mqttEnabled: process.env.MQTT_ENABLED !== 'false',
   mqttHost: process.env.MQTT_HOST ?? '0.0.0.0',
   mqttPort: intRangeValue('MQTT_PORT', 1883, 1, 65535),
+  publicMqttHost: process.env.PUBLIC_MQTT_HOST ?? 'frp-cat.com',
+  publicMqttPort: intRangeValue('PUBLIC_MQTT_PORT', 44315, 1, 65535),
   dbHost: process.env.DB_HOST ?? '127.0.0.1',
   dbPort: intRangeValue('DB_PORT', 3306, 1, 65535),
   dbUser: process.env.DB_USER ?? 'root',

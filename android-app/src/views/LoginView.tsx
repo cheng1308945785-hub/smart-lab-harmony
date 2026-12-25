@@ -207,12 +207,12 @@ export function LoginView({ onAuthenticated, onEnterSensorNode }: { onAuthentica
           <h1 className="login-brand-title">Smart Lab</h1>
           <p className="login-brand-sub">高值实验仪器运行状态监测与告警</p>
           <div className="hero-chips">
-            <Chip tone="surface">01 感知层 · Hi3861 / 移动 MEMS 节点</Chip>
-            <Chip tone="surface">02 传输层 · MQTT ACL / HTTPS</Chip>
-            <Chip tone="surface">03 服务层 · API / MySQL 冷热分层</Chip>
-            <Chip tone="surface">04 应用层 · HarmonyOS / Android</Chip>
+            <Chip tone="surface">01 感知层 · Hi3861 环境盒 + 手机 MEMS 声振</Chip>
+            <Chip tone="surface">02 传输层 · MQTT 主题 ACL + 6 位码秒配</Chip>
+            <Chip tone="surface">03 服务层 · 多租户隔离 + MySQL 冷热分层</Chip>
+            <Chip tone="surface">04 应用层 · 鸿蒙平板 + 安卓跨生态协同</Chip>
           </div>
-          <Chip tone="primary">Smart Lab Android · 跨生态多端协同</Chip>
+          <Chip tone="primary">Smart Lab v2.0 · 高值仪器监测平台</Chip>
         </div>
 
         <form className="card login-card" onSubmit={(e) => void submit(e)}>

@@ -68,6 +68,36 @@ router.get('/instruments/:instrumentId', auth, wrap(req =>
   instruments.getInstrumentDetail(req.user!.userId, parse(posInt, req.params.instrumentId))
 ));
 
+router.patch('/instruments/:instrumentId', auth, wrap(req => {
+  const instrumentId = parse(posInt, req.params.instrumentId);
+  const body = parse(z.object({
+    name: z.string().trim().min(1).max(100).optional(),
+    location: z.string().trim().max(120).optional()
+  }).refine(value => value.name !== undefined || value.location !== undefined), req.body);
+  return instruments.updateInstrument(req.user!.userId, instrumentId, body, req.traceId);
+}));
+
+router.get('/instruments/:instrumentId/export', auth, async (req, res, next) => {
+  try {
+    const instrumentId = parse(posInt, req.params.instrumentId);
+    const query = parse(z.object({
+      format: z.enum(['csv', 'json']).default('csv'),
+      days: z.coerce.number().int().min(1).max(90).default(7)
+    }), req.query);
+    const report = await instruments.exportInstrumentReport(req.user!.userId, instrumentId, query.days);
+    if (query.format === 'json') {
+      sendOk(res, 200, report);
+      return;
+    }
+    res.status(200);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${report.filename}"; filename*=UTF-8''${encodeURIComponent(report.filename)}`);
+    res.send(report.csv);
+  } catch (e) {
+    next(e);
+  }
+});
+
 router.delete('/instruments/:instrumentId', auth, wrap(req =>
   instruments.deleteInstrument(req.user!.userId, parse(posInt, req.params.instrumentId), req.traceId)
 ));

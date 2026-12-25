@@ -110,7 +110,7 @@ export async function health() {
     mode: 'mysql',
     db: 'up',
     uptimeSec: Math.floor(process.uptime()),
-    mqtt: { enabled: env.mqttEnabled, ...getMqttStatus() }
+    mqtt: { enabled: env.mqttEnabled, ...getMqttStatus(), publicEndpoint: `${env.publicMqttHost}:${env.publicMqttPort}` }
   };
 }
 
@@ -148,7 +148,7 @@ export async function loginUser(username: string, password: string) {
 }
 
 export async function logoutToken(token: string) {
-  revoke(token);
+  await revoke(token);
 }
 
 export async function getUserById(id: number) {
@@ -432,38 +432,45 @@ export async function listAlarms(
 ) {
   const p: string[] = [];
   let s =
-    `SELECT alarm_id alarmId, device_id deviceId, sensor_key sensorKey, sample_id sampleId,
-       threshold_version thresholdVersion, severity, state, trigger_value triggerValue, message,
-       opened_at openedAt, last_seen_at lastSeenAt, closed_at closedAt,
-       occurrence_count occurrenceCount
-     FROM alarms
+    `SELECT a.alarm_id alarmId, a.device_id deviceId, a.sensor_key sensorKey, a.sample_id sampleId,
+       a.threshold_version thresholdVersion, a.severity, a.state, a.trigger_value triggerValue, a.message,
+       a.opened_at openedAt, a.last_seen_at lastSeenAt, a.closed_at closedAt,
+       a.occurrence_count occurrenceCount, t.low_value thresholdLow, t.high_value thresholdHigh,
+       d.node_kind nodeKind, d.name deviceName
+     FROM alarms a
+     LEFT JOIN thresholds t ON t.device_id=a.device_id AND t.sensor_key=a.sensor_key
+     LEFT JOIN devices d ON d.device_id=a.device_id
      WHERE 1=1`;
   if (q.deviceId) {
     await assertDeviceRole(userId, q.deviceId, 'viewer');
-    s += ' AND device_id=?';
+    s += ' AND a.device_id=?';
     p.push(q.deviceId);
   } else {
     const allowed = await getAccessibleDeviceIds(userId);
     if (allowed.length === 0) return [];
-    s += ` AND device_id IN (${allowed.map(() => '?').join(',')})`;
+    s += ` AND a.device_id IN (${allowed.map(() => '?').join(',')})`;
     p.push(...allowed);
   }
   if (q.state) {
-    s += ' AND state=?';
+    s += ' AND a.state=?';
     p.push(q.state);
   }
   if (q.from) {
-    s += ' AND opened_at>=?';
+    s += ' AND a.opened_at>=?';
     p.push(toUtcMysqlDateTime(new Date(q.from)));
   }
   if (q.to) {
-    s += ' AND opened_at<=?';
+    s += ' AND a.opened_at<=?';
     p.push(toUtcMysqlDateTime(new Date(q.to)));
   }
-  s += ' ORDER BY opened_at DESC LIMIT 200';
+  s += ' ORDER BY a.opened_at DESC LIMIT 200';
   const [r] = await pool.execute<mysql.RowDataPacket[]>(s, p);
   return r.map((x) => ({
     ...x,
+    thresholdLow: x.thresholdLow === null ? null : Number(x.thresholdLow),
+    thresholdHigh: x.thresholdHigh === null ? null : Number(x.thresholdHigh),
+    nodeKind: x.nodeKind ?? null,
+    deviceName: x.deviceName ?? null,
     openedAt: new Date(x.openedAt).toISOString(),
     lastSeenAt: new Date(x.lastSeenAt).toISOString(),
     closedAt: x.closedAt ? new Date(x.closedAt).toISOString() : null
@@ -665,6 +672,7 @@ export async function sweepMaintenance() {
      SET status='offline'
      WHERE status='online'
      AND last_seen_at<DATE_SUB(UTC_TIMESTAMP(3), INTERVAL ? SECOND)`, [env.heartbeatTimeoutSec]);
+  await pool.execute('DELETE FROM revoked_tokens WHERE expires_at<=UTC_TIMESTAMP(3)');
   await pool.execute(
     `UPDATE commands
      SET status='expired'

@@ -1,13 +1,16 @@
+import { formBindingData, formProvider } from '@kit.FormKit';
 import { SmartModal, ModalRequest, ModalSpec } from '../components/SmartModal';
 import { FAST_ANIM, SPRING_ANIM, pressScale, touchKey, opacityForPress,
   sceneTransition, tabPageTransition, bannerSlideTransition } from '../common/motion';
 import { getAccessToken, clearAuth, getUserProfile, formatBeijingTime,
   getRefreshIntervalMs, setRefreshIntervalMs, formatRefreshSeconds,
-  getInstrumentOrder, setInstrumentOrder, sortInstrumentsByOrder } from '../common/config';
+  getInstrumentOrder, setInstrumentOrder, sortInstrumentsByOrder,
+  saveWidgetSummary, getWidgetFormIds, saveCsvToSandbox, copyTextToPasteboard } from '../common/config';
 import { THEME, NAV_TABS, NavTabItem, BrandMark, Chip, roleLabel, nodeKindLabel } from '../common/theme';
 import { setUnauthorizedHandler, checkHealth, logout, fetchInstruments,
-  fetchInstrumentDetail, deleteInstrument, fetchHistory, HttpClientError } from '../services/HttpClient';
-import { User, InstrumentSummary, InstrumentDetail, InstrumentNode, TelemetryPoint, InstrumentSnapshot } from '../models/types';
+  fetchInstrumentDetail, deleteInstrument, exportInstrumentReport, fetchHistory, HttpClientError } from '../services/HttpClient';
+import { User, InstrumentSummary, InstrumentDetail, InstrumentNode, InstrumentReading,
+  TelemetryPoint, InstrumentSnapshot, WidgetSummaryData } from '../models/types';
 import { LoginView, ServerPanel } from '../views/LoginView';
 import { DashboardView } from '../views/DashboardView';
 import { ControlView } from '../views/ControlView';
@@ -32,6 +35,7 @@ struct AccountView {
   @State busy: boolean = false;
   @State pressed: string = '';
   @State customSeconds: string = formatRefreshSeconds(getRefreshIntervalMs());
+  @State exportNotice: string = '';
   onOpenModal: ModalRequest = () => {};
   private user: User | null = getUserProfile();
 
@@ -62,6 +66,23 @@ struct AccountView {
     ).join(' / ');
   }
 
+  private async quickExport(inst: InstrumentSummary): Promise<void> {
+    this.busy = true;
+    this.exportNotice = '';
+    try {
+      const res = await exportInstrumentReport(inst.instrumentId, 7);
+      if (res.data !== null) {
+        const saved: string = saveCsvToSandbox(res.data.filename, res.data.csv);
+        copyTextToPasteboard(res.data.csv);
+        this.exportNotice = `已导出 ${res.data.filename}（已复制剪贴板${saved.length > 0 ? '并落盘沙箱' : ''}）`;
+      }
+    } catch (error) {
+      this.exportNotice = error instanceof HttpClientError ? error.apiError.message : '导出失败';
+    } finally {
+      this.busy = false;
+    }
+  }
+
   private async signOut(): Promise<void> {
     this.busy = true;
     try {
@@ -86,18 +107,20 @@ struct AccountView {
             Text('@' + (this.user?.username ?? '--')).fontSize(13).fontColor(THEME.secondary)
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
           Chip(this.user?.role ?? '--', THEME.primary, THEME.tint)
-        }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card).shadow(THEME.shadow)
+        }.width('100%').padding(20).backgroundColor(THEME.surface).border({ width: 1, color: THEME.line })
+          .borderRadius(THEME.card).shadow(THEME.shadow)
 
         Column() {
           ServerPanel({ signedIn: true, onOpenModal: this.onOpenModal })
-        }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card).shadow(THEME.shadow)
+        }.width('100%').padding(20).backgroundColor(THEME.surface).border({ width: 1, color: THEME.line })
+          .borderRadius(THEME.card).shadow(THEME.shadow)
 
         Column({ space: 12 }) {
           Row() {
             Text('数据刷新频率').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
             Chip(`当前 ${formatRefreshSeconds(this.refreshIntervalMs)} 秒`, THEME.primary, THEME.tint)
           }.width('100%')
-          Text('选中高值仪器后将在后台持续保活刷新，切换标签页回概览无需重读。').fontSize(13).fontColor(THEME.secondary)
+          Text('选中高值仪器后持续保活刷新并同步桌面服务卡片，切标签回概览零闪白。').fontSize(13).fontColor(THEME.secondary)
           Row({ space: 8 }) {
             ForEach(REFRESH_PRESETS, (ms: number) => {
               Button(formatRefreshSeconds(ms) + '秒')
@@ -125,12 +148,12 @@ struct AccountView {
                 }
               })
           }.width('100%')
-        }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card)
-          .shadow(THEME.shadow).alignItems(HorizontalAlign.Start)
+        }.width('100%').padding(20).backgroundColor(THEME.surface).border({ width: 1, color: THEME.line })
+          .borderRadius(THEME.card).shadow(THEME.shadow).alignItems(HorizontalAlign.Start)
 
         Column({ space: 14 }) {
           Row({ space: 8 }) {
-            Text(`我的高值仪器与机床（${this.instruments.length}）`).fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
+            Text(`我的高值仪器与报表导出（${this.instruments.length}）`).fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
             if (this.instruments.length > 1) {
               Button('恢复默认').height(36).fontSize(13).fontColor(THEME.secondary).backgroundColor(THEME.muted)
                 .onClick(() => { this.onSetInstrumentOrder([]); })
@@ -138,7 +161,10 @@ struct AccountView {
             Button('刷新').height(36).fontSize(13).fontColor(THEME.primary).backgroundColor(THEME.tint)
               .onClick(() => { this.onRefresh(); })
           }.width('100%')
-          Text('Hi3861V100 + Android MEMS / 多租户隔离 / MySQL 8.0 / HarmonyOS').fontSize(13).fontColor(THEME.secondary)
+          Text('Hi3861V100 + Android MEMS / 多租户隔离 / MySQL 8.0 / 桌面服务卡片').fontSize(13).fontColor(THEME.secondary)
+          if (this.exportNotice.length > 0) {
+            Chip(this.exportNotice, THEME.safe, THEME.safeTint)
+          }
           if (this.instruments.length === 0) {
             Text('当前账号尚未创建或受邀任何高值仪器。').fontSize(13).fontColor(THEME.secondary)
           }
@@ -158,9 +184,12 @@ struct AccountView {
                   inst.overallStatus === 'alarm' ? THEME.criticalTint : (inst.overallStatus === 'online' ? THEME.safeTint : THEME.muted))
               }.width('100%')
               Row({ space: 8 }) {
+                Button('↓ 导出 CSV').height(32).fontSize(12).padding({ left: 10, right: 10 })
+                  .backgroundColor(THEME.tint).fontColor(THEME.primary).enabled(!this.busy)
+                  .onClick(() => { this.quickExport(inst); })
                 if (this.instruments.length > 1) {
                   Button('置顶').height(32).fontSize(12).padding({ left: 10, right: 10 })
-                    .backgroundColor(THEME.tint).fontColor(THEME.primary).enabled(index > 0)
+                    .backgroundColor(THEME.muted).fontColor(THEME.secondary).enabled(index > 0)
                     .onClick(() => { this.pinTop(inst.instrumentId); })
                   Button('↑').height(32).fontSize(12).padding({ left: 10, right: 10 })
                     .backgroundColor(THEME.muted).fontColor(THEME.secondary).enabled(index > 0)
@@ -185,8 +214,8 @@ struct AccountView {
               }.width('100%')
             }.width('100%').alignItems(HorizontalAlign.Start)
           }, (inst: InstrumentSummary, index: number) => `${inst.instrumentId}:${inst.overallStatus}:${index}`)
-        }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card)
-          .shadow(THEME.shadow).alignItems(HorizontalAlign.Start)
+        }.width('100%').padding(20).backgroundColor(THEME.surface).border({ width: 1, color: THEME.line })
+          .borderRadius(THEME.card).shadow(THEME.shadow).alignItems(HorizontalAlign.Start)
 
         Button('退出当前登录').width('100%').height(50).borderRadius(THEME.inner)
           .fontColor(THEME.critical).backgroundColor(THEME.criticalTint).enabled(!this.busy)
@@ -195,7 +224,7 @@ struct AccountView {
           .onClick(() => {
             this.onOpenModal({
               title: '退出当前登录？',
-              message: '退出后需重新登录才能查看和控制高值仪器。',
+              message: '将仅注销本机当前会话令牌，不影响其他设备在线。',
               confirmText: '退出登录',
               cancelText: '取消',
               tone: 'critical'
@@ -211,6 +240,7 @@ struct AccountView {
 struct Index {
   @StorageLink('authState') @Watch('sessionChanged') authState: string =
     getAccessToken().length > 0 ? 'authenticated' : 'unauthenticated';
+  @StorageLink('pendingWidgetTab') @Watch('widgetRouteChanged') pendingWidgetTab: string = '';
   @StorageProp('appInForeground') foreground: boolean = true;
   @StorageProp('networkOffline') @Watch('networkChanged') networkOffline: boolean = false;
   @StorageProp('networkRetryCount') networkRetryCount: number = 0;
@@ -249,6 +279,7 @@ struct Index {
     this.instrumentOrder = getInstrumentOrder();
     if (this.networkOffline) this.scheduleProbe();
     setUnauthorizedHandler(() => { this.authState = 'unauthenticated'; });
+    this.widgetRouteChanged();
     if (this.authState === 'authenticated') {
       this.fullPoll();
       this.restartPolling();
@@ -259,6 +290,15 @@ struct Index {
     this.disposed = true;
     clearTimeout(this.retryTimer);
     clearInterval(this.timer);
+  }
+
+  widgetRouteChanged(): void {
+    if (this.pendingWidgetTab.length === 0) return;
+    const target: string = this.pendingWidgetTab;
+    this.pendingWidgetTab = '';
+    if (this.authState === 'authenticated') {
+      this.onNavigateTab(target);
+    }
   }
 
   networkChanged(): void {
@@ -355,6 +395,39 @@ struct Index {
     this.instruments = sortInstrumentsByOrder(this.rawInstruments, order);
   }
 
+  private pushWidgetSnapshot(detail: InstrumentDetail, updatedTime: string): void {
+    const findVal = (key: string): InstrumentReading | undefined =>
+      detail.latestReadings.find((r: InstrumentReading) => r.sensorKey === key);
+    const t: InstrumentReading | undefined = findVal('temp');
+    const h: InstrumentReading | undefined = findVal('humi');
+    const v: InstrumentReading | undefined = findVal('vib');
+    const n: InstrumentReading | undefined = findVal('noise');
+    const statusText: string = detail.overallStatus === 'alarm' ? '告警中'
+      : (detail.overallStatus === 'online' ? '在线运行' : '离线');
+    const summary: WidgetSummaryData = {
+      instrumentId: detail.instrumentId,
+      instrumentName: detail.name,
+      location: detail.location || 'Smart Lab 高值仪器',
+      overallStatus: detail.overallStatus,
+      statusText,
+      tempText: t !== undefined ? `${t.value.toFixed(1)}℃` : '--',
+      humiText: h !== undefined ? `${h.value.toFixed(0)}%` : '--',
+      vibText: v !== undefined ? `${v.value.toFixed(2)}` : '--',
+      noiseText: n !== undefined ? `${Math.round(n.value)}dB` : '--',
+      openAlarmCount: detail.openAlarms.length,
+      updatedAt: updatedTime
+    };
+    saveWidgetSummary(summary);
+    const formIds: string[] = getWidgetFormIds();
+    for (let i = 0; i < formIds.length; i++) {
+      try {
+        formProvider.updateForm(formIds[i], formBindingData.createFormBindingData(summary as Object)).catch(() => {});
+      } catch (error) {
+        // ignore detached card error
+      }
+    }
+  }
+
   private async fullPoll(): Promise<void> {
     if (this.networkOffline || this.authState !== 'authenticated') return;
     await this.loadInstruments();
@@ -424,11 +497,12 @@ struct Index {
         }
       }
 
+      const updatedTime: string = formatBeijingTime(new Date().toISOString()).slice(-8);
       const snap: InstrumentSnapshot = {
         detail,
         points: nextPoints,
         trendSensorKey,
-        updated: formatBeijingTime(new Date().toISOString()).slice(-8),
+        updated: updatedTime,
         error: '',
         chartError: nextChartError
       };
@@ -437,6 +511,7 @@ struct Index {
         this.currentSnapshot = snap;
         this.openAlarmCount = detail.openAlarms.length;
         this.pollingNow = false;
+        this.pushWidgetSnapshot(detail, updatedTime);
       }
     } catch (error) {
       const errSnap: InstrumentSnapshot = {
@@ -487,7 +562,7 @@ struct Index {
       await this.fullPoll();
     } catch (error) {
       if (error instanceof HttpClientError) {
-        // swallow or keep existing
+        // swallow
       }
     }
   }

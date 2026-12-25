@@ -7,10 +7,11 @@ import {
   nodeKindLabel,
   roleLabel,
 } from '../config';
-import { HttpClientError, logout } from '../services/httpClient';
+import { exportInstrumentReport, HttpClientError, logout } from '../services/httpClient';
 import { Chip } from '../components/Icons';
 import { ServerPanel } from './LoginView';
-import type { InstrumentSummary, ModalRequest } from '../types';
+import { triggerCsvDownload } from './DashboardView';
+import type { InstrumentExportReport, InstrumentSummary, ModalRequest } from '../types';
 
 export function AccountView({
   selectedInstrumentId,
@@ -35,8 +36,10 @@ export function AccountView({
 }) {
   const user = getUserProfile();
   const [busy, setBusy] = useState(false);
-  const [deleteErr, setDeleteErr] = useState('');
+  const [statusErr, setStatusErr] = useState('');
   const [customSeconds, setCustomSeconds] = useState(formatRefreshSeconds(refreshIntervalMs));
+  const [exportReport, setExportReport] = useState<InstrumentExportReport | null>(null);
+  const [copiedCsv, setCopiedCsv] = useState(false);
 
   const signOut = async () => {
     setBusy(true);
@@ -57,6 +60,30 @@ export function AccountView({
     onSetInstrumentOrder(next.map((item) => item.instrumentId));
   };
 
+  const handleExport = async (instrumentId: number) => {
+    setBusy(true);
+    setStatusErr('');
+    try {
+      const res = await exportInstrumentReport(instrumentId, 7);
+      if (res.data) setExportReport(res.data);
+    } catch (err) {
+      setStatusErr(err instanceof HttpClientError ? err.apiError.message : '导出报表失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copyCsv = async () => {
+    if (!exportReport) return;
+    try {
+      await navigator.clipboard.writeText(exportReport.csv);
+      setCopiedCsv(true);
+      window.setTimeout(() => setCopiedCsv(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
   const requestDelete = (inst: InstrumentSummary) => {
     onOpenModal(
       {
@@ -69,11 +96,11 @@ export function AccountView({
       () => {
         void (async () => {
           setBusy(true);
-          setDeleteErr('');
+          setStatusErr('');
           try {
             await onDeleteInstrument(inst.instrumentId);
           } catch (err) {
-            setDeleteErr(err instanceof HttpClientError ? err.apiError.message : '删除失败');
+            setStatusErr(err instanceof HttpClientError ? err.apiError.message : '删除失败');
           } finally {
             setBusy(false);
           }
@@ -98,21 +125,21 @@ export function AccountView({
       <article className="card stack-12">
         <ServerPanel signedIn onOpenModal={onOpenModal} onServerSwitched={onSignedOut} />
         <button type="button" className="btn btn-tint btn-lg full" onClick={onEnterSensorNode}>
-          切换为边缘传感节点模式（手机当传感器 / 6位码配对）
+          切换为边缘传感节点模式（手机当传感器 / 6位码配对 / 断网续传）
         </button>
       </article>
 
       <article className="card stack-14">
         <div className="card-head">
-          <h2 className="card-title">我的高值仪器与机床（{instruments.length}）</h2>
+          <h2 className="card-title">我的高值仪器与报表导出（{instruments.length}）</h2>
           {instruments.length > 1 && (
             <button type="button" className="btn btn-muted btn-sm" onClick={() => onSetInstrumentOrder([])}>
               恢复默认
             </button>
           )}
         </div>
-        <p className="hint-text">Hi3861V100 + Android MEMS / 多租户隔离 / MySQL 8.0 / HarmonyOS & Android</p>
-        {deleteErr && <div className="error-line">{deleteErr}</div>}
+        <p className="hint-text">Hi3861V100 + Android MEMS / 多租户隔离 / MySQL 8.0 / 持久化 JTI 会话</p>
+        {statusErr && <div className="error-line">{statusErr}</div>}
         {instruments.length === 0 ? (
           <p className="hint-text">当前账号尚未创建或受邀任何机床。</p>
         ) : (
@@ -156,6 +183,14 @@ export function AccountView({
                 </Chip>
               </div>
               <div className="order-actions">
+                <button
+                  type="button"
+                  className="btn btn-tint btn-sm"
+                  disabled={busy}
+                  onClick={() => void handleExport(inst.instrumentId)}
+                >
+                  ↓ 导出 CSV
+                </button>
                 {instruments.length > 1 && (
                   <>
                     <button
@@ -258,7 +293,7 @@ export function AccountView({
           onOpenModal(
             {
               title: '退出当前登录？',
-              message: '退出后需要重新登录才能查看和控制仪器。',
+              message: '将仅注销本机当前会话令牌，不影响其他设备在线。',
               confirmText: '退出登录',
               cancelText: '取消',
               tone: 'critical',
@@ -271,6 +306,42 @@ export function AccountView({
       >
         退出当前登录
       </button>
+
+      {exportReport && (
+        <div className="modal-backdrop" onClick={() => setExportReport(null)}>
+          <section
+            className="modal-card order-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label="CSV 报表导出"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-pill tone-primary" />
+            <h2 className="modal-title">巡检数据 CSV 报表</h2>
+            <p className="hint-text">
+              <span className="mono">{exportReport.filename}</span> · 热采样 {exportReport.stats.telemetryCount} · 日聚合 {exportReport.stats.dailyCount} · 告警 {exportReport.stats.alarmCount}
+            </p>
+            <pre className="csv-preview">{exportReport.csv.slice(0, 620)}{exportReport.csv.length > 620 ? '\n…' : ''}</pre>
+            <div className="btn-row">
+              <button type="button" className="btn btn-tint flex-1" onClick={() => void copyCsv()}>
+                {copiedCsv ? '已复制完整 CSV ✓' : '复制完整 CSV'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary flex-1"
+                onClick={() => triggerCsvDownload(exportReport.filename, exportReport.csv)}
+              >
+                下载 .csv 文件
+              </button>
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn-modal-cancel" onClick={() => setExportReport(null)}>
+                关闭
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

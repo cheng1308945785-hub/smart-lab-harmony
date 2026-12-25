@@ -9,6 +9,7 @@ import { env } from '../src/config/env.js';
 import { resetAuthRateLimit } from '../src/middleware/auth.js';
 import { ensureEnterpriseSchema, ensureSeedAdmin, pool } from '../src/db/pool.js';
 import { createApp } from '../src/app.js';
+import { sweepMaintenance } from '../src/services/labService.js';
 import { startMqttBroker, type MqttBroker } from '../src/mqtt/brokerAndBridge.js';
 
 const suffix = randomUUID().slice(0, 8);
@@ -107,6 +108,7 @@ test('M1/M2 REST + Control Mode + Real TCP MQTT (QoS1, Non-Retained Command, LWT
   assert.equal(r.body.data.db, 'up');
   assert.equal(r.body.data.mqtt.running, true);
   assert.equal(r.body.data.mqtt.port, broker.port);
+  assert.equal(r.body.data.mqtt.publicEndpoint, `${env.publicMqttHost}:${env.publicMqttPort}`);
 
   // Register a second tenant user
   r = await request('/api/v1/auth/register', {
@@ -170,6 +172,9 @@ test('M1/M2 REST + Control Mode + Real TCP MQTT (QoS1, Non-Retained Command, LWT
   assert.equal((await request('/api/v1/alarms', { headers: headers() })).body.data.some((x: any) => x.deviceId === deviceId && x.state === 'open'), true);
   r = await request(`/api/v1/alarms?deviceId=${deviceId}`, { headers: headers() });
   const alarmId = r.body.data[0].alarmId;
+  assert.equal(r.body.data[0].thresholdLow, 10);
+  assert.equal(r.body.data[0].thresholdHigh, 32);
+  assert.equal(r.body.data[0].nodeKind, 'hi3861');
   // Foreign user cannot ack or read this alarm
   assert.equal((await request(`/api/v1/alarms/${alarmId}/ack`, { method: 'POST', headers: headers(memberToken) })).status, 403);
   assert.equal((await request(`/api/v1/alarms?deviceId=${deviceId}`, { headers: headers(memberToken) })).status, 403);
@@ -369,6 +374,48 @@ test('Enterprise Multi-Tenant Isolation, 6-Digit Pairing, Provisioning, Unbind &
   const hwToken = hwRes.body.data.deviceToken as string;
   createdDeviceIds.push(hwId);
   assert.match(hwId, /^hw-[0-9a-f]{12}$/);
+  assert.equal(hwRes.body.data.mqttHost, env.publicMqttHost);
+  assert.equal(hwRes.body.data.mqttPort, env.publicMqttPort);
+  assert.equal(hwRes.body.data.mqttEndpoint, `${env.publicMqttHost}:${env.publicMqttPort}`);
+
+  // 4.5 Owner edits instrument name/location + CSV export (raw BOM & JSON envelope + formula injection guard)
+  const edited = await request(`/api/v1/instruments/${memberInstId}`, {
+    method: 'PATCH',
+    headers: headers(memberToken),
+    body: JSON.stringify({ name: `=SUM(1,2)-机床-${suffix}`, location: '精密车间 C303' })
+  });
+  assert.equal(edited.status, 200);
+  assert.equal(edited.body.data.name, `=SUM(1,2)-机床-${suffix}`);
+  assert.equal(edited.body.data.location, '精密车间 C303');
+  assert.equal(
+    (await request(`/api/v1/instruments/${memberInstId}`, {
+      method: 'PATCH',
+      headers: headers(adminToken),
+      body: JSON.stringify({ name: 'hacked' })
+    })).status,
+    403
+  );
+
+  const exportJson = await request(`/api/v1/instruments/${memberInstId}/export?format=json&days=7`, {
+    headers: headers(memberToken)
+  });
+  assert.equal(exportJson.status, 200);
+  assert.ok(exportJson.body.data.csv.startsWith('\uFEFF'));
+  assert.ok(exportJson.body.data.csv.includes(`"'=SUM(1,2)-机床-${suffix}"`));
+  assert.ok(exportJson.body.data.stats.telemetryCount >= 1);
+
+  const exportRawRes = await fetch(`${base}/api/v1/instruments/${memberInstId}/export?format=csv`, {
+    headers: { authorization: `Bearer ${memberToken}` }
+  });
+  assert.equal(exportRawRes.status, 200);
+  assert.match(exportRawRes.headers.get('content-type') ?? '', /text\/csv/i);
+  const rawBytes = Buffer.from(await exportRawRes.arrayBuffer());
+  assert.deepEqual(rawBytes.subarray(0, 3), Buffer.from([0xef, 0xbb, 0xbf]));
+
+  assert.equal(
+    (await request(`/api/v1/instruments/${memberInstId}/export?format=json`, { headers: headers(adminToken) })).status,
+    403
+  );
 
   const unbindRes = await request(`/api/v1/instruments/${memberInstId}/nodes/hi3861`, {
     method: 'DELETE',
@@ -453,9 +500,31 @@ test('Enterprise Multi-Tenant Isolation, 6-Digit Pairing, Provisioning, Unbind &
   );
   assert.equal((await request(`/api/v1/devices/${deviceId}`, { headers: headers(memberToken) })).status, 403);
 
-  // Logout still invalidates bearer token
+  // Persistent JTI logout revokes ONLY the logged-out token without kicking concurrent session
+  const secondLogin = await request('/api/v1/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: `it${suffix}`, password: 'good-pass-123' })
+  });
+  assert.equal(secondLogin.status, 200);
+  const secondToken = secondLogin.body.data.accessToken as string;
+
   assert.equal((await request('/api/v1/auth/logout', { method: 'POST', headers: headers(memberToken) })).status, 200);
   assert.equal((await request('/api/v1/auth/me', { headers: headers(memberToken) })).status, 401);
+  assert.equal((await request('/api/v1/auth/me', { headers: headers(secondToken) })).status, 200);
+
+  // Verify sweepMaintenance prunes expired revoked_tokens rows
+  const expiredJti = randomUUID();
+  await pool.execute(
+    'INSERT INTO revoked_tokens (jti, expires_at) VALUES (?, DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 1 MINUTE))',
+    [expiredJti]
+  );
+  await sweepMaintenance();
+  const [pruned] = await pool.execute<mysql.RowDataPacket[]>('SELECT jti FROM revoked_tokens WHERE jti=?', [expiredJti]);
+  assert.equal(pruned.length, 0);
+
+  assert.equal((await request('/api/v1/auth/logout', { method: 'POST', headers: headers(secondToken) })).status, 200);
+  assert.equal((await request('/api/v1/auth/me', { headers: headers(secondToken) })).status, 401);
 });
 
 test('MQTT rejects foreign topics, wildcard subscriptions and device command publishing', async () => {

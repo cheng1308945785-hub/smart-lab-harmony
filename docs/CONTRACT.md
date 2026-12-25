@@ -89,7 +89,7 @@
 ### 2.2 用户认证（App）
 - **`POST /api/v1/auth/register`**（限流）：Body `{ "username": "stu01", "password": "******", "displayName": "张同学" }`，自助注册后即可创建自己的高值仪器并绑定传感套餐。
 - **`POST /api/v1/auth/login`**（限流）：Body `{ "username": "admin", "password": "******" }`，返回 JWT Bearer Token 与 `user`。
-- **`POST /api/v1/auth/logout`**（需登录）：注销当前会话 Token。
+- **`POST /api/v1/auth/logout`**（需登录）：将当前会话 JWT 的 `jti` 写入 MySQL `revoked_tokens` 持久化吊销（重启/多实例不失效，且不影响同一账号其他已登录终端），`sweepMaintenance()` 自动清理已过期记录。
 - **`GET /api/v1/auth/me`**（需登录）：返回当前用户信息。
 
 ### 2.3 高值仪器资产、自助配网与成员共享（App / 边缘手机节点）
@@ -98,12 +98,16 @@
 - **`POST /api/v1/instruments`**（需登录，`201`）  
   Body `{ "name": "2号数控机床", "location": "工训楼 B202" }`，创建者自动成为 `owner`。
 - **`GET /api/v1/instruments/:instrumentId`**（需 `viewer`+）  
-  返回单台高值仪器统一驾驶舱聚合数据：`nodes[]`（含各节点独立在线态、心跳与 `actualState`）、`latestReadings[]`（跨节点合并最新读数并标注来源 `deviceId` 与 `nodeKind`）、`openAlarms[]` 与 `members[]`（仅 `owner` 返回成员列表）。
+  返回单台高值仪器统一驾驶舱聚合数据：`nodes[]`（含各节点独立在线态、心跳与 `actualState`）、`latestReadings[]`（跨节点合并最新读数并标注来源 `deviceId` 与 `nodeKind`）、`openAlarms[]`（含生效阈值 `thresholdLow/thresholdHigh` 与节点元信息）与 `members[]`（仅 `owner` 返回成员列表）。
+- **`PATCH /api/v1/instruments/:instrumentId`**（需 `owner`）  
+  Body `{ "name"?: "...", "location"?: "..." }`（至少传一项），修改高值仪器名称或安装位置并记审计日志 `INSTRUMENT_UPDATED`。
+- **`GET /api/v1/instruments/:instrumentId/export?format=csv|json&days=7`**（需 `viewer`+，`days` 1–90）  
+  导出该高值仪器巡检报表（UTF-8 BOM 编码、RFC-4180 转义 + 防 Excel 公式注入清洗，含机床概况、冷热日统计、近期热采样与历史告警）；`format=csv` 直接附件下载，`format=json` 返回 `{ filename, csv, stats }` 信封供鸿蒙/安卓端落盘或剪贴板复制。
 - **`DELETE /api/v1/instruments/:instrumentId`**（需 `owner`）  
   事务解绑全部下属节点并吊销其 Token、断开 MQTT、删除仪器。
 - **`POST /api/v1/instruments/:instrumentId/pairing-codes`**（需 `owner`，`201`）
   - Body `{ "nodeKind": "phone" }`：事务作废该仪器旧未用码，生成 6 位加密随机配对码（库内仅存 SHA-256 `BINARY(32)` 摘要，10 分钟有效，一次性核销），返回 `{ nodeKind: "phone", pairingCode, expiresAt, expiresInSec: 600, instrumentId }`。
-  - Body `{ "nodeKind": "hi3861", "deviceName"?: "..." }`：事务解绑旧环境盒槽位（如有），签发 `hw-<12hex>` + 48 位随机 `deviceToken`（库内仅存 SHA-256），自动写入默认 `temp/humi/smoke` 阈值，一次性返回 `{ nodeKind: "hi3861", deviceId, deviceToken, instrumentId, mqttPort, softApHint: "192.168.5.1" }`。
+  - Body `{ "nodeKind": "hi3861", "deviceName"?: "..." }`：事务解绑旧环境盒槽位（如有），签发 `hw-<12hex>` + 48 位随机 `deviceToken`（库内仅存 SHA-256），自动写入默认 `temp/humi/smoke` 阈值，一次性返回 `{ nodeKind: "hi3861", deviceId, deviceToken, instrumentId, mqttHost, mqttPort, mqttEndpoint, softApHint: "192.168.5.1" }`（其中 `mqttHost`/`mqttPort` 由后端 `.env` `PUBLIC_MQTT_HOST` / `PUBLIC_MQTT_PORT` 下发，同时暴露于 `/api/v1/health` `mqtt.publicEndpoint`）。
 - **`POST /api/v1/pairing/redeem`**（**公开免登录** + `authRateLimit`，`201`）  
   Body `{ "pairingCode": "482917", "deviceName"?: "主轴箱K60" }`。事务加锁核验并一次性消费 6 位码，自动解绑该仪器旧手机槽位，签发 `mob-<12hex>` + 随机 `deviceToken`，写入默认 `vib`（上限 `3.5`）/`noise`（上限 `75`）阈值，返回 `{ deviceId, deviceToken, instrumentId, instrumentName, nodeKind: "phone", boardProfile: "MOBILE" }`。
 - **`DELETE /api/v1/instruments/:instrumentId/nodes/:nodeKind`**（需 `owner`，`nodeKind` 为 `hi3861` 或 `phone`）  

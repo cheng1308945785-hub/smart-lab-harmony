@@ -10,6 +10,46 @@ const USER_PROFILE_KEY = 'smart_lab_user_profile';
 const REFRESH_INTERVAL_KEY = 'smart_lab_refresh_interval_ms';
 const INSTRUMENT_ORDER_KEY = 'smart_lab_instrument_order';
 const NODE_CONFIG_KEY = 'smart_lab_node_config';
+const OFFLINE_QUEUE_KEY = 'smart_lab_offline_queue';
+export const MAX_OFFLINE_QUEUE = 50;
+
+export interface QueuedTelemetryItem {
+  deviceId: string;
+  payload: {
+    sampleId: string;
+    bootId: string;
+    seq: number;
+    boardProfile: string;
+    sampledAt?: string;
+    readings: Array<{
+      sensorKey: string;
+      value: number;
+      unit: string;
+      rawValue?: number;
+      quality?: string;
+    }>;
+  };
+}
+
+export function getOfflineQueue(): QueuedTelemetryItem[] {
+  try {
+    const raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? (parsed as QueuedTelemetryItem[]).slice(-MAX_OFFLINE_QUEUE) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveOfflineQueue(items: QueuedTelemetryItem[]): QueuedTelemetryItem[] {
+  const bounded = items.slice(-MAX_OFFLINE_QUEUE);
+  try {
+    localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(bounded));
+  } catch {
+    // ignore storage quota errors
+  }
+  return bounded;
+}
 
 export interface NodeConfig {
   deviceId: string;

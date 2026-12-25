@@ -14,6 +14,7 @@ import type {
   HealthData,
   Hi3861ProvisionResponse,
   InstrumentDetail,
+  InstrumentExportReport,
   InstrumentMember,
   InstrumentSummary,
   LatestTelemetry,
@@ -252,6 +253,10 @@ export const createInstrument = (payload: { name: string; location?: string }) =
   request<InstrumentSummary>('/api/v1/instruments', 'POST', payload);
 export const fetchInstrumentDetail = (instrumentId: number) =>
   request<InstrumentDetail>(`/api/v1/instruments/${instrumentId}`, 'GET');
+export const updateInstrument = (instrumentId: number, payload: { name?: string; location?: string }) =>
+  request<InstrumentDetail>(`/api/v1/instruments/${instrumentId}`, 'PATCH', payload);
+export const exportInstrumentReport = (instrumentId: number, days = 7) =>
+  request<InstrumentExportReport>(`/api/v1/instruments/${instrumentId}/export${buildQuery({ format: 'json', days })}`, 'GET');
 export const deleteInstrument = (instrumentId: number) =>
   request<{ instrumentId: number; deleted: boolean }>(`/api/v1/instruments/${instrumentId}`, 'DELETE');
 export const createPhonePairingCode = (instrumentId: number) =>

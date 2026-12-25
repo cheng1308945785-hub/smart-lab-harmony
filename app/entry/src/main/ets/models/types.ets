@@ -4,7 +4,7 @@ export type NodeKind = 'hi3861' | 'phone';
 
 export interface ApiError { code: string; message: string; }
 export interface ApiEnvelope<T> { ok: boolean; data: T | null; error: ApiError | null; traceId: string; serverTime: string; }
-export interface MqttHealthInfo { enabled: boolean; running: boolean; port: number; }
+export interface MqttHealthInfo { enabled: boolean; running: boolean; port: number; publicEndpoint?: string; }
 export interface ControlModeRequest { controlMode: string; }
 export interface HealthData { status: string; mode: string; db: string; uptimeSec: number; mqtt?: MqttHealthInfo; }
 export interface User { userId: number; username: string; displayName: string; role: string; }
@@ -20,9 +20,25 @@ export interface InstrumentReading { sensorKey: string; value: number; unit: str
 export interface InstrumentMember { userId: number; username: string; displayName: string; role: string; createdAt: string; }
 export interface InstrumentDetail { instrumentId: number; name: string; location: string; ownerUserId: number; myRole: string; createdAt: string; updatedAt: string; overallStatus: string; openAlarmCount: number; nodes: InstrumentNode[]; latestReadings: InstrumentReading[]; openAlarms: Alarm[]; members: InstrumentMember[]; }
 export interface InstrumentCreateRequest { name: string; location?: string; }
+export interface InstrumentUpdateRequest { name?: string; location?: string; }
+export interface InstrumentExportStats { telemetryCount: number; dailyCount: number; alarmCount: number; }
+export interface InstrumentExportReport { filename: string; csv: string; stats: InstrumentExportStats; }
+export interface WidgetSummaryData {
+  instrumentId: number;
+  instrumentName: string;
+  location: string;
+  overallStatus: string;
+  statusText: string;
+  tempText: string;
+  humiText: string;
+  vibText: string;
+  noiseText: string;
+  openAlarmCount: number;
+  updatedAt: string;
+}
 export interface PairingCodeRequest { nodeKind: string; deviceName?: string; }
 export interface PhonePairingCodeResponse { nodeKind: string; pairingCode: string; expiresAt: string; expiresInSec: number; instrumentId: number; }
-export interface Hi3861ProvisionResponse { nodeKind: string; deviceId: string; deviceToken: string; instrumentId: number; mqttPort: number; softApHint: string; }
+export interface Hi3861ProvisionResponse { nodeKind: string; deviceId: string; deviceToken: string; instrumentId: number; mqttHost?: string; mqttPort: number; mqttEndpoint?: string; softApHint: string; }
 export interface MemberUpsertRequest { username: string; role: string; }
 export interface DeleteResult { instrumentId: number; deleted: boolean; }
 export interface UnbindNodeResult { instrumentId: number; nodeKind: string; unboundDeviceId: string; }
@@ -31,7 +47,7 @@ export interface TelemetryPoint { sampleId: string; bootId: string; seq: number;
 export interface DailyTelemetry { day: string; deviceId: string; sensorKey: string; minValue: number; maxValue: number; avgValue: number; sampleCount: number; source: string; }
 export interface Threshold { sensorKey: string; lowValue: number | null; highValue: number | null; hysteresis: number; debounceSamples: number; cooldownSeconds: number; enabled: boolean; version: number; updatedAt: string; }
 export interface ThresholdUpdate { lowValue: number | null; highValue: number | null; hysteresis: number; debounceSamples: number; cooldownSeconds: number; enabled: boolean; }
-export interface Alarm { alarmId: number; deviceId: string; sensorKey: string; sampleId: string; thresholdVersion: number; severity: string; state: string; triggerValue: number; message: string; openedAt: string; lastSeenAt: string; closedAt: string | null; occurrenceCount: number; }
+export interface Alarm { alarmId: number; deviceId: string; sensorKey: string; sampleId: string; thresholdVersion: number; severity: string; state: string; triggerValue: number; thresholdLow?: number | null; thresholdHigh?: number | null; nodeKind?: string | null; deviceName?: string | null; message: string; openedAt: string; lastSeenAt: string; closedAt: string | null; occurrenceCount: number; }
 export interface DesiredState { on?: boolean; color?: string; text?: string; }
 export interface CommandCreate { actuatorKey: string; desiredState: DesiredState; ttlSec: number; }
 export interface CommandReceipt { cmdId: string; deviceId: string; actuatorKey: string; desiredState: DesiredState; status: string; createdAt: string; expiresAt: string; }

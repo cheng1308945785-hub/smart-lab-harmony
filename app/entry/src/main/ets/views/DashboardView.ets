@@ -9,14 +9,24 @@ import {
   InstrumentMember,
   InstrumentSnapshot,
   InstrumentCreateRequest,
+  InstrumentUpdateRequest,
+  InstrumentExportReport,
   MemberUpsertRequest,
   PhonePairingCodeResponse,
   Hi3861ProvisionResponse
 } from '../models/types';
-import { PUBLIC_MQTT_ENDPOINT, formatBeijingTime, formatRefreshSeconds } from '../common/config';
+import {
+  PUBLIC_MQTT_ENDPOINT,
+  copyTextToPasteboard,
+  formatBeijingTime,
+  formatRefreshSeconds,
+  saveCsvToSandbox
+} from '../common/config';
 import {
   HttpClientError,
   createInstrument,
+  updateInstrument,
+  exportInstrumentReport,
   createPhonePairingCode,
   provisionHi3861Node,
   unbindInstrumentNode,
@@ -31,14 +41,16 @@ interface PanoramaTile {
   model: string;
   color: string;
   slot: string;
+  min: number;
+  max: number;
 }
 
 const PANORAMA_SENSORS: PanoramaTile[] = [
-  { key: 'temp', model: 'AHT20 · 环境盒', color: THEME.warn, slot: 'hi3861' },
-  { key: 'humi', model: 'AHT20 · 环境盒', color: THEME.primary, slot: 'hi3861' },
-  { key: 'smoke', model: 'MQ-2 · 环境盒', color: THEME.secondary, slot: 'hi3861' },
-  { key: 'vib', model: 'MEMS · 手机节点', color: THEME.critical, slot: 'phone' },
-  { key: 'noise', model: '声学 · 手机节点', color: '#0EA5E9', slot: 'phone' }
+  { key: 'temp', model: 'AHT20 · 环境盒', color: THEME.warn, slot: 'hi3861', min: 0, max: 50 },
+  { key: 'humi', model: 'AHT20 · 环境盒', color: THEME.primary, slot: 'hi3861', min: 0, max: 100 },
+  { key: 'smoke', model: 'MQ-2 · 环境盒', color: THEME.secondary, slot: 'hi3861', min: 0, max: 500 },
+  { key: 'vib', model: 'MEMS · 手机节点', color: THEME.critical, slot: 'phone', min: 0, max: 8 },
+  { key: 'noise', model: '声学 · 手机节点', color: '#0EA5E9', slot: 'phone', min: 30, max: 100 }
 ];
 
 const REFRESH_PRESETS: number[] = [1000, 2500, 5000, 10000];
@@ -71,6 +83,17 @@ export struct DashboardView {
   @State newLocation: string = '';
   @State createBusy: boolean = false;
   @State createErr: string = '';
+
+  @State editOpen: boolean = false;
+  @State editName: string = '';
+  @State editLocation: string = '';
+  @State editBusy: boolean = false;
+  @State editErr: string = '';
+
+  @State exportInfo: InstrumentExportReport | null = null;
+  @State exportSavedPath: string = '';
+  @State exportBusy: boolean = false;
+  @State copyFeedback: string = '';
 
   @State phoneCodeInfo: PhonePairingCodeResponse | null = null;
   @State hwProvisionInfo: Hi3861ProvisionResponse | null = null;
@@ -123,6 +146,13 @@ export struct DashboardView {
     if (key === 'vib') return value.toFixed(2);
     if (key === 'temp' || key === 'humi') return value.toFixed(1);
     return String(Math.round(value));
+  }
+
+  private gaugePercent(tile: PanoramaTile): number {
+    const r: InstrumentReading | undefined = this.readingByKey(tile.key);
+    if (r === undefined || Number.isNaN(r.value)) return 0;
+    const raw: number = ((r.value - tile.min) / (tile.max - tile.min)) * 100;
+    return Math.max(4, Math.min(100, Math.round(raw)));
   }
 
   private anyNodeOnline(): boolean {
@@ -188,6 +218,55 @@ export struct DashboardView {
       this.createErr = error instanceof HttpClientError ? error.apiError.message : '创建失败，请重试';
     } finally {
       this.createBusy = false;
+    }
+  }
+
+  private openEdit(): void {
+    const s: InstrumentSummary | undefined = this.currentSummary();
+    if (s === undefined) return;
+    this.editName = s.name;
+    this.editLocation = s.location;
+    this.editErr = '';
+    this.editOpen = true;
+  }
+
+  private async submitEdit(): Promise<void> {
+    if (this.selectedInstrumentId <= 0) return;
+    const cleanName: string = this.editName.trim();
+    if (cleanName.length === 0) {
+      this.editErr = '仪器名称不能为空';
+      return;
+    }
+    this.editBusy = true;
+    this.editErr = '';
+    try {
+      const payload: InstrumentUpdateRequest = { name: cleanName, location: this.editLocation.trim() };
+      await updateInstrument(this.selectedInstrumentId, payload);
+      this.editOpen = false;
+      this.actionFeedback = '机床信息已更新';
+      this.onRefresh();
+    } catch (error) {
+      this.editErr = error instanceof HttpClientError ? error.apiError.message : '更新失败，请重试';
+    } finally {
+      this.editBusy = false;
+    }
+  }
+
+  private async exportCsv(): Promise<void> {
+    if (this.selectedInstrumentId <= 0 || this.exportBusy) return;
+    this.exportBusy = true;
+    this.actionFeedback = '';
+    this.copyFeedback = '';
+    try {
+      const res = await exportInstrumentReport(this.selectedInstrumentId, 7);
+      if (res.data !== null) {
+        this.exportSavedPath = saveCsvToSandbox(res.data.filename, res.data.csv);
+        this.exportInfo = res.data;
+      }
+    } catch (error) {
+      this.actionFeedback = error instanceof HttpClientError ? error.apiError.message : '导出 CSV 报表失败';
+    } finally {
+      this.exportBusy = false;
     }
   }
 
@@ -286,7 +365,7 @@ export struct DashboardView {
       Scroll() {
         Row({ space: 6 }) {
           ForEach(this.instruments, (inst: InstrumentSummary) => {
-            Button(inst.name)
+            Button(inst.name + (inst.openAlarmCount > 0 ? ` (${inst.openAlarmCount})` : ''))
               .height(40).fontSize(13).padding({ left: 12, right: 12 })
               .backgroundColor(this.selectedInstrumentId === inst.instrumentId ? THEME.primary : THEME.surface)
               .fontColor(this.selectedInstrumentId === inst.instrumentId ? THEME.surface : THEME.secondary)
@@ -296,7 +375,7 @@ export struct DashboardView {
                 if (inst.instrumentId === this.selectedInstrumentId) return;
                 this.getUIContext().animateTo(SPRING_ANIM, () => { this.onSelectInstrument(inst.instrumentId); });
               })
-          }, (inst: InstrumentSummary) => `${inst.instrumentId}:${inst.name}:${inst.overallStatus}`)
+          }, (inst: InstrumentSummary) => `${inst.instrumentId}:${inst.name}:${inst.overallStatus}:${inst.openAlarmCount}`)
         }
       }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).layoutWeight(1).align(Alignment.Start)
       Button('+ 机床').height(40).fontSize(13).fontColor(THEME.surface).backgroundColor(THEME.primary)
@@ -310,7 +389,7 @@ export struct DashboardView {
       Button('刷新').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).width(64)
         .enabled(!this.networkOffline)
         .onClick(() => { this.onRefresh(); })
-    }.width(this.compact ? '100%' : 500)
+    }.width(this.compact ? '100%' : 520)
   }
 
   @Builder
@@ -353,6 +432,8 @@ export struct DashboardView {
   slotCard(kind: string, title: string, subtitle: string) {
     Column({ space: 10 }) {
       Row({ space: 8 }) {
+        Row().width(8).height(8).borderRadius(4)
+          .backgroundColor(this.nodeByKind(kind)?.status === 'online' ? THEME.safe : (this.nodeByKind(kind) !== undefined ? THEME.quiet : THEME.warn))
         Column({ space: 3 }) {
           Text(title).fontSize(14).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
           Text(subtitle).fontSize(12).fontColor(THEME.secondary)
@@ -399,8 +480,11 @@ export struct DashboardView {
           }
         }.width('100%')
       }
-    }.width('100%').padding(16).backgroundColor(THEME.canvas).borderRadius(THEME.inner)
-      .border({ width: 1, color: THEME.line }).alignItems(HorizontalAlign.Start)
+    }.width('100%').padding(16)
+      .backgroundColor(this.nodeByKind(kind)?.status === 'online' ? '#F4FDF8' : THEME.canvas)
+      .borderRadius(THEME.inner)
+      .border({ width: 1, color: this.nodeByKind(kind)?.status === 'online' ? '#A7F3D0' : THEME.line })
+      .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
@@ -410,34 +494,52 @@ export struct DashboardView {
         Row({ space: 6 }) {
           Text(`${this.currentSummary()?.name ?? ''} · ${this.openAlarmCount()} 条活跃告警`)
             .fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.critical).layoutWeight(1)
-          Button('前往处理 →').fontSize(14).height(40).backgroundColor(THEME.critical).fontColor(THEME.surface)
+          Button('前往处理 →').fontSize(14).height(38).backgroundColor(THEME.critical).fontColor(THEME.surface)
             .onClick(() => { this.onNavigateTab('alarms'); })
         }.width('100%')
         if (this.currentDetail() !== null && (this.currentDetail()?.openAlarms.length ?? 0) > 0) {
           Text(`[${this.currentDetail()?.openAlarms[0].deviceId}] ${this.currentDetail()?.openAlarms[0].message}`)
             .fontSize(13).fontColor(THEME.secondary).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
         }
+        Flex({ wrap: FlexWrap.Wrap }) {
+          if (this.isOwner()) {
+            Button('✎ 编辑机床').height(32).fontSize(12).padding({ left: 12, right: 12 }).margin({ right: 8 })
+              .backgroundColor(THEME.surface).fontColor(THEME.ink).onClick(() => { this.openEdit(); })
+          }
+          Button(this.exportBusy ? '导出中…' : '↓ 导出 CSV').height(32).fontSize(12).padding({ left: 12, right: 12 })
+            .backgroundColor(THEME.surface).fontColor(THEME.primary).enabled(!this.exportBusy && !this.networkOffline)
+            .onClick(() => { this.exportCsv(); })
+        }.width('100%')
       }.width('100%').padding(20).alignItems(HorizontalAlign.Start).backgroundColor(THEME.criticalTint)
-        .borderRadius(THEME.card).onClick(() => { this.onNavigateTab('alarms'); })
+        .border({ width: 1, color: '#FECDD3' }).borderRadius(THEME.card)
     } else {
       Column({ space: 12 }) {
-        Row({ space: 8 }) {
+        Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Center }) {
           Text(this.isSafe() ? `${this.currentSummary()?.name ?? ''} · 运行平稳` :
             (this.currentNodes().length === 0 ? `${this.currentSummary()?.name ?? ''} · 尚未绑定传感节点` :
             (!this.anyNodeOnline() ? `${this.currentSummary()?.name ?? ''} · 所有节点离线（展示历史读数）` :
             `${this.currentSummary()?.name ?? ''} · 暂无活跃告警，等待最新采样`)))
             .fontSize(17).fontWeight(FontWeight.Bold)
-            .fontColor(this.isSafe() ? THEME.safe : THEME.secondary).layoutWeight(1)
-          Text(roleLabel(this.myRole()))
-            .fontSize(12).fontWeight(FontWeight.Medium)
-            .fontColor(this.isOwner() ? THEME.primary : THEME.secondary)
-            .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-            .backgroundColor(this.isOwner() ? THEME.tint : THEME.muted).borderRadius(THEME.pill)
-          if (this.isOwner()) {
-            Button(`成员共享 (${this.currentDetail()?.members.length ?? 0})`)
-              .height(34).fontSize(12).padding({ left: 12, right: 12 })
-              .backgroundColor(THEME.tint).fontColor(THEME.primary)
-              .onClick(() => { this.memberErr = ''; this.membersOpen = true; })
+            .fontColor(this.isSafe() ? THEME.safe : THEME.secondary).margin({ bottom: 6 })
+          Row({ space: 6 }) {
+            Text(roleLabel(this.myRole()))
+              .fontSize(12).fontWeight(FontWeight.Medium)
+              .fontColor(this.isOwner() ? THEME.primary : THEME.secondary)
+              .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+              .backgroundColor(this.isOwner() ? THEME.tint : THEME.muted).borderRadius(THEME.pill)
+            if (this.isOwner()) {
+              Button('✎ 编辑').height(32).fontSize(12).padding({ left: 10, right: 10 })
+                .backgroundColor(THEME.surface).fontColor(THEME.ink).onClick(() => { this.openEdit(); })
+            }
+            Button(this.exportBusy ? '导出中…' : '↓ CSV 报表').height(32).fontSize(12).padding({ left: 10, right: 10 })
+              .backgroundColor(THEME.surface).fontColor(THEME.primary).enabled(!this.exportBusy && !this.networkOffline)
+              .onClick(() => { this.exportCsv(); })
+            if (this.isOwner()) {
+              Button(`成员共享 (${this.currentDetail()?.members.length ?? 0})`)
+                .height(32).fontSize(12).padding({ left: 10, right: 10 })
+                .backgroundColor(THEME.tint).fontColor(THEME.primary)
+                .onClick(() => { this.memberErr = ''; this.membersOpen = true; })
+            }
           }
         }.width('100%')
         Flex({ wrap: FlexWrap.Wrap }) {
@@ -458,12 +560,13 @@ export struct DashboardView {
         }.width('100%')
       }.width('100%').padding(20).alignItems(HorizontalAlign.Start).borderRadius(THEME.card)
         .backgroundColor(this.isSafe() ? THEME.safeTint : THEME.surface)
+        .border({ width: 1, color: this.isSafe() ? '#A7F3D0' : THEME.line })
     }
   }
 
   @Builder
   sensor(tile: PanoramaTile) {
-    Column({ space: 12 }) {
+    Column({ space: 11 }) {
       Row({ space: 8 }) {
         Row().height(16).width(4).borderRadius(2).backgroundColor(tile.color)
         Text(sensorName(tile.key) + ' · ' + tile.model).fontSize(14).fontWeight(FontWeight.Medium)
@@ -480,14 +583,20 @@ export struct DashboardView {
         Text(this.formatReading(tile.key, this.readingByKey(tile.key)?.value)).fontSize(36).fontWeight(FontWeight.Bold)
           .fontColor(THEME.ink).maxLines(1).minFontSize(22).maxFontSize(36)
         Text(this.readingByKey(tile.key)?.unit ?? '').fontSize(16).fontColor(THEME.quiet)
-      }.height(46)
+      }.height(44)
+      Stack({ alignContent: Alignment.Start }) {
+        Row().width('100%').height(6).borderRadius(3).backgroundColor(THEME.muted)
+        Row().width(`${this.gaugePercent(tile)}%`).height(6).borderRadius(3).backgroundColor(tile.color)
+      }.width('100%')
       Text(this.nodeByKind(tile.slot) === undefined ? '请在上方节点槽位完成绑定' :
         (this.readingByKey(tile.key) !== undefined
           ? `${this.readingByKey(tile.key)?.deviceId} · ${formatBeijingTime(this.readingByKey(tile.key)?.receivedAt ?? null).slice(-8)}`
           : `${this.nodeByKind(tile.slot)?.deviceId} · 等待传感器上报`))
-        .fontSize(13).fontColor(THEME.secondary)
-    }.width('100%').padding(22).backgroundColor(THEME.surface).borderRadius(THEME.card)
-      .shadow(THEME.shadow).alignItems(HorizontalAlign.Start)
+        .fontSize(12).fontColor(THEME.secondary)
+    }.width('100%').padding(20)
+      .backgroundColor(this.nodeByKind(tile.slot) === undefined ? '#FAFBFD' : THEME.surface)
+      .border({ width: 1, color: THEME.line })
+      .borderRadius(THEME.card).shadow(THEME.shadow).alignItems(HorizontalAlign.Start)
   }
 
   @Builder
@@ -495,7 +604,7 @@ export struct DashboardView {
     Row() {
       Text(name).fontSize(14).fontColor(THEME.ink).layoutWeight(1)
       Text('›').fontSize(20).fontColor(THEME.primary)
-    }.width('100%').height(64).padding(10).backgroundColor(THEME.muted).borderRadius(THEME.inner)
+    }.width('100%').height(64).padding(12).backgroundColor(THEME.muted).borderRadius(THEME.inner)
       .onClick(() => { this.onNavigateTab(key); })
   }
 
@@ -530,6 +639,86 @@ export struct DashboardView {
   }
 
   @Builder
+  editModal() {
+    Stack({ alignContent: Alignment.Center }) {
+      Row().width('100%').height('100%').backgroundColor('rgba(15, 23, 42, 0.38)')
+        .transition(modalBackdropTransition()).onClick(() => { this.editOpen = false; })
+      Column({ space: 14 }) {
+        Row().width(36).height(5).borderRadius(THEME.pill).backgroundColor(THEME.primary)
+        Text('编辑高值仪器信息').fontSize(21).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+        Text('仅拥有者可修改名称与工位位置，已绑定节点与历史遥测不受影响。').fontSize(13).fontColor(THEME.secondary)
+        TextInput({ text: this.editName, placeholder: '仪器名称' })
+          .height(46).fontSize(15).backgroundColor(THEME.muted).borderRadius(THEME.inner)
+          .maxLength(100).onChange((v: string) => { this.editName = v; })
+        TextInput({ text: this.editLocation, placeholder: '所在实验室 / 工位' })
+          .height(46).fontSize(15).backgroundColor(THEME.muted).borderRadius(THEME.inner)
+          .maxLength(120).onChange((v: string) => { this.editLocation = v; })
+        if (this.editErr.length > 0) {
+          Text(this.editErr).fontSize(13).fontColor(THEME.critical)
+        }
+        Row({ space: 12 }) {
+          Button('取消').layoutWeight(1).height(44).borderRadius(THEME.pill)
+            .backgroundColor(THEME.muted).fontColor(THEME.secondary).onClick(() => { this.editOpen = false; })
+          Button(this.editBusy ? '保存中…' : '保存修改').layoutWeight(1).height(44).borderRadius(THEME.pill)
+            .backgroundColor(THEME.primary).fontColor(THEME.surface).enabled(!this.editBusy)
+            .onClick(() => { this.submitEdit(); })
+        }.width('100%')
+      }.width('90%').constraintSize({ maxWidth: 440 }).padding(24).alignItems(HorizontalAlign.Start)
+        .backgroundColor(THEME.surface).borderRadius(24).onClick(() => {}).transition(modalCardTransition())
+    }.width('100%').height('100%')
+  }
+
+  @Builder
+  exportModal() {
+    Stack({ alignContent: Alignment.Center }) {
+      Row().width('100%').height('100%').backgroundColor('rgba(15, 23, 42, 0.38)')
+        .transition(modalBackdropTransition()).onClick(() => { this.exportInfo = null; })
+      Column({ space: 12 }) {
+        Row().width(36).height(5).borderRadius(THEME.pill).backgroundColor(THEME.primary)
+        Text('巡检数据 CSV 报表已生成').fontSize(21).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+        Text(`文件名：${this.exportInfo?.filename ?? ''}（UTF-8 BOM · 防公式注入）`)
+          .fontSize(12).fontColor(THEME.secondary)
+        Row({ space: 8 }) {
+          Column({ space: 4 }) {
+            Text('热采样').fontSize(11).fontColor(THEME.secondary)
+            Text(String(this.exportInfo?.stats.telemetryCount ?? 0)).fontSize(18).fontWeight(FontWeight.Bold).fontColor(THEME.primary)
+          }.layoutWeight(1).padding(10).backgroundColor(THEME.canvas).borderRadius(12)
+          Column({ space: 4 }) {
+            Text('冷热日汇总').fontSize(11).fontColor(THEME.secondary)
+            Text(String(this.exportInfo?.stats.dailyCount ?? 0)).fontSize(18).fontWeight(FontWeight.Bold).fontColor(THEME.safe)
+          }.layoutWeight(1).padding(10).backgroundColor(THEME.canvas).borderRadius(12)
+          Column({ space: 4 }) {
+            Text('历史告警').fontSize(11).fontColor(THEME.secondary)
+            Text(String(this.exportInfo?.stats.alarmCount ?? 0)).fontSize(18).fontWeight(FontWeight.Bold).fontColor(THEME.warn)
+          }.layoutWeight(1).padding(10).backgroundColor(THEME.canvas).borderRadius(12)
+        }.width('100%')
+        if (this.exportSavedPath.length > 0) {
+          Text('已落盘至沙箱：' + this.exportSavedPath).fontFamily('monospace').fontSize(11).fontColor(THEME.safe)
+            .copyOption(CopyOptions.InApp)
+        }
+        Scroll() {
+          Text((this.exportInfo?.csv ?? '').slice(0, 620))
+            .fontFamily('monospace').fontSize(11).fontColor('#E2E8F0').width('100%')
+        }.height(140).width('100%').padding(10).backgroundColor('#0F172A').borderRadius(12)
+        if (this.copyFeedback.length > 0) {
+          Chip(this.copyFeedback, THEME.safe, THEME.safeTint)
+        }
+        Row({ space: 10 }) {
+          Button('一键复制完整 CSV').layoutWeight(1).height(44).borderRadius(THEME.pill)
+            .backgroundColor(THEME.primary).fontColor(THEME.surface)
+            .onClick(() => {
+              const ok: boolean = copyTextToPasteboard(this.exportInfo?.csv ?? '');
+              this.copyFeedback = ok ? '完整 CSV 已复制到剪贴板 ✓' : '复制失败，请长按预览文本';
+            })
+          Button('关闭').width(96).height(44).borderRadius(THEME.pill)
+            .backgroundColor(THEME.muted).fontColor(THEME.secondary).onClick(() => { this.exportInfo = null; })
+        }.width('100%')
+      }.width('92%').constraintSize({ maxWidth: 500 }).padding(24).alignItems(HorizontalAlign.Start)
+        .backgroundColor(THEME.surface).borderRadius(24).onClick(() => {}).transition(modalCardTransition())
+    }.width('100%').height('100%')
+  }
+
+  @Builder
   phoneCodeModal() {
     Stack({ alignContent: Alignment.Center }) {
       Row().width('100%').height('100%').backgroundColor('rgba(15, 23, 42, 0.38)')
@@ -542,11 +731,19 @@ export struct DashboardView {
             .fontFamily('monospace').fontSize(34).fontWeight(FontWeight.Bold).fontColor(THEME.primary)
             .copyOption(CopyOptions.InApp)
         }.width('100%').justifyContent(FlexAlign.Center).padding(18).backgroundColor(THEME.tint).borderRadius(16)
-        Text('1. 在备用安卓手机打开 Smart Lab，进入「边缘传感节点模式」。\n2. 输入上方 6 位配对码并点「一键配对接入」。\n有效时间 10 分钟（一次性核销，长按数字可复制）。')
+        Text('1. 在备用安卓手机打开 Smart Lab，进入「边缘传感节点模式」。\n2. 输入上方 6 位配对码并点「一键配对接入」。\n有效时间 10 分钟（一次性核销，点击下方按钮可一键复制）。')
           .fontSize(13).fontColor(THEME.secondary).lineHeight(20)
-        Button('完成').width('100%').height(44).borderRadius(THEME.pill)
-          .backgroundColor(THEME.primary).fontColor(THEME.surface)
-          .onClick(() => { this.phoneCodeInfo = null; this.onRefresh(); })
+        Row({ space: 10 }) {
+          Button('复制配对码').layoutWeight(1).height(44).borderRadius(THEME.pill)
+            .backgroundColor(THEME.tint).fontColor(THEME.primary)
+            .onClick(() => {
+              copyTextToPasteboard(this.phoneCodeInfo?.pairingCode ?? '');
+              this.actionFeedback = '6 位配对码已复制';
+            })
+          Button('完成').layoutWeight(1).height(44).borderRadius(THEME.pill)
+            .backgroundColor(THEME.primary).fontColor(THEME.surface)
+            .onClick(() => { this.phoneCodeInfo = null; this.onRefresh(); })
+        }.width('100%')
       }.width('90%').constraintSize({ maxWidth: 440 }).padding(24).alignItems(HorizontalAlign.Start)
         .backgroundColor(THEME.surface).borderRadius(24).onClick(() => {}).transition(modalCardTransition())
     }.width('100%').height('100%')
@@ -560,12 +757,12 @@ export struct DashboardView {
       Column({ space: 14 }) {
         Row().width(36).height(5).borderRadius(THEME.pill).backgroundColor(THEME.warn)
         Text('Hi3861 环境盒一次性凭据').fontSize(21).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
-        Text(`请在板端 SoftAP 配网页面（http://${this.hwProvisionInfo?.softApHint ?? '192.168.5.1'}）填入以下信息，Token 仅展示这一次（长按可复制）：`)
+        Text(`请在板端 SoftAP 配网页面（http://${this.hwProvisionInfo?.softApHint ?? '192.168.5.1'}）填入以下信息，Token 仅展示这一次：`)
           .fontSize(13).fontColor(THEME.secondary).lineHeight(20)
         Column({ space: 10 }) {
           Text('deviceId: ' + (this.hwProvisionInfo?.deviceId ?? '')).fontFamily('monospace').fontSize(13).fontColor(THEME.ink).copyOption(CopyOptions.InApp)
           Text('Token: ' + (this.hwProvisionInfo?.deviceToken ?? '')).fontFamily('monospace').fontSize(12).fontColor(THEME.ink).copyOption(CopyOptions.InApp)
-          Text('MQTT: ' + PUBLIC_MQTT_ENDPOINT).fontFamily('monospace').fontSize(12).fontColor(THEME.secondary).copyOption(CopyOptions.InApp)
+          Text('MQTT: ' + (this.hwProvisionInfo?.mqttEndpoint ?? PUBLIC_MQTT_ENDPOINT)).fontFamily('monospace').fontSize(12).fontColor(THEME.secondary).copyOption(CopyOptions.InApp)
         }.width('100%').padding(14).backgroundColor(THEME.muted).borderRadius(14).alignItems(HorizontalAlign.Start)
         Button('我已保存，关闭').width('100%').height(44).borderRadius(THEME.pill)
           .backgroundColor(THEME.primary).fontColor(THEME.surface).onClick(() => { this.hwProvisionInfo = null; })
@@ -719,7 +916,8 @@ export struct DashboardView {
                 GridCol() { this.slotCard('hi3861', '机箱环境盒 (Hi3861)', '温度 / 湿度 / 烟雾 / 蜂鸣器 / OLED') }
                 GridCol() { this.slotCard('phone', '声振边缘节点 (手机 MEMS)', '三轴震动 / 声学噪音 / 声光警示') }
               }.width('100%')
-            }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card).shadow(THEME.shadow)
+            }.width('100%').padding(20).backgroundColor(THEME.surface).border({ width: 1, color: THEME.line })
+              .borderRadius(THEME.card).shadow(THEME.shadow)
 
             GridRow({ columns: { sm: 1, md: 2, lg: 3 }, gutter: 16,
               breakpoints: { value: ['0vp', '520vp', '810vp'], reference: BreakpointsReference.ComponentSize } }) {
@@ -745,7 +943,8 @@ export struct DashboardView {
                   } else {
                     TrendChartCanvas({ points: this.snapshot.points, chartHeight: 140 })
                   }
-                }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card).shadow(THEME.shadow)
+                }.width('100%').padding(20).backgroundColor(THEME.surface).border({ width: 1, color: THEME.line })
+                  .borderRadius(THEME.card).shadow(THEME.shadow)
               }
               GridCol() {
                 Column({ space: 14 }) {
@@ -756,7 +955,8 @@ export struct DashboardView {
                     GridCol() { this.shortcut('冷热趋势与审计', 'audit') }
                     GridCol() { this.shortcut('机床与账号管理', 'account') }
                   }.width('100%')
-                }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card).shadow(THEME.shadow)
+                }.width('100%').padding(20).backgroundColor(THEME.surface).border({ width: 1, color: THEME.line })
+                  .borderRadius(THEME.card).shadow(THEME.shadow)
               }
             }.width('100%')
           } else {
@@ -767,6 +967,8 @@ export struct DashboardView {
         .onAreaChange((_old: Area, area: Area) => { this.compact = Number(area.width) < 700; })
 
       if (this.createOpen) { this.createModal() }
+      if (this.editOpen) { this.editModal() }
+      if (this.exportInfo !== null) { this.exportModal() }
       if (this.phoneCodeInfo !== null) { this.phoneCodeModal() }
       if (this.hwProvisionInfo !== null) { this.hwProvisionModal() }
       if (this.membersOpen) { this.membersModal() }

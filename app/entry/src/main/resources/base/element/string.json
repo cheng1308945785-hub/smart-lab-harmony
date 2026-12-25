@@ -2,19 +2,35 @@
   "string": [
     {
       "name": "module_desc",
-      "value": "智慧实验室监测 M0 连通性验证"
+      "value": "高值实验仪器运行状态监测与告警系统"
     },
     {
       "name": "EntryAbility_desc",
-      "value": "智慧实验室监测启动入口"
+      "value": "高值实验仪器监测主控入口"
     },
     {
       "name": "EntryAbility_label",
-      "value": "智慧实验室监测"
+      "value": "Smart Lab 仪器监测"
     },
     {
       "name": "m0_subtitle",
-      "value": "M0 环境验证 · HTTP 连通性"
+      "value": "高值仪器多源状态监测"
+    },
+    {
+      "name": "EntryFormAbility_label",
+      "value": "仪器状态服务卡片"
+    },
+    {
+      "name": "EntryFormAbility_desc",
+      "value": "桌面实时展示高值仪器关键读数与告警状态"
+    },
+    {
+      "name": "widget_display_name",
+      "value": "高值仪器驾驶舱卡片"
+    },
+    {
+      "name": "widget_desc",
+      "value": "实时预览温湿度、震动、噪音与活跃告警，点击直达处理"
     }
   ]
 }

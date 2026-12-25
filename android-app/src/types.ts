@@ -31,6 +31,7 @@ export interface MqttHealthInfo {
   enabled: boolean;
   running: boolean;
   port: number;
+  publicEndpoint?: string;
 }
 
 export interface HealthData {
@@ -165,8 +166,20 @@ export interface Hi3861ProvisionResponse {
   deviceId: string;
   deviceToken: string;
   instrumentId: number;
+  mqttHost?: string;
   mqttPort: number;
+  mqttEndpoint?: string;
   softApHint: string;
+}
+
+export interface InstrumentExportReport {
+  filename: string;
+  csv: string;
+  stats: {
+    telemetryCount: number;
+    dailyCount: number;
+    alarmCount: number;
+  };
 }
 
 export interface RedeemPairingResponse {
@@ -232,6 +245,10 @@ export interface Alarm {
   severity: string;
   state: string;
   triggerValue: number;
+  thresholdLow?: number | null;
+  thresholdHigh?: number | null;
+  nodeKind?: string | null;
+  deviceName?: string | null;
   message: string;
   openedAt: string;
   lastSeenAt: string;

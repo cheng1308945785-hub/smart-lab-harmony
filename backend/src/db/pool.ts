@@ -29,6 +29,9 @@ async function schemaExists(kind: 'TABLE' | 'COLUMN' | 'INDEX' | 'CONSTRAINT', n
 }
 
 export async function ensureEnterpriseSchema(): Promise<void> {
+  await pool.query(`CREATE TABLE IF NOT EXISTS revoked_tokens (
+    jti CHAR(36) NOT NULL PRIMARY KEY, expires_at DATETIME(3) NOT NULL, KEY idx_revoked_expires (expires_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
   await pool.query(`CREATE TABLE IF NOT EXISTS instruments (
     instrument_id BIGINT NOT NULL AUTO_INCREMENT, name VARCHAR(100) NOT NULL,
     location VARCHAR(120) NOT NULL DEFAULT '', owner_user_id BIGINT NOT NULL,

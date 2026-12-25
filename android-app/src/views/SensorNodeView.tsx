@@ -1,5 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { formatBeijingTime, getNodeConfig, getServerUrl, setNodeConfig, type NodeConfig } from '../config';
+import {
+  MAX_OFFLINE_QUEUE,
+  formatBeijingTime,
+  getNodeConfig,
+  getOfflineQueue,
+  getServerUrl,
+  saveOfflineQueue,
+  setNodeConfig,
+  type NodeConfig,
+  type QueuedTelemetryItem,
+} from '../config';
 import {
   HttpClientError,
   postCommandResult,
@@ -7,6 +17,7 @@ import {
   pullPendingCommands,
   redeemPairingCode,
   type DeviceCommandResultPayload,
+  type DeviceTelemetryPayload,
   type DeviceTelemetryReading,
 } from '../services/httpClient';
 import { Chip } from '../components/Icons';
@@ -31,6 +42,9 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
   const [pairAlias, setPairAlias] = useState('');
   const [pairBusy, setPairBusy] = useState(false);
   const [pairSuccess, setPairSuccess] = useState('');
+  const [queueCount, setQueueCount] = useState(() => getOfflineQueue().length);
+  const [flushing, setFlushing] = useState(false);
+  const [flushNotice, setFlushNotice] = useState('');
   const [motionSeen, setMotionSeen] = useState(false);
   const [micStatus, setMicStatus] = useState<'ready' | 'prompt' | 'denied'>('prompt');
   const [vib, setVib] = useState(0);
@@ -48,6 +62,7 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
 
   const runningRef = useRef(false);
   const configRef = useRef(config);
+  const flushingRef = useRef(false);
   const vibRef = useRef(0);
   const vibPeakRef = useRef(0);
   const noiseRef = useRef(32);
@@ -115,6 +130,77 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
 
   const acknowledge = () => applyStrobe(false);
 
+  const enqueueOffline = useCallback((deviceId: string, payload: DeviceTelemetryPayload) => {
+    const current = getOfflineQueue();
+    const next = saveOfflineQueue([...current, { deviceId, payload }]);
+    setQueueCount(next.length);
+  }, []);
+
+  const flushOfflineQueue = useCallback(async (maxBatch = 10): Promise<boolean> => {
+    if (flushingRef.current) return true;
+    const queue = getOfflineQueue();
+    if (queue.length === 0) {
+      setQueueCount(0);
+      return true;
+    }
+    const cfg = configRef.current;
+    flushingRef.current = true;
+    setFlushing(true);
+    let synced = 0;
+    const remaining: QueuedTelemetryItem[] = [];
+    let halted = false;
+
+    try {
+      for (let i = 0; i < queue.length; i++) {
+        const item = queue[i];
+        if (item.deviceId !== cfg.deviceId) {
+          // Drop stale samples from an older unbound deviceId
+          continue;
+        }
+        if (halted || synced >= maxBatch) {
+          remaining.push(item);
+          continue;
+        }
+        try {
+          await postDeviceTelemetry(cfg.deviceId, cfg.deviceToken, item.payload);
+          synced += 1;
+        } catch (err) {
+          if (err instanceof HttpClientError && err.apiError.code === 'DUPLICATE_SAMPLE') {
+            // Already received by backend (idempotent success)
+            synced += 1;
+            continue;
+          }
+          if (err instanceof HttpClientError && (err.statusCode === 401 || err.statusCode === 403 || err.statusCode === 404)) {
+            setNetworkError(`[${err.apiError.code}] ${err.apiError.message}（凭据已失效，请重新配对）`);
+            remaining.push(item);
+            halted = true;
+            continue;
+          }
+          remaining.push(item);
+          halted = true;
+        }
+      }
+      const saved = saveOfflineQueue(remaining);
+      setQueueCount(saved.length);
+      if (synced > 0) {
+        setFlushNotice(`已自动补传 ${synced} 条断网缓存采样`);
+        window.setTimeout(() => setFlushNotice(''), 4000);
+      }
+      return !halted;
+    } finally {
+      flushingRef.current = false;
+      setFlushing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onOnline = () => {
+      void flushOfflineQueue(50);
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [flushOfflineQueue]);
+
   const postReceipt = useCallback(async (command: NodeCommand, payload: DeviceCommandResultPayload) => {
     try {
       const cfg = configRef.current;
@@ -166,11 +252,8 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
       const response = await pullPendingCommands(cfg.deviceId, cfg.deviceToken);
       const commands = Array.isArray(response.data) ? (response.data as NodeCommand[]) : [];
       for (const command of commands) await handleCommand(command);
-      setNetworkError('');
-    } catch (err) {
-      setNetworkError(
-        err instanceof HttpClientError ? `[${err.apiError.code}] ${err.apiError.message}` : '指令通道连接异常',
-      );
+    } catch {
+      // telemetry loop reports network state & caches offline readings
     }
   }, [handleCommand]);
 
@@ -183,6 +266,8 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
     vibPeakRef.current = 0;
     noisePeakRef.current = 32;
     const nextSeq = seqRef.current + 1;
+    seqRef.current = nextSeq;
+    setSeq(nextSeq);
 
     const readings: DeviceTelemetryReading[] = [
       {
@@ -203,27 +288,42 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
       });
     }
 
+    const payload: DeviceTelemetryPayload = {
+      sampleId: uuid().slice(0, 36),
+      bootId,
+      seq: nextSeq,
+      boardProfile: 'MOBILE',
+      sampledAt: timestamp,
+      readings,
+    };
+
+    // Drain any buffered offline samples first when connectivity returns
+    if (getOfflineQueue().length > 0) {
+      const ok = await flushOfflineQueue(10);
+      if (!ok) {
+        enqueueOffline(cfg.deviceId, payload);
+        setNetworkError(`网络离线 · 采样已自动缓存到本地队列（最多 ${MAX_OFFLINE_QUEUE} 条），恢复后自动补传`);
+        return;
+      }
+    }
+
     try {
-      await postDeviceTelemetry(cfg.deviceId, cfg.deviceToken, {
-        sampleId: uuid().slice(0, 36),
-        bootId,
-        seq: nextSeq,
-        boardProfile: 'MOBILE',
-        sampledAt: timestamp,
-        readings,
-      });
-      seqRef.current = nextSeq;
-      setSeq(nextSeq);
+      await postDeviceTelemetry(cfg.deviceId, cfg.deviceToken, payload);
       setLastUpload(formatBeijingTime(timestamp).slice(-8));
       setNetworkError('');
     } catch (err) {
+      if (err instanceof HttpClientError && (err.statusCode === 401 || err.statusCode === 403 || err.statusCode === 404)) {
+        setNetworkError(`[${err.apiError.code}] ${err.apiError.message}（设备已解绑或凭据失效，请重新配对）`);
+        return;
+      }
+      enqueueOffline(cfg.deviceId, payload);
       setNetworkError(
         err instanceof HttpClientError
-          ? `[${err.apiError.code}] ${err.apiError.message}`
-          : '遥测上报失败，请检查服务器地址或重新配对',
+          ? `[${err.apiError.code}] 上报暂失败，已缓存至本地续传队列`
+          : `网络中断 · 已将采样 #${nextSeq} 存入本地缓存，恢复后按原 sampleId 自动补传`,
       );
     }
-  }, [bootId]);
+  }, [bootId, enqueueOffline, flushOfflineQueue]);
 
   const onMotion = useCallback((event: DeviceMotionEvent) => {
     motionSeenRef.current = true;
@@ -350,6 +450,8 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
       stop();
       seqRef.current = 0;
       setSeq(0);
+      saveOfflineQueue([]);
+      setQueueCount(0);
       const next = setNodeConfig({
         deviceId: data.deviceId,
         deviceToken: data.deviceToken,
@@ -393,7 +495,7 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
     setConfigOpen(false);
   };
 
-  const statusText = networkError ? '连接异常' : running ? '采集中 · 在线' : '待机中';
+  const statusText = networkError ? '缓存待续传' : running ? '采集中 · 在线' : '待机中';
 
   return (
     <div className="node-page">
@@ -412,10 +514,10 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
         <div>
           <div className="eyebrow">EDGE SENSOR NODE · {config.deviceId}</div>
           <h1>高值仪器声振边缘节点</h1>
-          <p>免登录 · 6 位配对码一键接入 · MEMS 震动 + 声学分贝 + 远程声光警示</p>
+          <p>免登录 · 6 位码一键接入 · MEMS 震动 + 声学分贝 + 断网本地缓存续传</p>
         </div>
         <div className="node-actions">
-          <Chip tone={networkError ? 'critical' : running ? 'safe' : 'muted'}>{statusText}</Chip>
+          <Chip tone={networkError ? 'warn' : running ? 'safe' : 'muted'}>{statusText}</Chip>
           <button className="btn btn-muted" type="button" onClick={onExit}>
             返回主控端
           </button>
@@ -469,6 +571,27 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
           <strong>{remoteText}</strong>
           <span>Server · {getServerUrl()}</span>
         </div>
+
+        {(queueCount > 0 || flushNotice) && (
+          <div className="node-queue-bar">
+            <div className="node-queue-info">
+              <Chip tone={queueCount > 0 ? 'warn' : 'safe'}>
+                断网续传缓存：{queueCount} / {MAX_OFFLINE_QUEUE} 条
+              </Chip>
+              {flushNotice && <span className="node-flush-ok">{flushNotice}</span>}
+            </div>
+            {queueCount > 0 && (
+              <button
+                type="button"
+                className="btn btn-tint btn-sm"
+                disabled={flushing}
+                onClick={() => void flushOfflineQueue(50)}
+              >
+                {flushing ? '补传中…' : '立即补传'}
+              </button>
+            )}
+          </div>
+        )}
 
         {networkError && <div className="error-box">{networkError}</div>}
 
@@ -580,6 +703,9 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
           </span>
           <span>
             seq <b>{seq}</b>
+          </span>
+          <span>
+            缓存 <b>{queueCount}/{MAX_OFFLINE_QUEUE}</b>
           </span>
           <span>
             最近上报 <b>{lastUpload}</b>

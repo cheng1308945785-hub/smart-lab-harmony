@@ -14,6 +14,8 @@ import {
   InstrumentSummary,
   InstrumentDetail,
   InstrumentCreateRequest,
+  InstrumentUpdateRequest,
+  InstrumentExportReport,
   PairingCodeRequest,
   PhonePairingCodeResponse,
   Hi3861ProvisionResponse,
@@ -141,6 +143,12 @@ export async function createInstrument(payload: InstrumentCreateRequest): Promis
 }
 export async function fetchInstrumentDetail(instrumentId: number): Promise<ApiEnvelope<InstrumentDetail>> {
   return request<InstrumentDetail>(`/api/v1/instruments/${instrumentId}`, http.RequestMethod.GET);
+}
+export async function updateInstrument(instrumentId: number, payload: InstrumentUpdateRequest): Promise<ApiEnvelope<InstrumentDetail>> {
+  return request<InstrumentDetail>(`/api/v1/instruments/${instrumentId}`, http.RequestMethod.PATCH, payload as Object);
+}
+export async function exportInstrumentReport(instrumentId: number, days: number = 7): Promise<ApiEnvelope<InstrumentExportReport>> {
+  return request<InstrumentExportReport>(`/api/v1/instruments/${instrumentId}/export?format=json&days=${days}`, http.RequestMethod.GET);
 }
 export async function deleteInstrument(instrumentId: number): Promise<ApiEnvelope<DeleteResult>> {
   return request<DeleteResult>(`/api/v1/instruments/${instrumentId}`, http.RequestMethod.DELETE);
