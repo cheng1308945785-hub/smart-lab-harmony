@@ -25,9 +25,18 @@ function reportInboundFailure(topic: string, error: unknown): void {
 }
 
 const mqttTelemetrySchema = z.object({
-  sampleId:z.string().min(1).max(36), bootId:z.string().min(1).max(64), seq:z.number().int().nonnegative(),
-  boardProfile:z.string().min(1).max(32), sampledAt:z.string().datetime().optional(),
-  readings:z.array(z.object({sensorKey:z.string().min(1).max(32),value:z.number().finite(),unit:z.string().min(1).max(16),rawValue:z.number().int().optional(),quality:z.string().min(1).max(16).default('ok')})).min(1).max(20)
+  sampleId: z.string().min(1).max(36),
+  bootId: z.string().min(1).max(64),
+  seq: z.number().int().nonnegative(),
+  boardProfile: z.string().min(1).max(32),
+  sampledAt: z.string().datetime().optional(),
+  readings: z.array(z.object({
+    sensorKey: z.string().min(1).max(32),
+    value: z.number().finite(),
+    unit: z.string().min(1).max(16),
+    rawValue: z.number().finite().min(-2147483648).max(2147483647).nullable().optional().transform(v => (v == null ? undefined : Math.round(v))),
+    quality: z.string().min(1).max(16).default('ok')
+  })).min(1).max(20)
 });
 
 export async function startMqttBroker(options: { host?: string; port?: number } = {}): Promise<MqttBroker> {
@@ -106,7 +115,13 @@ export async function startMqttBroker(options: { host?: string; port?: number } 
     const traceId = randomUUID();
     if (kind === 'telemetry') {
       if (packet.payload.length > 16 * 1024) { reportInboundFailure(packet.topic,new Error('MQTT telemetry payload exceeds 16 KB')); return; }
-      void Promise.resolve().then(() => { const parsed=mqttTelemetrySchema.safeParse(decodeJson(packet.payload)); if(!parsed.success) throw new Error('Invalid MQTT telemetry payload'); return labService.ingestTelemetry(deviceId,parsed.data,traceId); }).catch(error => reportInboundFailure(packet.topic, error));
+      void Promise.resolve().then(() => {
+        const parsed = mqttTelemetrySchema.safeParse(decodeJson(packet.payload));
+        if (!parsed.success) {
+          throw new Error(`Invalid MQTT telemetry payload: ${JSON.stringify(parsed.error.issues)}`);
+        }
+        return labService.ingestTelemetry(deviceId, parsed.data, traceId);
+      }).catch(error => reportInboundFailure(packet.topic, error));
     } else if (kind === 'availability') {
       void Promise.resolve().then(() => {
         const raw = typeof packet.payload === 'string' ? packet.payload : packet.payload.toString('utf8');

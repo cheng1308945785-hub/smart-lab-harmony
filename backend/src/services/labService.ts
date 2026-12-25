@@ -257,7 +257,7 @@ export async function ingestTelemetry(id: string, body: TelemetryInput, traceId:
        SET last_seen_at=?, status='online', boot_id=?, board_profile=?, updated_at=?
        WHERE device_id=?`, [received, body.bootId, body.boardProfile, received, id]);
     for (const x of body.readings) {
-      if (x.quality === 'invalid' || x.quality === 'warming') continue;
+      if (x.quality === 'invalid' || x.quality === 'warming' || x.quality === 'warming_up') continue;
       const [ts] = await c.execute<mysql.RowDataPacket[]>(
         `SELECT *
          FROM thresholds

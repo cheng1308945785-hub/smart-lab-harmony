@@ -199,7 +199,7 @@ router.post('/devices/:deviceId/telemetry', async (req, res, next) => {
         sensorKey: z.string().min(1).max(32),
         value: z.number().finite(),
         unit: z.string().min(1).max(16),
-        rawValue: z.number().int().optional(),
+        rawValue: z.number().finite().min(-2147483648).max(2147483647).nullable().optional().transform(v => (v == null ? undefined : Math.round(v))),
         quality: z.string().min(1).max(16).default('ok')
       })).min(1)
     }), req.body);

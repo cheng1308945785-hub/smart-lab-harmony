@@ -674,3 +674,44 @@ test('pending commands redeliver after three seconds and terminal results stay i
   assert.equal((await callback('failed','LATE',{done:false})).status,200);
   const final=await request(`/api/v1/commands/${cmdId}`,{headers:headers()}); assert.equal(final.body.data.status,'succeeded'); assert.equal(final.body.data.resultCode,'OK'); assert.deepEqual(final.body.data.actualState,{done:true});
 });
+
+test('MQTT accepts Hi3861 float rawValue telemetry and ignores warming_up alarm evaluation', async () => {
+  const sampleId = `b-1234567890abcdef12345678-42`;
+  const client = mqtt.connect('mqtt://127.0.0.1:' + broker.port, {
+    username: deviceId, password: deviceToken, reconnectPeriod: 0
+  });
+  try {
+    await once(client, 'connect');
+    const payload = {
+      sampleId,
+      bootId: 'b-1234567890abcdef12345678',
+      seq: 42,
+      boardProfile: 'ENV',
+      readings: [
+        { sensorKey: 'temp', value: 23.3, unit: 'C', rawValue: 23.3, quality: 'ok' },
+        { sensorKey: 'humi', value: 26.8, unit: '%', rawValue: 26.8, quality: 'ok' },
+        { sensorKey: 'smoke', value: 1800, unit: 'adc', rawValue: 1800, quality: 'warming_up' }
+      ]
+    };
+    await new Promise<void>((resolve, reject) => {
+      client.publish(`lab/v1/devices/${deviceId}/telemetry`, JSON.stringify(payload), { qos: 1 }, err => (err ? reject(err) : resolve()));
+    });
+    let rows: mysql.RowDataPacket[] = [];
+    for (let i = 0; i < 20; i++) {
+      [rows] = await pool.execute<mysql.RowDataPacket[]>(
+        'SELECT sensor_key, `value`, raw_value, quality FROM telemetry WHERE sample_id=? ORDER BY sensor_key',
+        [sampleId]
+      );
+      if (rows.length === 3) break;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    assert.equal(rows.length, 3);
+    assert.equal(rows.find(r => r.sensor_key === 'temp')?.raw_value, 23);
+    assert.equal(rows.find(r => r.sensor_key === 'humi')?.raw_value, 27);
+    const [devRows] = await pool.execute<mysql.RowDataPacket[]>('SELECT status FROM devices WHERE device_id=?', [deviceId]);
+    assert.equal(devRows[0].status, 'online');
+  } finally {
+    client.end(true);
+    await pool.execute('DELETE FROM telemetry WHERE sample_id=?', [sampleId]);
+  }
+});
