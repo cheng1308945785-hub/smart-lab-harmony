@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import jwt from 'jsonwebtoken';
-import type { Request, Response, NextFunction } from 'express';
+import type { Request, Response, NextFunction, RequestHandler } from 'express';
 import { env } from '../config/env.js';
 import { pool } from '../db/pool.js';
 import { AppError } from './envelope.js';
@@ -21,3 +21,46 @@ export async function verifyDeviceToken(deviceId: string, rawToken: string | und
   const expected = Buffer.from(rows[0].device_token_hash, 'hex'); const actual = createHash('sha256').update(rawToken).digest();
   if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) throw new AppError(403, 'FORBIDDEN', 'Invalid device token');
 }
+
+export function requireRole(...roles: string[]): RequestHandler {
+  return (req, _res, next) => {
+    if (!req.user || !roles.includes(req.user.role)) {
+      return next(new AppError(403, 'FORBIDDEN', 'Admin permission required'));
+    }
+    next();
+  };
+}
+
+const buckets = new Map<string, number[]>();
+const maxBuckets = 10000;
+
+export function resetAuthRateLimit(): void {
+  buckets.clear();
+}
+
+export const authRateLimit: RequestHandler = (req, res, next) => {
+  const now = Date.now();
+  const windowMs = env.authRateLimitWindowSec * 1000;
+  const cutoff = now - windowMs;
+  const key = req.ip + ':' + req.route.path;
+
+  // Reinsertion on acceptance keeps buckets ordered by last accepted request.
+  for (const [ipRoute, times] of buckets) {
+    if (times[times.length - 1] > cutoff) break;
+    buckets.delete(ipRoute);
+  }
+
+  const timestamps = buckets.get(key) ?? [];
+  while (timestamps.length && timestamps[0] <= cutoff) timestamps.shift();
+
+  if (timestamps.length >= env.authRateLimitMax || (!timestamps.length && buckets.size >= maxBuckets)) {
+    const retryMs = timestamps.length ? timestamps[0] + windowMs - now : windowMs;
+    res.setHeader('Retry-After', Math.ceil(retryMs / 1000));
+    return next(new AppError(429, 'RATE_LIMITED', 'Too many authentication requests'));
+  }
+
+  timestamps.push(now);
+  buckets.delete(key);
+  buckets.set(key, timestamps);
+  next();
+};

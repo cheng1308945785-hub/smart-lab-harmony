@@ -172,17 +172,34 @@ static int handle_publish(int fd, unsigned char *packet, size_t length)
     if (!topic.lenstring.data || topic.lenstring.len <= 0 || payload_length <= 0 || payload_length >= SL_MQTT_BUFFER) return 0;
     json = cJSON_ParseWithLength((const char *)payload, (size_t)payload_length);
     if (!json) return 0;
-    if ((topic.lenstring.len >= 9 && !memcmp(topic.lenstring.data + topic.lenstring.len - 9, "/commands", 9)) && cJSON_IsObject(json)) {
+    if ((topic.lenstring.len >= (int)(sizeof("/commands") - 1) &&
+         !memcmp(topic.lenstring.data + topic.lenstring.len - (sizeof("/commands") - 1),
+                 "/commands", sizeof("/commands") - 1)) && cJSON_IsObject(json)) {
         cmd = cJSON_GetObjectItemCaseSensitive(json, "cmdId");
         if (cJSON_IsString(cmd)) {
             int duplicate = cmd_dedup_seen(&command_dedup, cmd->valuestring);
             if (!duplicate) cmd_dedup_remember(&command_dedup, cmd->valuestring);
             publish_command_result(fd, json, duplicate);
         }
-    } else if ((topic.lenstring.len >= 10 && !memcmp(topic.lenstring.data + topic.lenstring.len - 10, "/thresholds", 10)) && cJSON_IsObject(json)) {
+    } else if ((topic.lenstring.len >= (int)(sizeof("/thresholds") - 1) &&
+                !memcmp(topic.lenstring.data + topic.lenstring.len - (sizeof("/thresholds") - 1),
+                        "/thresholds", sizeof("/thresholds") - 1)) && cJSON_IsObject(json)) {
         osMutexAcquire(g_sl.mutex, osWaitForever);
         sl_board_threshold(json);
         osMutexRelease(g_sl.mutex);
+    } else if (topic.lenstring.len >= (int)(sizeof("/state") - 1) &&
+               !memcmp(topic.lenstring.data + topic.lenstring.len - (sizeof("/state") - 1),
+                       "/state", sizeof("/state") - 1) &&
+               cJSON_IsObject(json)) {
+        cJSON *mode = cJSON_GetObjectItemCaseSensitive(json, "controlMode");
+        if (cJSON_IsString(mode)) {
+            int manual = !strcmp(mode->valuestring, "manual");
+            if (manual || !strcmp(mode->valuestring, "auto")) {
+                osMutexAcquire(g_sl.mutex, osWaitForever);
+                sl_board_set_mode(manual);
+                osMutexRelease(g_sl.mutex);
+            }
+        }
     }
     cJSON_Delete(json);
     return 0;
@@ -243,7 +260,13 @@ void sl_mqtt_run(void)
     unsigned char *packet = g_mqtt_rx;
     cmd_dedup_init(&command_dedup);
     fd = mqtt_connect_socket();
-    if (fd < 0 || mqtt_handshake(fd)) { if (fd >= 0) closesocket(fd); g_sl.mqtt_up = 0; return; }
+    if (fd < 0 || mqtt_handshake(fd)) {
+        if (fd >= 0) closesocket(fd);
+        osMutexAcquire(g_sl.mutex, osWaitForever);
+        g_sl.mqtt_up = 0;
+        osMutexRelease(g_sl.mutex);
+        return;
+    }
     osMutexAcquire(g_sl.mutex, osWaitForever); g_sl.mqtt_up = 1; osMutexRelease(g_sl.mutex);
     printf("SmartLab MQTT connected to %s:%s as %s\n", g_config.mqtt_host, g_config.mqtt_port, g_config.device_id);
     next_telemetry = sl_millis();

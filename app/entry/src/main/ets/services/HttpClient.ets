@@ -1,6 +1,6 @@
 import { http } from '@kit.NetworkKit';
 import { getAccessToken, getServerUrl, getBundledCaPath, clearAuth } from '../common/config';
-import { ApiEnvelope, ApiError, ControlModeRequest, HealthData, LoginData, LoginRequest, RegisterRequest, User, Device, DeviceDetail, LatestTelemetry, TelemetryPoint, Threshold, ThresholdUpdate, Alarm, CommandCreate, CommandReceipt, CommandDetail, EventLog } from '../models/types';
+import { ApiEnvelope, ApiError, ControlModeRequest, HealthData, LoginData, LoginRequest, RegisterRequest, User, Device, DeviceDetail, LatestTelemetry, TelemetryPoint, DailyTelemetry, Threshold, ThresholdUpdate, Alarm, CommandCreate, CommandReceipt, CommandDetail, EventLog } from '../models/types';
 
 export class HttpClientError extends Error {
   public apiError: ApiError;
@@ -74,6 +74,7 @@ export async function updateControlMode(deviceId: string, controlMode: string): 
 }
 export async function fetchLatest(deviceId: string): Promise<ApiEnvelope<LatestTelemetry[]>> { return request<LatestTelemetry[]>(`/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry/latest`, http.RequestMethod.GET); }
 export async function fetchHistory(deviceId: string, sensor: string, limit: number): Promise<ApiEnvelope<TelemetryPoint[]>> { return request<TelemetryPoint[]>(`/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry${query({ sensor, limit })}`, http.RequestMethod.GET); }
+export async function fetchDailyTelemetry(deviceId: string, sensor?: string, limit: number = 30): Promise<ApiEnvelope<DailyTelemetry[]>> { return request<DailyTelemetry[]>(`/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry/daily${query({ sensor, limit })}`, http.RequestMethod.GET); }
 export async function fetchThresholds(deviceId: string): Promise<ApiEnvelope<Threshold[]>> { return request<Threshold[]>(`/api/v1/devices/${encodeURIComponent(deviceId)}/thresholds`, http.RequestMethod.GET); }
 export async function updateThreshold(deviceId: string, sensor: string, payload: ThresholdUpdate): Promise<ApiEnvelope<Threshold>> { return request<Threshold>(`/api/v1/devices/${encodeURIComponent(deviceId)}/thresholds/${encodeURIComponent(sensor)}`, http.RequestMethod.PUT, payload as Object); }
 export async function fetchAlarms(deviceId?: string, state?: string): Promise<ApiEnvelope<Alarm[]>> { return request<Alarm[]>(`/api/v1/alarms${query({ deviceId, state })}`, http.RequestMethod.GET); }

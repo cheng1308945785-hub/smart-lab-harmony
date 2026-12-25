@@ -1,6 +1,7 @@
 #include "smartlab.h"
 #include "ohos_init.h"
 #include "hi_reset.h"
+#include "hi_watchdog.h"
 #include "hi_time.h"
 #include "hi_cipher.h"
 #include <stdio.h>
@@ -27,10 +28,15 @@ void sl_hardware_task(void *argument)
     (void)argument;
     osMutexAcquire(g_sl.mutex, osWaitForever);
     sl_board_init();
+    hi_watchdog_set_timeout(10000U);
+    hi_watchdog_enable();
+    hi_watchdog_feed();
     osMutexRelease(g_sl.mutex);
     next_sample = sl_millis();
     for (;;) {
-        uint32_t now = sl_millis();
+        uint32_t now;
+        hi_watchdog_feed();
+        now = sl_millis();
         if (sl_button_pressed()) {
             if (!holding) { holding = 1; held_since = now; }
             if ((uint32_t)(now - held_since) >= 3000U) g_sl.provision_requested = 1;
@@ -39,6 +45,7 @@ void sl_hardware_task(void *argument)
         if ((int32_t)(now - next_sample) >= 0) {
             next_sample = now + SL_SAMPLE_MS;
             sl_board_sample(now);
+            hi_watchdog_feed();
         }
         sl_board_tick(now);
         osMutexRelease(g_sl.mutex);

@@ -28,23 +28,17 @@ static int pwm_write(unsigned channel, unsigned percent)
                         PWM_PERIOD) == HI_ERR_SUCCESS ? 0 : -1;
 }
 
+#ifdef SMARTLAB_NODE_ENV
 static int buzzer_write(int on, unsigned duty)
 {
-#ifdef SMARTLAB_NODE_ENV
     if (pwm_write(0, on ? duty : 0)) return -1;
     g_sl.buzzer_on = on;
     g_sl.buzzer_duty = on ? duty : 0;
     return 0;
-#else
-    (void)on;
-    (void)duty;
-    return -1;
-#endif
 }
-
+#else
 static int rgb_write(int on, const unsigned rgb[3])
 {
-#ifdef SMARTLAB_NODE_COLORFUL
     unsigned i;
     for (i = 0; i < 3; ++i) {
         /* Nonzero channels remain visible even at the lowest 8-bit value. */
@@ -54,17 +48,16 @@ static int rgb_write(int on, const unsigned rgb[3])
     g_sl.rgb_on = on;
     memcpy(g_sl.rgb, rgb, sizeof(g_sl.rgb));
     return 0;
-#else
-    (void)on;
-    (void)rgb;
-    return -1;
-#endif
 }
+#endif
 
 void sl_board_init(void)
 {
     unsigned i;
     int ok = hi_gpio_init() == HI_ERR_SUCCESS;
+    g_sl.control_mode_manual = 0;
+    g_sl.manual_override_until = 0;
+    g_sl.light_dark_threshold = 1000.0f;
     /* Daughterboard pins remain inputs until the compile-time profile is known. */
     for (i = 9; i <= 12; ++i) {
         hi_io_set_func((hi_io_name)i, 0);
@@ -113,6 +106,14 @@ void sl_board_init(void)
     if (!ok) printf("Board initialization failed, sensor quality is invalid\n");
 }
 
+void sl_board_set_mode(int manual)
+{
+    /* A repeated AUTO state must not cancel a running RGB override. */
+    if (!manual && g_sl.control_mode_manual) g_sl.manual_override_until = 0;
+    g_sl.control_mode_manual = manual ? 1 : 0;
+    next_display = 0;
+}
+
 int sl_button_pressed(void)
 {
     hi_gpio_value value = HI_GPIO_VALUE1;
@@ -159,6 +160,17 @@ void sl_board_sample(uint32_t now)
     /* PIR is a digital state and must not be averaged into fractional motion. */
     g_sl.readings[1].value = g_sl.readings[1].raw = pir == HI_GPIO_VALUE1 ? 1 : 0;
     g_sl.readings[1].quality = pir_ok ? SENSOR_QUALITY_OK : SENSOR_QUALITY_INVALID;
+    if (!g_sl.provisioning && !g_sl.control_mode_manual &&
+        (g_sl.manual_override_until == 0 || (int32_t)(now - g_sl.manual_override_until) >= 0)) {
+        static const unsigned warm[3] = {255, 210, 120};
+        static const unsigned cyan[3] = {0, 180, 255};
+        static const unsigned off[3] = {0, 0, 0};
+        int motion = g_sl.readings[1].quality == SENSOR_QUALITY_OK && g_sl.readings[1].value >= 0.5f;
+        int dark = g_sl.readings[0].quality == SENSOR_QUALITY_OK &&
+                   g_sl.readings[0].value >= g_sl.light_dark_threshold;
+        g_sl.manual_override_until = 0;
+        rgb_write(motion, motion ? (dark ? warm : cyan) : off);
+    }
 #endif
 }
 
@@ -173,7 +185,7 @@ void sl_board_tick(uint32_t now)
 {
 #ifdef SMARTLAB_NODE_ENV
     char line[24];
-    if ((int32_t)(now - next_display) < 0) return;
+    if (next_display && (int32_t)(now - next_display) < 0) return;
     next_display = now + 1000;
     OledFillScreen(0);
     OledShowString(0, 0, g_sl.alarm ? "!! SMOKE ALARM !!" : "SmartLab ENV", 1);
@@ -189,7 +201,8 @@ void sl_board_tick(uint32_t now)
     snprintf(line, sizeof(line), "Smoke %.0f %s", g_sl.readings[2].value,
              g_sl.readings[2].quality == SENSOR_QUALITY_WARMING_UP ? "WARM" : "");
     OledShowString(0, 3, line, 1);
-    OledShowString(0, 4, g_sl.mqtt_up ? "MQTT online" : "MQTT offline", 1);
+    OledShowString(0, 4, g_sl.mqtt_up ? (g_sl.control_mode_manual ? "MQTT ON  [MAN]" : "MQTT ON  [AUTO]")
+                                      : "MQTT offline", 1);
     /* SSD1306's supplied ASCII font holds 16 characters per line. */
     memcpy(line, g_sl.oled_text, 16);
     line[16] = 0;
@@ -288,6 +301,11 @@ int sl_board_command(const char *key, const cJSON *desired, cJSON **actual, cons
             *code = "HARDWARE_ERROR";
             return -1;
         }
+        if (!g_sl.control_mode_manual) {
+            g_sl.manual_override_until = sl_millis() + 60000U;
+            /* Zero means inactive, even when the deadline wraps exactly to zero. */
+            if (!g_sl.manual_override_until) g_sl.manual_override_until = 1U;
+        }
     } else {
         *code = "UNSUPPORTED_ACTUATOR";
         return -1;
@@ -300,10 +318,10 @@ int sl_board_command(const char *key, const cJSON *desired, cJSON **actual, cons
 
 void sl_board_threshold(const cJSON *t)
 {
-#ifdef SMARTLAB_NODE_ENV
     cJSON *key = cJSON_GetObjectItemCaseSensitive(t, "sensorKey");
-    cJSON *version = cJSON_GetObjectItemCaseSensitive(t, "version");
     cJSON *high = cJSON_GetObjectItemCaseSensitive(t, "highValue");
+#ifdef SMARTLAB_NODE_ENV
+    cJSON *version = cJSON_GetObjectItemCaseSensitive(t, "version");
     cJSON *h = cJSON_GetObjectItemCaseSensitive(t, "hysteresis");
     cJSON *debounce = cJSON_GetObjectItemCaseSensitive(t, "debounceSamples");
     cJSON *enabled = cJSON_GetObjectItemCaseSensitive(t, "enabled");
@@ -322,6 +340,8 @@ void sl_board_threshold(const cJSON *t)
     g_sl.smoke_enabled = cJSON_IsTrue(enabled);
     g_sl.threshold_version = (unsigned)version->valueint;
 #else
-    (void)t;
+    if (cJSON_IsString(key) && !strcmp(key->valuestring, "light") &&
+        cJSON_IsNumber(high) && high->valuedouble >= 0 && high->valuedouble <= 4095)
+        g_sl.light_dark_threshold = (float)high->valuedouble;
 #endif
 }

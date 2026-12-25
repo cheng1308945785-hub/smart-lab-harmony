@@ -1,5 +1,5 @@
-﻿import { TelemetryPoint, EventLog } from '../models/types';
-import { fetchHistory, fetchEvents, HttpClientError } from '../services/HttpClient';
+﻿import { TelemetryPoint, DailyTelemetry, EventLog } from '../models/types';
+import { fetchHistory, fetchDailyTelemetry, fetchEvents, HttpClientError } from '../services/HttpClient';
 import { formatBeijingTime } from '../common/config';
 import { THEME, Chip, sensorName, qualityLabel } from '../common/theme';
 import { TrendChartCanvas } from '../components/TrendChartCanvas';
@@ -10,6 +10,8 @@ interface StatCell {
   accent: string;
 }
 
+const SENSOR_KEYS: string[] = ['temp', 'humi', 'smoke', 'light', 'pir'];
+
 @Component
 export struct HistoryLogsView {
   @Prop @Watch('contextChanged') deviceId: string = 'lab001';
@@ -17,9 +19,11 @@ export struct HistoryLogsView {
   @State tab: string = 'sensor';
   @State sensor: string = 'temp';
   @State points: TelemetryPoint[] = [];
+  @State daily: DailyTelemetry[] = [];
   @State events: EventLog[] = [];
   @State loading: boolean = false;
   @State error: string = '';
+  private loadSeq: number = 0;
 
   aboutToAppear(): void {
     this.tab = this.audit ? 'events' : 'sensor';
@@ -33,6 +37,10 @@ export struct HistoryLogsView {
   auditPropChanged(): void {
     this.tab = this.audit ? 'events' : 'sensor';
     this.load();
+  }
+
+  private formatMetric(value: number): string {
+    return (this.sensor === 'temp' || this.sensor === 'humi') ? value.toFixed(1) : String(Math.round(value));
   }
 
   private stats(): StatCell[] {
@@ -56,12 +64,51 @@ export struct HistoryLogsView {
     });
     const avg: number = sum / this.points.length;
     return [
-      { label: '最新读数', value: `${this.points[0].value.toFixed(1)} ${unit}`, accent: THEME.primary },
-      { label: '区间最高', value: `${max.toFixed(1)} ${unit}`, accent: THEME.warn },
+      { label: '最新读数', value: `${this.formatMetric(this.points[0].value)} ${unit}`, accent: THEME.primary },
+      { label: '区间最高', value: `${this.formatMetric(max)} ${unit}`, accent: THEME.warn },
       { label: '区间均值', value: `${avg.toFixed(1)} ${unit}`, accent: THEME.ink },
-      { label: '区间最低', value: `${min.toFixed(1)} ${unit}`, accent: THEME.safe },
+      { label: '区间最低', value: `${this.formatMetric(min)} ${unit}`, accent: THEME.safe },
       { label: '样本条数', value: `${this.points.length}`, accent: THEME.secondary }
     ];
+  }
+
+  private dailyStats(): StatCell[] {
+    let samples: number = 0;
+    let highest: number = 0;
+    let lowest: number = 0;
+    if (this.daily.length > 0) {
+      highest = this.daily[0].maxValue;
+      lowest = this.daily[0].minValue;
+      this.daily.forEach((item: DailyTelemetry) => {
+        samples += item.sampleCount;
+        if (item.maxValue > highest) highest = item.maxValue;
+        if (item.minValue < lowest) lowest = item.minValue;
+      });
+    }
+    return [
+      { label: '统计天数', value: `${this.daily.length} 天`, accent: THEME.primary },
+      { label: '累计样本', value: `${samples}`, accent: THEME.secondary },
+      { label: '历史最高', value: this.daily.length > 0 ? this.formatMetric(highest) : '--', accent: THEME.warn },
+      { label: '历史最低', value: this.daily.length > 0 ? this.formatMetric(lowest) : '--', accent: THEME.safe }
+    ];
+  }
+
+  private dailySourceLabel(source: string): string {
+    if (source === 'cold') return '冷归档';
+    if (source === 'merged') return '冷热合并';
+    return '当日实时';
+  }
+
+  private dailySourceColor(source: string): string {
+    if (source === 'cold') return THEME.safe;
+    if (source === 'merged') return THEME.primary;
+    return THEME.secondary;
+  }
+
+  private dailySourceBg(source: string): string {
+    if (source === 'cold') return THEME.safeTint;
+    if (source === 'merged') return THEME.tint;
+    return THEME.muted;
   }
 
   private eventChipColor(eventType: string): string {
@@ -78,6 +125,31 @@ export struct HistoryLogsView {
     return THEME.safeTint;
   }
 
+  @Builder
+  sensorFilterPills() {
+    Scroll() {
+      Row({ space: 8 }) {
+        ForEach(SENSOR_KEYS, (key: string) => {
+          Button(`${sensorName(key)} (${key})`)
+            .height(36)
+            .fontSize(13)
+            .padding({ left: 14, right: 14 })
+            .borderRadius(THEME.pill)
+            .backgroundColor(this.sensor === key ? THEME.primary : THEME.muted)
+            .fontColor(this.sensor === key ? THEME.surface : THEME.secondary)
+            .onClick(() => {
+              this.sensor = key;
+              this.load();
+            });
+        }, (key: string) => key);
+      }
+    }
+    .scrollable(ScrollDirection.Horizontal)
+    .scrollBar(BarState.Off)
+    .width('100%')
+    .align(Alignment.Start);
+  }
+
   build() {
     Scroll() {
       Column({ space: 16 }) {
@@ -87,7 +159,7 @@ export struct HistoryLogsView {
               .fontSize(27)
               .fontWeight(FontWeight.Bold)
               .fontColor(THEME.ink);
-            Text(`当前节点 ${this.deviceId} · MySQL 8.0 UTC 权威时间戳（东八区渲染）`)
+            Text(`当前节点 ${this.deviceId} · MySQL 8.0 热表 + 冷日聚合（东八区渲染）`)
               .fontSize(13)
               .fontColor(THEME.secondary);
           }
@@ -107,12 +179,12 @@ export struct HistoryLogsView {
         }
         .width('100%');
 
-        // Apple-style segmented control
-        Row({ space: 6 }) {
-          Button('传感器历史趋势')
+        // 3-way segmented control: live trend / daily cold rollup / audit logs
+        Row({ space: 4 }) {
+          Button('实时趋势')
             .layoutWeight(1)
             .height(40)
-            .fontSize(14)
+            .fontSize(13)
             .fontWeight(FontWeight.Medium)
             .backgroundColor(this.tab === 'sensor' ? THEME.surface : Color.Transparent)
             .fontColor(this.tab === 'sensor' ? THEME.ink : THEME.secondary)
@@ -121,10 +193,22 @@ export struct HistoryLogsView {
               this.tab = 'sensor';
               this.load();
             });
-          Button('系统审计日志')
+          Button('冷数据日趋势')
             .layoutWeight(1)
             .height(40)
-            .fontSize(14)
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .backgroundColor(this.tab === 'daily' ? THEME.surface : Color.Transparent)
+            .fontColor(this.tab === 'daily' ? THEME.ink : THEME.secondary)
+            .borderRadius(THEME.inner)
+            .onClick(() => {
+              this.tab = 'daily';
+              this.load();
+            });
+          Button('审计日志')
+            .layoutWeight(1)
+            .height(40)
+            .fontSize(13)
             .fontWeight(FontWeight.Medium)
             .backgroundColor(this.tab === 'events' ? THEME.surface : Color.Transparent)
             .fontColor(this.tab === 'events' ? THEME.ink : THEME.secondary)
@@ -137,7 +221,7 @@ export struct HistoryLogsView {
         .padding(4)
         .backgroundColor(THEME.muted)
         .borderRadius(16)
-        .constraintSize({ maxWidth: 420 })
+        .constraintSize({ maxWidth: 520 })
         .width('100%');
 
         if (this.error.length > 0) {
@@ -152,25 +236,8 @@ export struct HistoryLogsView {
 
         if (this.tab === 'sensor') {
           Column({ space: 16 }) {
-            // Sensor filter pills
-            Row({ space: 8 }) {
-              ForEach(['temp', 'humi', 'smoke'], (key: string) => {
-                Button(`${sensorName(key)} (${key})`)
-                  .height(36)
-                  .fontSize(13)
-                  .padding({ left: 14, right: 14 })
-                  .borderRadius(THEME.pill)
-                  .backgroundColor(this.sensor === key ? THEME.primary : THEME.muted)
-                  .fontColor(this.sensor === key ? THEME.surface : THEME.secondary)
-                  .onClick(() => {
-                    this.sensor = key;
-                    this.load();
-                  });
-              }, (key: string) => key);
-            }
-            .width('100%');
+            this.sensorFilterPills();
 
-            // Summary KPI strip
             GridRow({ columns: { sm: 2, md: 3, lg: 5 }, gutter: 12 }) {
               ForEach(this.stats(), (item: StatCell) => {
                 GridCol() {
@@ -190,7 +257,6 @@ export struct HistoryLogsView {
 
             TrendChartCanvas({ points: this.points, chartHeight: 220 });
 
-            // Clean telemetry data table
             Column({ space: 0 }) {
               Row() {
                 Text('北京时间').fontSize(12).fontWeight(FontWeight.Medium).fontColor(THEME.secondary).layoutWeight(2);
@@ -206,7 +272,7 @@ export struct HistoryLogsView {
               ForEach(this.points, (point: TelemetryPoint, idx: number) => {
                 Row() {
                   Text(formatBeijingTime(point.receivedAt)).fontSize(13).fontColor(THEME.secondary).layoutWeight(2);
-                  Text(`${(this.sensor === 'temp' || this.sensor === 'humi') ? point.value.toFixed(1) : Math.round(point.value)} ${point.unit}`).fontSize(14).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1);
+                  Text(`${this.formatMetric(point.value)} ${point.unit}`).fontSize(14).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1);
                   Row() {
                     Chip(qualityLabel(point.quality), point.quality === 'ok' ? THEME.safe : THEME.warn, point.quality === 'ok' ? THEME.safeTint : THEME.warnTint);
                   }
@@ -224,6 +290,84 @@ export struct HistoryLogsView {
             .border({ width: 1, color: THEME.line })
             .borderRadius(12)
             .clip(true);
+          }
+          .padding(20)
+          .backgroundColor(THEME.surface)
+          .borderRadius(THEME.card)
+          .shadow(THEME.shadow)
+          .width('100%');
+        } else if (this.tab === 'daily') {
+          Column({ space: 16 }) {
+            this.sensorFilterPills();
+
+            Text('热表超过 7 天或 5 万行时自动原子折算入 daily_telemetry 冷表，此处展示冷热精准加权日统计。')
+              .fontSize(13)
+              .fontColor(THEME.secondary)
+              .width('100%');
+
+            GridRow({ columns: { sm: 2, lg: 4 }, gutter: 12 }) {
+              ForEach(this.dailyStats(), (item: StatCell) => {
+                GridCol() {
+                  Column({ space: 6 }) {
+                    Text(item.label).fontSize(12).fontColor(THEME.secondary);
+                    Text(item.value).fontSize(20).fontWeight(FontWeight.Bold).fontColor(item.accent);
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .width('100%')
+                  .padding(14)
+                  .backgroundColor(THEME.canvas)
+                  .borderRadius(THEME.inner);
+                }
+              }, (item: StatCell) => item.label);
+            }
+            .width('100%');
+
+            if (this.daily.length === 0) {
+              Text('当前传感器暂无日聚合统计记录')
+                .fontSize(14)
+                .fontColor(THEME.quiet)
+                .padding(28)
+                .width('100%')
+                .textAlign(TextAlign.Center);
+            } else {
+              Column({ space: 0 }) {
+                Row() {
+                  Text('UTC 日期').fontSize(12).fontWeight(FontWeight.Medium).fontColor(THEME.secondary).layoutWeight(1.5);
+                  Text('最低').fontSize(12).fontWeight(FontWeight.Medium).fontColor(THEME.secondary).layoutWeight(1);
+                  Text('均值').fontSize(12).fontWeight(FontWeight.Medium).fontColor(THEME.secondary).layoutWeight(1);
+                  Text('最高').fontSize(12).fontWeight(FontWeight.Medium).fontColor(THEME.secondary).layoutWeight(1);
+                  Text('样本数').fontSize(12).fontWeight(FontWeight.Medium).fontColor(THEME.secondary).layoutWeight(1);
+                  Text('来源').fontSize(12).fontWeight(FontWeight.Medium).fontColor(THEME.secondary).layoutWeight(1.3);
+                }
+                .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+                .backgroundColor(THEME.canvas)
+                .borderRadius({ topLeft: 12, topRight: 12 })
+                .width('100%');
+
+                ForEach(this.daily, (row: DailyTelemetry, idx: number) => {
+                  Row() {
+                    Text(row.day).fontSize(13).fontWeight(FontWeight.Medium).fontColor(THEME.ink).layoutWeight(1.5);
+                    Text(this.formatMetric(row.minValue)).fontSize(13).fontColor(THEME.safe).layoutWeight(1);
+                    Text(row.avgValue.toFixed(1)).fontSize(13).fontWeight(FontWeight.Bold).fontColor(THEME.primary).layoutWeight(1);
+                    Text(this.formatMetric(row.maxValue)).fontSize(13).fontColor(THEME.warn).layoutWeight(1);
+                    Text(`${row.sampleCount}`).fontSize(13).fontColor(THEME.secondary).layoutWeight(1);
+                    Row() {
+                      Chip(this.dailySourceLabel(row.source), this.dailySourceColor(row.source), this.dailySourceBg(row.source));
+                    }
+                    .layoutWeight(1.3);
+                  }
+                  .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+                  .backgroundColor(idx % 2 === 0 ? THEME.surface : '#FAFBFD')
+                  .borderWidth({ top: 1 })
+                  .borderColor(THEME.line)
+                  .width('100%');
+                }, (row: DailyTelemetry) => `${row.day}-${row.sensorKey}-${row.sampleCount}`);
+              }
+              .width('100%')
+              .border({ width: 1, color: THEME.line })
+              .borderRadius(12)
+              .clip(true);
+            }
           }
           .padding(20)
           .backgroundColor(THEME.surface)
@@ -286,22 +430,30 @@ export struct HistoryLogsView {
   }
 
   private async load(): Promise<void> {
+    const seq: number = ++this.loadSeq;
     this.loading = true;
     this.error = '';
     try {
       if (this.tab === 'sensor') {
         const result = await fetchHistory(this.deviceId, this.sensor, 60);
+        if (seq !== this.loadSeq) return;
         this.points = result.data ?? [];
+      } else if (this.tab === 'daily') {
+        const result = await fetchDailyTelemetry(this.deviceId, this.sensor, 30);
+        if (seq !== this.loadSeq) return;
+        this.daily = result.data ?? [];
       } else {
         const result = await fetchEvents(this.deviceId, 50);
+        if (seq !== this.loadSeq) return;
         this.events = result.data ?? [];
       }
     } catch (error) {
+      if (seq !== this.loadSeq) return;
       this.error = error instanceof HttpClientError
         ? `加载失败 [${error.apiError.code}]：${error.apiError.message}`
         : '数据加载失败，请检查网络连接';
     } finally {
-      this.loading = false;
+      if (seq === this.loadSeq) this.loading = false;
     }
   }
 }

@@ -11,6 +11,7 @@ export interface LoginData { accessToken: string; expiresInSec: number; tokenTyp
 export interface Device { deviceId: string; name: string; hardwareModel: string; firmwareVersion: string; boardProfile: string; capabilities: string[]; controlMode: string; status: string; lastSeenAt: string | null; }
 export interface DeviceDetail extends Device { actualState: Record<string, Record<string, Object>>; }
 export interface TelemetryPoint { sampleId: string; bootId: string; seq: number; sensorKey: string; value: number; unit: string; rawValue: number | null; quality: string; sampledAt: string | null; receivedAt: string; }
+export interface DailyTelemetry { day: string; deviceId: string; sensorKey: string; minValue: number; maxValue: number; avgValue: number; sampleCount: number; source: string; }
 export interface LatestTelemetry { sensorKey: string; value: number; unit: string; rawValue: number | null; quality: string; sampledAt: string | null; receivedAt: string; }
 export interface Threshold { sensorKey: string; lowValue: number | null; highValue: number | null; hysteresis: number; debounceSamples: number; cooldownSeconds: number; enabled: boolean; version: number; updatedAt: string; }
 export interface ThresholdUpdate { lowValue: number | null; highValue: number | null; hysteresis: number; debounceSamples: number; cooldownSeconds: number; enabled: boolean; }

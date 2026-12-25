@@ -33,6 +33,8 @@ export const env = {
   dbUser: process.env.DB_USER ?? 'root',
   dbPassword: process.env.DB_PASSWORD ?? '',
   dbName: process.env.DB_NAME ?? 'smart_lab',
+  authRateLimitMax: intRangeValue('AUTH_RATE_LIMIT_MAX', 20, 1, 10000),
+  authRateLimitWindowSec: intRangeValue('AUTH_RATE_LIMIT_WINDOW_SEC', 60, 1, 86400),
   jwtSecret: process.env.JWT_SECRET ?? 'change-this-development-secret',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '24h',
   heartbeatTimeoutSec: intRangeValue('HEARTBEAT_TIMEOUT_SEC', 15, 5, 3600),

@@ -36,6 +36,23 @@ export async function startMqttBroker(options: { host?: string; port?: number } 
         authenticatedDevices.set(client, username);
         done(null, true);
       }).catch(() => done(null, false));
+    },
+    authorizePublish(client, packet, callback) {
+      if (!client) return callback(null);
+      const deviceId = authenticatedDevices.get(client);
+      const prefix = 'lab/v1/devices/' + deviceId + '/';
+      if (deviceId && ['telemetry', 'availability', 'command-results'].some(
+        suffix => packet.topic === prefix + suffix
+      )) return callback(null);
+      callback(new Error('MQTT publish forbidden by topic ACL'));
+    },
+    authorizeSubscribe(client, subscription, callback) {
+      const deviceId = authenticatedDevices.get(client);
+      const prefix = 'lab/v1/devices/' + deviceId + '/';
+      if (deviceId && !/[+#]/.test(deviceId) && ['commands', 'thresholds', 'state'].some(
+        suffix => subscription.topic === prefix + suffix
+      )) return callback(null, subscription);
+      callback(new Error('MQTT subscribe forbidden by topic ACL'), null);
     }
   });
 

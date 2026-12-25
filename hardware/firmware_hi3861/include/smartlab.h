@@ -32,6 +32,9 @@ typedef struct {
     unsigned manual_duty;
     int rgb_on;
     unsigned rgb[3];
+    int control_mode_manual;
+    uint32_t manual_override_until;
+    float light_dark_threshold;
     char oled_text[33];
     char ap_ip[16];
     int provisioning;
@@ -48,6 +51,7 @@ extern sl_config_t g_config;
 uint32_t sl_millis(void);
 void sl_sleep(uint32_t milliseconds);
 void sl_board_init(void);
+void sl_board_set_mode(int manual);
 void sl_board_tick(uint32_t now);
 int sl_button_pressed(void);
 void sl_board_sample(uint32_t now);

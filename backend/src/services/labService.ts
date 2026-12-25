@@ -5,8 +5,51 @@ import { pool, toUtcMysqlDateTime } from '../db/pool.js';
 import { AppError } from '../middleware/envelope.js';
 import { logoutToken as revoke } from '../middleware/auth.js';
 import { env } from '../config/env.js';
+interface TimeRange {
+  from?: string;
+  to?: string;
+}
+interface TelemetryQuery extends TimeRange {
+  sensor?: string;
+  limit?: number;
+}
+interface TelemetryInput {
+  sampleId: string;
+  bootId: string;
+  seq: number;
+  boardProfile: string;
+  sampledAt?: string;
+  readings: Array<{
+    sensorKey: string;
+    value: number;
+    rawValue?: number;
+    unit: string;
+    quality: string;
+  }>;
+}
+interface ThresholdInput {
+  lowValue?: number | null;
+  highValue?: number | null;
+  hysteresis: number;
+  debounceSamples: number;
+  cooldownSeconds: number;
+  enabled: boolean;
+}
+interface CommandInput {
+  actuatorKey: string;
+  desiredState: Record<string, unknown>;
+  ttlSec: number;
+}
+interface CommandResult {
+  status: 'succeeded' | 'failed';
+  resultCode: string;
+  resultMessage?: string;
+  actualState: Record<string, unknown>;
+}
+
 const now = () => toUtcMysqlDateTime(new Date());
 const json = (v: unknown) => typeof v === 'string' ? JSON.parse(v) : v;
+
 export interface MqttPublisher {
   publishCommand(deviceId: string, command: unknown): void | Promise<void>;
   publishThreshold(deviceId: string, threshold: unknown): void | Promise<void>;
@@ -14,72 +57,624 @@ export interface MqttPublisher {
 }
 let mqttPublisher: MqttPublisher | null = null;
 let mqttPort = env.mqttPort;
+
 export function setMqttPublisher(pub: MqttPublisher | null, port = env.mqttPort): void {
   mqttPublisher = pub;
   mqttPort = port;
 }
-export function getMqttStatus(): { running: boolean; port: number } {
+
+export function getMqttStatus(): {
+  running: boolean;
+  port: number;
+} {
   return { running: mqttPublisher !== null, port: mqttPort };
 }
+
 function publishSafely(publish: () => void | Promise<void>): void {
-  try { void Promise.resolve(publish()).catch(error => console.error('MQTT publish failed', error)); }
-  catch (error) { console.error('MQTT publish failed', error); }
+  try {
+    void Promise.resolve(publish()).catch(error => console.error('MQTT publish failed', error));
+  } catch (error) {
+    console.error('MQTT publish failed', error);
+  }
 }
-async function event(type: string, message: string, traceId: string, actorType='user', actorId?: string, deviceId?: string, details?: unknown) {
-  await pool.execute('INSERT INTO event_logs (occurred_at,level,actor_type,actor_id,device_id,trace_id,event_type,message,details) VALUES (?,\'info\',?,?,?,?,?,?,?)', [now(),actorType,actorId ?? null,deviceId ?? null,traceId,type,message,details ? JSON.stringify(details) : null]);
+
+async function event(type: string, message: string, traceId: string, actorType = 'user', actorId?: string, deviceId?: string, details?: unknown) {
+  await pool.execute(
+    `INSERT INTO event_logs (occurred_at, level, actor_type, actor_id, device_id, trace_id,
+       event_type, message, details) VALUES (?, 'info',?,?,?,?,?,?,?)`, [
+    now(), actorType, actorId ?? null, deviceId ?? null, traceId, type, message, details ? JSON.stringify(details) : null
+  ]);
 }
-const userShape = (r: any) => ({ userId: Number(r.user_id), username:r.username, displayName:r.display_name, role:r.role });
-export async function health() { await pool.query('SELECT 1'); return { status:'up', mode:'mysql', db:'up', uptimeSec:Math.floor(process.uptime()), mqtt: { enabled: env.mqttEnabled, ...getMqttStatus() } }; }
-export async function registerUser(input: {username:string;password:string;displayName:string}, traceId:string) {
-  const hash=await bcrypt.hash(input.password,10);
-  try { const [r]=await pool.execute<mysql.ResultSetHeader>('INSERT INTO users(username,password_hash,display_name,role,is_active,created_at) VALUES(?,?,?,\'member\',TRUE,?)',[input.username,hash,input.displayName,now()]); const u={userId:r.insertId,username:input.username,displayName:input.displayName,role:'member'}; await event('USER_REGISTERED','User registered',traceId,'user',String(u.userId)); return u; }
-  catch(e:any) { if(e.code==='ER_DUP_ENTRY') throw new AppError(409,'VALIDATION_ERROR','Username already exists'); throw e; }
+const userShape = (r: mysql.RowDataPacket) => ({
+  userId: Number(r.user_id),
+  username: r.username,
+  displayName: r.display_name,
+  role: r.role
+});
+
+export async function health() {
+  await pool.query('SELECT 1');
+  return {
+    status: 'up',
+    mode: 'mysql',
+    db: 'up',
+    uptimeSec: Math.floor(process.uptime()),
+    mqtt: { enabled: env.mqttEnabled, ...getMqttStatus() }
+  };
 }
-export async function loginUser(username:string,password:string) { const [rows]=await pool.execute<any[]>('SELECT * FROM users WHERE username=? AND is_active=TRUE',[username]); const r=rows[0]; if(!r||!await bcrypt.compare(password,r.password_hash)) throw new AppError(401,'AUTH_REQUIRED','Invalid username or password'); return userShape(r); }
-export async function logoutToken(token:string) { revoke(token); }
-export async function getUserById(id:number) { const [r]=await pool.execute<any[]>('SELECT * FROM users WHERE user_id=? AND is_active=TRUE',[id]); if(!r[0]) throw new AppError(401,'AUTH_REQUIRED','User no longer active'); return userShape(r[0]); }
-async function requireDevice(id:string) { const [r]=await pool.execute<any[]>('SELECT * FROM devices WHERE device_id=?',[id]); if(!r[0]) throw new AppError(404,'DEVICE_NOT_FOUND','Device not found'); return r[0]; }
-function deviceShape(r:any) { return {deviceId:r.device_id,name:r.name,hardwareModel:r.hardware_model,firmwareVersion:r.firmware_version,boardProfile:r.board_profile,capabilities:json(r.capabilities),controlMode:r.control_mode,status:r.status,lastSeenAt:r.last_seen_at?new Date(r.last_seen_at).toISOString():null}; }
-export async function setDeviceAvailability(deviceId:string,status:'online'|'offline',traceId:string) {
+
+export async function registerUser(input: {
+  username: string;
+  password: string;
+  displayName: string;
+}, traceId: string) {
+  const hash = await bcrypt.hash(input.password, 10);
+  try {
+    const [r] = await pool.execute<mysql.ResultSetHeader>(
+      `INSERT INTO users(username, password_hash, display_name, role, is_active, created_at)
+       VALUES(?,?,?, 'member', TRUE,?)`, [input.username, hash, input.displayName, now()]);
+    const u = {
+      userId: r.insertId,
+      username: input.username,
+      displayName: input.displayName,
+      role: 'member'
+    };
+    await event('USER_REGISTERED', 'User registered', traceId, 'user', String(u.userId));
+    return u;
+  } catch (e) {
+    if (e instanceof Error && 'code' in e && e.code === 'ER_DUP_ENTRY')
+      throw new AppError(409, 'VALIDATION_ERROR', 'Username already exists');
+    throw e;
+  }
+}
+
+export async function loginUser(username: string, password: string) {
+  const [rows] = await pool.execute<mysql.RowDataPacket[]>('SELECT * FROM users WHERE username=? AND is_active=TRUE', [username]);
+  const r = rows[0];
+  if (!r || !await bcrypt.compare(password, r.password_hash))
+    throw new AppError(401, 'AUTH_REQUIRED', 'Invalid username or password');
+  return userShape(r);
+}
+
+export async function logoutToken(token: string) {
+  revoke(token);
+}
+
+export async function getUserById(id: number) {
+  const [r] = await pool.execute<mysql.RowDataPacket[]>('SELECT * FROM users WHERE user_id=? AND is_active=TRUE', [id]);
+  if (!r[0])
+    throw new AppError(401, 'AUTH_REQUIRED', 'User no longer active');
+  return userShape(r[0]);
+}
+
+async function requireDevice(id: string) {
+  const [r] = await pool.execute<mysql.RowDataPacket[]>('SELECT * FROM devices WHERE device_id=?', [id]);
+  if (!r[0])
+    throw new AppError(404, 'DEVICE_NOT_FOUND', 'Device not found');
+  return r[0];
+}
+
+function deviceShape(r: mysql.RowDataPacket) {
+  return {
+    deviceId: r.device_id,
+    name: r.name,
+    hardwareModel: r.hardware_model,
+    firmwareVersion: r.firmware_version,
+    boardProfile: r.board_profile,
+    capabilities: json(r.capabilities),
+    controlMode: r.control_mode,
+    status: r.status,
+    lastSeenAt: r.last_seen_at ? new Date(r.last_seen_at).toISOString() : null
+  };
+}
+
+export async function setDeviceAvailability(deviceId: string, status: 'online' | 'offline', traceId: string) {
   await requireDevice(deviceId);
-  const received=now();
-  await pool.execute('UPDATE devices SET status=?,last_seen_at=IF(?=\'online\',?,last_seen_at),updated_at=? WHERE device_id=?',[status,status,received,received,deviceId]);
-  await event('DEVICE_AVAILABILITY',`Device ${status}`,traceId,'device',deviceId,deviceId,{status});
+  const received = now();
+  await pool.execute(
+    `UPDATE devices
+     SET status=?, last_seen_at=IF(?='online',?, last_seen_at), updated_at=?
+     WHERE device_id=?`, [status, status, received, received, deviceId]);
+  await event('DEVICE_AVAILABILITY', `Device ${status}`, traceId, 'device', deviceId, deviceId, { status });
 }
-export async function updateDeviceControlMode(deviceId:string,controlMode:'auto'|'manual',userId:number,traceId:string) {
+
+export async function updateDeviceControlMode(deviceId: string, controlMode: 'auto' | 'manual', userId: number, traceId: string) {
   await requireDevice(deviceId);
-  const updated=now();
-  await pool.execute('UPDATE devices SET control_mode=?,updated_at=? WHERE device_id=?',[controlMode,updated,deviceId]);
-  await event('CONTROL_MODE_UPDATED','Device control mode updated',traceId,'user',String(userId),deviceId,{controlMode});
-  const device=await getDeviceDetail(deviceId);
-  if(mqttPublisher) publishSafely(()=>mqttPublisher!.publishState(deviceId,{boardProfile:device.boardProfile,capabilities:device.capabilities,controlMode:device.controlMode,actualState:device.actualState}));
+  const updated = now();
+  await pool.execute('UPDATE devices SET control_mode=?,updated_at=? WHERE device_id=?', [controlMode, updated, deviceId]);
+  await event('CONTROL_MODE_UPDATED', 'Device control mode updated', traceId, 'user', String(userId), deviceId, { controlMode });
+  const device = await getDeviceDetail(deviceId);
+  if (mqttPublisher)
+    publishSafely(() => mqttPublisher!.publishState(deviceId, {
+      boardProfile: device.boardProfile,
+      capabilities: device.capabilities,
+      controlMode: device.controlMode,
+      actualState: device.actualState
+    }));
   return device;
 }
-export async function listDevices() { const [r]=await pool.query<any[]>('SELECT * FROM devices ORDER BY device_id'); return r.map(deviceShape); }
-export async function getDeviceDetail(id:string) { const d=await requireDevice(id); const [r]=await pool.execute<any[]>('SELECT actuator_key,actual_state,completed_at FROM commands WHERE device_id=? AND status=\'succeeded\' AND actual_state IS NOT NULL ORDER BY completed_at DESC',[id]); const states:Record<string,unknown>={}; for(const x of r) if(!(x.actuator_key in states)) states[x.actuator_key]=json(x.actual_state); return {...deviceShape(d),actualState:states}; }
-export async function ingestTelemetry(id:string, body:any, traceId:string) {
- const c=await pool.getConnection(); try { await c.beginTransaction(); const [ds]=await c.execute<any[]>('SELECT device_id FROM devices WHERE device_id=? FOR UPDATE',[id]); if(!ds[0]) throw new AppError(404,'DEVICE_NOT_FOUND','Device not found'); const received=now();
-  for(const x of body.readings) await c.execute('INSERT INTO telemetry(sample_id,device_id,boot_id,seq,sensor_key,`value`,unit,raw_value,quality,sampled_at,received_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',[body.sampleId,id,body.bootId,body.seq,x.sensorKey,x.value,x.unit,x.rawValue??null,x.quality,body.sampledAt?toUtcMysqlDateTime(new Date(body.sampledAt)):null,received]);
-  await c.execute('UPDATE devices SET last_seen_at=?,status=\'online\',boot_id=?,board_profile=?,updated_at=? WHERE device_id=?',[received,body.bootId,body.boardProfile,received,id]);
-  for(const x of body.readings) { const [ts]=await c.execute<any[]>('SELECT * FROM thresholds WHERE device_id=? AND sensor_key=? AND enabled=TRUE',[id,x.sensorKey]); const t=ts[0]; if(!t) continue;
-    const [as]=await c.execute<any[]>('SELECT * FROM alarms WHERE device_id=? AND sensor_key=? AND state IN (\'open\',\'acked\') ORDER BY alarm_id DESC LIMIT 1 FOR UPDATE',[id,x.sensorKey]); const a=as[0];
-    const outside=(t.low_value!==null&&x.value<t.low_value)||(t.high_value!==null&&x.value>t.high_value);
-    if(a) { const safe=(t.low_value===null||x.value>=t.low_value+t.hysteresis)&&(t.high_value===null||x.value<=t.high_value-t.hysteresis); if(safe) await c.execute('UPDATE alarms SET state=\'resolved\',closed_at=?,last_seen_at=? WHERE alarm_id=?',[received,received,a.alarm_id]); else if(outside) await c.execute('UPDATE alarms SET last_seen_at=?,occurrence_count=occurrence_count+1,trigger_value=? WHERE alarm_id=?',[received,x.value,a.alarm_id]); }
-    else if(outside) { const [recent]=await c.execute<any[]>('SELECT COUNT(*) n FROM telemetry WHERE device_id=? AND sensor_key=? AND received_at>=DATE_SUB(?,INTERVAL 5 MINUTE) AND ((? IS NOT NULL AND `value`<?) OR (? IS NOT NULL AND `value`>?))',[id,x.sensorKey,received,t.low_value,t.low_value,t.high_value,t.high_value]); if(Number(recent[0].n)>=Number(t.debounce_samples)) await c.execute('INSERT INTO alarms(device_id,sensor_key,sample_id,threshold_version,severity,state,trigger_value,message,opened_at,last_seen_at) VALUES(?,?,?,?,?,\'open\',?,?,?,?)',[id,x.sensorKey,body.sampleId,t.version,x.sensorKey==='smoke'?'critical':'warn',x.value,`${x.sensorKey} threshold exceeded`,received,received]); }
-  }
-  await c.commit(); await event('TELEMETRY_INGESTED','Telemetry received',traceId,'device',id,id,{sampleId:body.sampleId}); return {sampleId:body.sampleId,receivedAt:new Date(received.replace(' ','T')+'Z').toISOString()};
- } catch(e:any) { await c.rollback(); if(e.code==='ER_DUP_ENTRY') throw new AppError(409,'DUPLICATE_SAMPLE','Duplicate telemetry sample'); throw e; } finally { c.release(); }
+
+export async function listDevices() {
+  const [r] = await pool.query<mysql.RowDataPacket[]>('SELECT * FROM devices ORDER BY device_id');
+  return r.map(deviceShape);
 }
-export async function getLatestTelemetry(id:string) { await requireDevice(id); const [r]=await pool.execute<any[]>('SELECT t.* FROM telemetry t JOIN (SELECT sensor_key,MAX(received_at) received_at FROM telemetry WHERE device_id=? GROUP BY sensor_key) x ON x.sensor_key=t.sensor_key AND x.received_at=t.received_at WHERE t.device_id=?',[id,id]); return r.map((x:any)=>({sensorKey:x.sensor_key,value:x.value,unit:x.unit,rawValue:x.raw_value,quality:x.quality,sampledAt:x.sampled_at?new Date(x.sampled_at).toISOString():null,receivedAt:new Date(x.received_at).toISOString()})); }
-export async function getDay1LatestSensor(id:string) { const data=await getLatestTelemetry(id); const t=data.find((x:any)=>x.sensorKey==='temp'),h=data.find((x:any)=>x.sensorKey==='humi'); const at=t?.sampledAt??t?.receivedAt??h?.sampledAt??h?.receivedAt; return {deviceId:id,temperatureC:t?.value??null,humidityPct:h?.value??null,sampledAt:at?new Date(new Date(at).getTime()+8*3600000).toISOString().replace('Z','+08:00').replace(/\.\d{3}/,''):null}; }
-export async function queryTelemetryHistory(id:string,q:any) { await requireDevice(id); const limit=Math.max(1,Math.min(Math.trunc(Number(q.limit??50))||50,200)); const params:any[]=[id]; let sql='SELECT sample_id sampleId,boot_id bootId,seq,sensor_key sensorKey,`value`,unit,raw_value rawValue,quality,sampled_at sampledAt,received_at receivedAt FROM telemetry WHERE device_id=?'; if(q.sensor){sql+=' AND sensor_key=?';params.push(q.sensor)} if(q.from){sql+=' AND received_at>=?';params.push(toUtcMysqlDateTime(new Date(q.from)))} if(q.to){sql+=' AND received_at<=?';params.push(toUtcMysqlDateTime(new Date(q.to)))} sql+=` ORDER BY received_at DESC LIMIT ${limit}`; const [r]=await pool.execute<any[]>(sql,params); return r.map((x:any)=>({...x,sampledAt:x.sampledAt?new Date(x.sampledAt).toISOString():null,receivedAt:new Date(x.receivedAt).toISOString()})); }
-export async function listThresholds(id:string) { await requireDevice(id); const [r]=await pool.execute<any[]>('SELECT sensor_key sensorKey,low_value lowValue,high_value highValue,hysteresis,debounce_samples debounceSamples,cooldown_seconds cooldownSeconds,enabled,version,updated_at updatedAt FROM thresholds WHERE device_id=?',[id]); return r.map((x:any)=>({...x,enabled:Boolean(x.enabled),updatedAt:new Date(x.updatedAt).toISOString()})); }
-export async function upsertThreshold(id:string,key:string,b:any,userId:number,traceId:string) { await requireDevice(id); await pool.execute('INSERT INTO thresholds(device_id,sensor_key,low_value,high_value,hysteresis,debounce_samples,cooldown_seconds,enabled,version,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,1,?,?) ON DUPLICATE KEY UPDATE low_value=VALUES(low_value),high_value=VALUES(high_value),hysteresis=VALUES(hysteresis),debounce_samples=VALUES(debounce_samples),cooldown_seconds=VALUES(cooldown_seconds),enabled=VALUES(enabled),version=version+1,updated_by=VALUES(updated_by),updated_at=VALUES(updated_at)',[id,key,b.lowValue??null,b.highValue??null,b.hysteresis,b.debounceSamples,b.cooldownSeconds,b.enabled,userId,now()]); await event('THRESHOLD_UPDATED','Threshold updated',traceId,'user',String(userId),id,{sensorKey:key}); const updatedThreshold=(await listThresholds(id)).find((x:any)=>x.sensorKey===key); if(updatedThreshold&&mqttPublisher) publishSafely(()=>mqttPublisher!.publishThreshold(id,updatedThreshold)); return updatedThreshold; }
-export async function listAlarms(q:any) { const p:any[]=[];let s='SELECT alarm_id alarmId,device_id deviceId,sensor_key sensorKey,sample_id sampleId,threshold_version thresholdVersion,severity,state,trigger_value triggerValue,message,opened_at openedAt,last_seen_at lastSeenAt,closed_at closedAt,occurrence_count occurrenceCount FROM alarms WHERE 1=1'; for(const [k,col] of [['deviceId','device_id'],['state','state']] as const) if(q[k]){s+=` AND ${col}=?`;p.push(q[k])} if(q.from){s+=' AND opened_at>=?';p.push(toUtcMysqlDateTime(new Date(q.from)))}if(q.to){s+=' AND opened_at<=?';p.push(toUtcMysqlDateTime(new Date(q.to)))} s+=' ORDER BY opened_at DESC LIMIT 200';const [r]=await pool.execute<any[]>(s,p);return r.map((x:any)=>({...x,openedAt:new Date(x.openedAt).toISOString(),lastSeenAt:new Date(x.lastSeenAt).toISOString(),closedAt:x.closedAt?new Date(x.closedAt).toISOString():null})); }
-export async function ackAlarm(id:number,traceId:string,userId:number) { const [r]=await pool.execute<any[]>('SELECT * FROM alarms WHERE alarm_id=?',[id]);if(!r[0])throw new AppError(404,'VALIDATION_ERROR','Alarm not found');if(r[0].state==='open')await pool.execute('UPDATE alarms SET state=\'acked\' WHERE alarm_id=?',[id]);await event('ALARM_ACKNOWLEDGED','Alarm acknowledged',traceId,'user',String(userId),r[0].device_id,{alarmId:id});return {alarmId:id,state:r[0].state==='open'?'acked':r[0].state}; }
-export async function createCommand(id:string,b:any,userId:number,traceId:string) { const c=await pool.getConnection();try{await c.beginTransaction();const [d]=await c.execute<any[]>('SELECT status FROM devices WHERE device_id=? FOR UPDATE',[id]);if(!d[0])throw new AppError(404,'DEVICE_NOT_FOUND','Device not found');if(d[0].status!=='online')throw new AppError(409,'DEVICE_OFFLINE','Device is offline');await c.execute('UPDATE commands SET status=\'expired\' WHERE device_id=? AND status IN (\'queued\',\'sent\',\'acknowledged\') AND expires_at<=?',[id,now()]);const [active]=await c.execute<any[]>('SELECT cmd_id FROM commands WHERE device_id=? AND actuator_key=? AND status IN (\'queued\',\'sent\',\'acknowledged\') AND expires_at>? LIMIT 1',[id,b.actuatorKey,now()]);if(active[0])throw new AppError(409,'COMMAND_CONFLICT','Actuator already has an active command');const cmdId=randomUUID(),created=now(),expires=toUtcMysqlDateTime(new Date(Date.now()+b.ttlSec*1000));await c.execute('INSERT INTO commands(cmd_id,device_id,actuator_key,desired_state,source_user_id,status,created_at,expires_at) VALUES(?,?,?,?,?,\'queued\',?,?)',[cmdId,id,b.actuatorKey,JSON.stringify(b.desiredState),userId,created,expires]);await c.commit();const createdCmd={cmdId,deviceId:id,actuatorKey:b.actuatorKey,desiredState:b.desiredState,status:'queued',createdAt:new Date(created.replace(' ','T')+'Z').toISOString(),expiresAt:new Date(expires.replace(' ','T')+'Z').toISOString()};await event('COMMAND_CREATED','Command queued',traceId,'user',String(userId),id,{cmdId});if(mqttPublisher)publishSafely(()=>mqttPublisher!.publishCommand(id,createdCmd));return createdCmd;}catch(e){await c.rollback();throw e}finally{c.release()} }
-export async function pullPendingCommands(id:string,traceId:string) { await requireDevice(id);await pool.execute('UPDATE commands SET status=\'expired\' WHERE device_id=? AND status IN (\'queued\',\'sent\',\'acknowledged\') AND expires_at<=?',[id,now()]);const c=await pool.getConnection();try{await c.beginTransaction();const [r]=await c.execute<any[]>('SELECT * FROM commands WHERE device_id=? AND status=\'queued\' AND expires_at>? ORDER BY created_at FOR UPDATE',[id,now()]);for(const x of r)await c.execute('UPDATE commands SET status=\'sent\',sent_at=? WHERE cmd_id=?',[now(),x.cmd_id]);await c.commit();await event('COMMANDS_PULLED','Pending commands pulled',traceId,'device',id,id,{count:r.length});return r.map((x:any)=>({cmdId:x.cmd_id,deviceId:id,actuatorKey:x.actuator_key,desiredState:json(x.desired_state),status:'sent',expiresAt:new Date(x.expires_at).toISOString()}));}finally{c.release()} }
-export async function submitCommandResult(id:string,cmdId:string,b:any,traceId:string) {const [r]=await pool.execute<any[]>('SELECT * FROM commands WHERE cmd_id=? AND device_id=?',[cmdId,id]);if(!r[0])throw new AppError(404,'VALIDATION_ERROR','Command not found');if(r[0].status==='expired'||new Date(r[0].expires_at).getTime()<=Date.now()){await pool.execute('UPDATE commands SET status=\'expired\' WHERE cmd_id=?',[cmdId]);throw new AppError(410,'COMMAND_EXPIRED','Command has expired')}await pool.execute('UPDATE commands SET status=?,result_code=?,result_message=?,actual_state=?,completed_at=? WHERE cmd_id=?',[b.status,b.resultCode,b.resultMessage??null,JSON.stringify(b.actualState),now(),cmdId]);await event('COMMAND_RESULT','Command result received',traceId,'device',id,id,{cmdId,status:b.status});return await getCommandById(cmdId);}
-export async function getCommandById(id:string) {const [r]=await pool.execute<any[]>('SELECT * FROM commands WHERE cmd_id=?',[id]);if(!r[0])throw new AppError(404,'VALIDATION_ERROR','Command not found');const x=r[0];return {cmdId:x.cmd_id,deviceId:x.device_id,actuatorKey:x.actuator_key,desiredState:json(x.desired_state),status:x.status,createdAt:new Date(x.created_at).toISOString(),expiresAt:new Date(x.expires_at).toISOString(),sentAt:x.sent_at?new Date(x.sent_at).toISOString():null,completedAt:x.completed_at?new Date(x.completed_at).toISOString():null,resultCode:x.result_code,resultMessage:x.result_message,actualState:x.actual_state?json(x.actual_state):null};}
-export async function listEvents(q:any) {const limit=Math.max(1,Math.min(Math.trunc(Number(q.limit??50))||50,200));const p:any[]=[];let s='SELECT event_id eventId,occurred_at occurredAt,level,actor_type actorType,actor_id actorId,device_id deviceId,trace_id traceId,event_type eventType,message,details FROM event_logs WHERE 1=1';for(const [k,col] of [['deviceId','device_id'],['traceId','trace_id']] as const)if(q[k]){s+=` AND ${col}=?`;p.push(q[k])}if(q.from){s+=' AND occurred_at>=?';p.push(toUtcMysqlDateTime(new Date(q.from)))}if(q.to){s+=' AND occurred_at<=?';p.push(toUtcMysqlDateTime(new Date(q.to)))}s+=` ORDER BY occurred_at DESC LIMIT ${limit}`;const [r]=await pool.execute<any[]>(s,p);return r.map((x:any)=>({...x,occurredAt:new Date(x.occurredAt).toISOString(),details:x.details?json(x.details):null}));}
-export async function sweepMaintenance() {await pool.execute('UPDATE devices SET status=\'offline\' WHERE status=\'online\' AND last_seen_at<DATE_SUB(UTC_TIMESTAMP(3),INTERVAL ? SECOND)',[env.heartbeatTimeoutSec]);await pool.execute('UPDATE commands SET status=\'expired\' WHERE status IN (\'queued\',\'sent\',\'acknowledged\') AND expires_at<=UTC_TIMESTAMP(3)');}
+
+export async function getDeviceDetail(id: string) {
+  const d = await requireDevice(id);
+  const [r] = await pool.execute<mysql.RowDataPacket[]>(
+    `SELECT actuator_key, actual_state, completed_at
+     FROM commands
+     WHERE device_id=?
+     AND status='succeeded'
+     AND actual_state IS NOT NULL
+     ORDER BY completed_at DESC`, [id]);
+  const states: Record<string, unknown> = {};
+  for (const x of r)
+    if (!(x.actuator_key in states))
+      states[x.actuator_key] = json(x.actual_state);
+  return { ...deviceShape(d), actualState: states };
+}
+
+export async function ingestTelemetry(id: string, body: TelemetryInput, traceId: string) {
+  const c = await pool.getConnection();
+  try {
+    await c.beginTransaction();
+    const [ds] = await c.execute<mysql.RowDataPacket[]>('SELECT device_id FROM devices WHERE device_id=? FOR UPDATE', [id]);
+    if (!ds[0])
+      throw new AppError(404, 'DEVICE_NOT_FOUND', 'Device not found');
+    const received = now();
+    for (const x of body.readings)
+      await c.execute(
+        `INSERT INTO telemetry(sample_id, device_id, boot_id, seq, sensor_key, \`value\`, unit,
+           raw_value, quality, sampled_at, received_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?)`, [
+        body.sampleId, id, body.bootId, body.seq, x.sensorKey, x.value, x.unit, x.rawValue ?? null, x.quality, body.sampledAt ? toUtcMysqlDateTime(new Date(body.sampledAt)) : null, received
+      ]);
+    await c.execute(
+      `UPDATE devices
+       SET last_seen_at=?, status='online', boot_id=?, board_profile=?, updated_at=?
+       WHERE device_id=?`, [received, body.bootId, body.boardProfile, received, id]);
+    for (const x of body.readings) {
+      const [ts] = await c.execute<mysql.RowDataPacket[]>(
+        `SELECT *
+         FROM thresholds
+         WHERE device_id=?
+         AND sensor_key=?
+         AND enabled=TRUE`, [id, x.sensorKey]);
+      const t = ts[0];
+      if (!t)
+        continue;
+      const [as] = await c.execute<mysql.RowDataPacket[]>(
+        `SELECT *
+         FROM alarms
+         WHERE device_id=?
+         AND sensor_key=?
+         AND state IN ('open', 'acked')
+         ORDER BY alarm_id DESC LIMIT 1 FOR UPDATE`, [id, x.sensorKey]);
+      const a = as[0];
+      const outside = (t.low_value !== null && x.value < t.low_value) || (t.high_value !== null && x.value > t.high_value);
+      if (a) {
+        const safe = (t.low_value === null || x.value >= t.low_value + t.hysteresis) && (t.high_value === null || x.value <= t.high_value - t.hysteresis);
+        if (safe)
+          await c.execute(
+            `UPDATE alarms
+             SET state='resolved', closed_at=?, last_seen_at=?
+             WHERE alarm_id=?`, [received, received, a.alarm_id]);
+        else if (outside)
+          await c.execute(
+            `UPDATE alarms
+             SET last_seen_at=?, occurrence_count=occurrence_count+1, trigger_value=?
+             WHERE alarm_id=?`, [received, x.value, a.alarm_id]);
+      } else if (outside) {
+        const [recent] = await c.execute<mysql.RowDataPacket[]>(
+          `SELECT COUNT(*) n
+           FROM telemetry
+           WHERE device_id=?
+           AND sensor_key=?
+           AND received_at>=DATE_SUB(?, INTERVAL 5 MINUTE)
+           AND ((? IS NOT NULL
+           AND \`value\`<?) OR (? IS NOT NULL
+           AND \`value\`>?))`, [
+          id, x.sensorKey, received, t.low_value, t.low_value, t.high_value, t.high_value
+        ]);
+        if (Number(recent[0].n) >= Number(t.debounce_samples))
+          await c.execute(
+            `INSERT INTO alarms(device_id, sensor_key, sample_id, threshold_version, severity, state,
+               trigger_value, message, opened_at, last_seen_at)
+             VALUES(?,?,?,?,?, 'open',?,?,?,?)`, [
+            id, x.sensorKey, body.sampleId, t.version, x.sensorKey === 'smoke' ? 'critical' : 'warn', x.value, `${x.sensorKey} threshold exceeded`, received, received
+          ]);
+      }
+    }
+    await c.commit();
+    await event('TELEMETRY_INGESTED', 'Telemetry received', traceId, 'device', id, id, { sampleId: body.sampleId });
+    return {
+      sampleId: body.sampleId,
+      receivedAt: new Date(received.replace(' ', 'T') + 'Z').toISOString()
+    };
+  } catch (e) {
+    await c.rollback();
+    if (e instanceof Error && 'code' in e && e.code === 'ER_DUP_ENTRY')
+      throw new AppError(409, 'DUPLICATE_SAMPLE', 'Duplicate telemetry sample');
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+export async function getLatestTelemetry(id: string) {
+  await requireDevice(id);
+  const [r] = await pool.execute<mysql.RowDataPacket[]>(
+    `SELECT t.*
+     FROM telemetry t
+     JOIN (SELECT sensor_key, MAX(received_at) received_at
+     FROM telemetry
+     WHERE device_id=? GROUP BY sensor_key) x ON x.sensor_key=t.sensor_key
+     AND x.received_at=t.received_at
+     WHERE t.device_id=?`, [id, id]);
+  return r.map((x) => ({
+    sensorKey: x.sensor_key,
+    value: x.value,
+    unit: x.unit,
+    rawValue: x.raw_value,
+    quality: x.quality,
+    sampledAt: x.sampled_at ? new Date(x.sampled_at).toISOString() : null,
+    receivedAt: new Date(x.received_at).toISOString()
+  }));
+}
+
+export async function getDay1LatestSensor(id: string) {
+  const data = await getLatestTelemetry(id);
+  const t = data.find((x) => x.sensorKey === 'temp'), h = data.find((x) => x.sensorKey === 'humi');
+  const at = t?.sampledAt ?? t?.receivedAt ?? h?.sampledAt ?? h?.receivedAt;
+  return {
+    deviceId: id,
+    temperatureC: t?.value ?? null,
+    humidityPct: h?.value ?? null,
+    sampledAt: at ? new Date(new Date(at).getTime() + 8 * 3600000).toISOString().replace('Z', '+08:00').replace(/\.\d{3}/, '') : null
+  };
+}
+
+export async function queryTelemetryHistory(id: string, q: TelemetryQuery) {
+  await requireDevice(id);
+  const limit = Math.max(1, Math.min(Math.trunc(Number(q.limit ?? 50)) || 50, 200));
+  const params: string[] = [id];
+  let sql =
+    `SELECT sample_id sampleId, boot_id bootId, seq, sensor_key sensorKey, \`value\`, unit,
+       raw_value rawValue, quality, sampled_at sampledAt, received_at receivedAt
+     FROM telemetry
+     WHERE device_id=?`;
+  if (q.sensor) {
+    sql += ' AND sensor_key=?';
+    params.push(q.sensor);
+  }
+  if (q.from) {
+    sql += ' AND received_at>=?';
+    params.push(toUtcMysqlDateTime(new Date(q.from)));
+  }
+  if (q.to) {
+    sql += ' AND received_at<=?';
+    params.push(toUtcMysqlDateTime(new Date(q.to)));
+  }
+  sql += ` ORDER BY received_at DESC LIMIT ${limit}`;
+  const [r] = await pool.execute<mysql.RowDataPacket[]>(sql, params);
+  return r.map((x) => ({
+    ...x,
+    sampledAt: x.sampledAt ? new Date(x.sampledAt).toISOString() : null,
+    receivedAt: new Date(x.receivedAt).toISOString()
+  }));
+}
+
+type ThresholdRow = mysql.RowDataPacket & ThresholdInput & { sensorKey: string; version: number; updatedAt: Date };
+
+export async function listThresholds(id: string) {
+  await requireDevice(id);
+  const [r] = await pool.execute<ThresholdRow[]>(
+    `SELECT sensor_key sensorKey, low_value lowValue, high_value highValue, hysteresis,
+       debounce_samples debounceSamples, cooldown_seconds cooldownSeconds, enabled, version,
+       updated_at updatedAt
+     FROM thresholds
+     WHERE device_id=?`, [id]);
+  return r.map((x) => ({
+    ...x,
+    enabled: Boolean(x.enabled),
+    updatedAt: new Date(x.updatedAt).toISOString()
+  }));
+}
+
+export async function upsertThreshold(id: string, key: string, b: ThresholdInput, userId: number, traceId: string) {
+  await requireDevice(id);
+  await pool.execute(
+    `INSERT INTO thresholds(device_id, sensor_key, low_value, high_value, hysteresis,
+       debounce_samples, cooldown_seconds, enabled, version, updated_by, updated_at)
+     VALUES(?,?,?,?,?,?,?,?, 1,?,?)
+     ON DUPLICATE KEY UPDATE low_value=VALUES(low_value), high_value=VALUES(high_value),
+       hysteresis=VALUES(hysteresis), debounce_samples=VALUES(debounce_samples),
+       cooldown_seconds=VALUES(cooldown_seconds), enabled=VALUES(enabled), version=version+1,
+       updated_by=VALUES(updated_by), updated_at=VALUES(updated_at)`, [
+    id, key, b.lowValue ?? null, b.highValue ?? null, b.hysteresis, b.debounceSamples, b.cooldownSeconds, b.enabled, userId, now()
+  ]);
+  await event('THRESHOLD_UPDATED', 'Threshold updated', traceId, 'user', String(userId), id, { sensorKey: key });
+  const updatedThreshold = (await listThresholds(id)).find((x) => x.sensorKey === key);
+  if (updatedThreshold && mqttPublisher)
+    publishSafely(() => mqttPublisher!.publishThreshold(id, updatedThreshold));
+  return updatedThreshold;
+}
+
+export async function listAlarms(q: TimeRange & {
+  deviceId?: string;
+  state?: string;
+}) {
+  const p: string[] = [];
+  let s =
+    `SELECT alarm_id alarmId, device_id deviceId, sensor_key sensorKey, sample_id sampleId,
+       threshold_version thresholdVersion, severity, state, trigger_value triggerValue, message,
+       opened_at openedAt, last_seen_at lastSeenAt, closed_at closedAt,
+       occurrence_count occurrenceCount
+     FROM alarms
+     WHERE 1=1`;
+  for (const [k, col] of [['deviceId', 'device_id'], ['state', 'state']] as const)
+    if (q[k]) {
+      s += ` AND ${col}=?`;
+      p.push(q[k]);
+    }
+  if (q.from) {
+    s += ' AND opened_at>=?';
+    p.push(toUtcMysqlDateTime(new Date(q.from)));
+  }
+  if (q.to) {
+    s += ' AND opened_at<=?';
+    p.push(toUtcMysqlDateTime(new Date(q.to)));
+  }
+  s += ' ORDER BY opened_at DESC LIMIT 200';
+  const [r] = await pool.execute<mysql.RowDataPacket[]>(s, p);
+  return r.map((x) => ({
+    ...x,
+    openedAt: new Date(x.openedAt).toISOString(),
+    lastSeenAt: new Date(x.lastSeenAt).toISOString(),
+    closedAt: x.closedAt ? new Date(x.closedAt).toISOString() : null
+  }));
+}
+
+export async function ackAlarm(id: number, traceId: string, userId: number) {
+  const [r] = await pool.execute<mysql.RowDataPacket[]>('SELECT * FROM alarms WHERE alarm_id=?', [id]);
+  if (!r[0])
+    throw new AppError(404, 'VALIDATION_ERROR', 'Alarm not found');
+  if (r[0].state === 'open')
+    await pool.execute('UPDATE alarms SET state=\'acked\' WHERE alarm_id=?', [id]);
+  await event('ALARM_ACKNOWLEDGED', 'Alarm acknowledged', traceId, 'user', String(userId), r[0].device_id, { alarmId: id });
+  return { alarmId: id, state: r[0].state === 'open' ? 'acked' : r[0].state };
+}
+
+export async function createCommand(id: string, b: CommandInput, userId: number, traceId: string) {
+  const c = await pool.getConnection();
+  try {
+    await c.beginTransaction();
+    const [d] = await c.execute<mysql.RowDataPacket[]>('SELECT status FROM devices WHERE device_id=? FOR UPDATE', [id]);
+    if (!d[0])
+      throw new AppError(404, 'DEVICE_NOT_FOUND', 'Device not found');
+    if (d[0].status !== 'online')
+      throw new AppError(409, 'DEVICE_OFFLINE', 'Device is offline');
+    await c.execute(
+      `UPDATE commands
+       SET status='expired'
+       WHERE device_id=?
+       AND status IN ('queued', 'sent', 'acknowledged')
+       AND expires_at<=?`, [id, now()]);
+    const [active] = await c.execute<mysql.RowDataPacket[]>(
+      `SELECT cmd_id
+       FROM commands
+       WHERE device_id=?
+       AND actuator_key=?
+       AND status IN ('queued', 'sent', 'acknowledged')
+       AND expires_at>? LIMIT 1`, [id, b.actuatorKey, now()]);
+    if (active[0])
+      throw new AppError(409, 'COMMAND_CONFLICT', 'Actuator already has an active command');
+    const cmdId = randomUUID(), created = now(), expires = toUtcMysqlDateTime(new Date(Date.now() + b.ttlSec * 1000));
+    await c.execute(
+      `INSERT INTO commands(cmd_id, device_id, actuator_key, desired_state, source_user_id, status,
+         created_at, expires_at)
+       VALUES(?,?,?,?,?, 'queued',?,?)`, [
+      cmdId, id, b.actuatorKey, JSON.stringify(b.desiredState), userId, created, expires
+    ]);
+    await c.commit();
+    const createdCmd = {
+      cmdId,
+      deviceId: id,
+      actuatorKey: b.actuatorKey,
+      desiredState: b.desiredState,
+      status: 'queued',
+      createdAt: new Date(created.replace(' ', 'T') + 'Z').toISOString(),
+      expiresAt: new Date(expires.replace(' ', 'T') + 'Z').toISOString()
+    };
+    await event('COMMAND_CREATED', 'Command queued', traceId, 'user', String(userId), id, { cmdId });
+    if (mqttPublisher)
+      publishSafely(() => mqttPublisher!.publishCommand(id, createdCmd));
+    return createdCmd;
+  } catch (e) {
+    await c.rollback();
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+export async function pullPendingCommands(id: string, traceId: string) {
+  await requireDevice(id);
+  await pool.execute(
+    `UPDATE commands
+     SET status='expired'
+     WHERE device_id=?
+     AND status IN ('queued', 'sent', 'acknowledged')
+     AND expires_at<=?`, [id, now()]);
+  const c = await pool.getConnection();
+  try {
+    await c.beginTransaction();
+    const [r] = await c.execute<mysql.RowDataPacket[]>(
+      `SELECT *
+       FROM commands
+       WHERE device_id=?
+       AND status='queued'
+       AND expires_at>?
+       ORDER BY created_at FOR UPDATE`, [id, now()]);
+    for (const x of r)
+      await c.execute('UPDATE commands SET status=\'sent\',sent_at=? WHERE cmd_id=?', [now(), x.cmd_id]);
+    await c.commit();
+    await event('COMMANDS_PULLED', 'Pending commands pulled', traceId, 'device', id, id, { count: r.length });
+    return r.map((x) => ({
+      cmdId: x.cmd_id,
+      deviceId: id,
+      actuatorKey: x.actuator_key,
+      desiredState: json(x.desired_state),
+      status: 'sent',
+      expiresAt: new Date(x.expires_at).toISOString()
+    }));
+  } finally {
+    c.release();
+  }
+}
+
+export async function submitCommandResult(id: string, cmdId: string, b: CommandResult, traceId: string) {
+  const [r] = await pool.execute<mysql.RowDataPacket[]>('SELECT * FROM commands WHERE cmd_id=? AND device_id=?', [cmdId, id]);
+  if (!r[0])
+    throw new AppError(404, 'VALIDATION_ERROR', 'Command not found');
+  if (r[0].status === 'expired' || new Date(r[0].expires_at).getTime() <= Date.now()) {
+    await pool.execute('UPDATE commands SET status=\'expired\' WHERE cmd_id=?', [cmdId]);
+    throw new AppError(410, 'COMMAND_EXPIRED', 'Command has expired');
+  }
+  await pool.execute(
+    `UPDATE commands
+     SET status=?, result_code=?, result_message=?, actual_state=?, completed_at=?
+     WHERE cmd_id=?`, [
+    b.status, b.resultCode, b.resultMessage ?? null, JSON.stringify(b.actualState), now(), cmdId
+  ]);
+  await event('COMMAND_RESULT', 'Command result received', traceId, 'device', id, id, { cmdId, status: b.status });
+  return await getCommandById(cmdId);
+}
+
+export async function getCommandById(id: string) {
+  const [r] = await pool.execute<mysql.RowDataPacket[]>('SELECT * FROM commands WHERE cmd_id=?', [id]);
+  if (!r[0])
+    throw new AppError(404, 'VALIDATION_ERROR', 'Command not found');
+  const x = r[0];
+  return {
+    cmdId: x.cmd_id,
+    deviceId: x.device_id,
+    actuatorKey: x.actuator_key,
+    desiredState: json(x.desired_state),
+    status: x.status,
+    createdAt: new Date(x.created_at).toISOString(),
+    expiresAt: new Date(x.expires_at).toISOString(),
+    sentAt: x.sent_at ? new Date(x.sent_at).toISOString() : null,
+    completedAt: x.completed_at ? new Date(x.completed_at).toISOString() : null,
+    resultCode: x.result_code,
+    resultMessage: x.result_message,
+    actualState: x.actual_state ? json(x.actual_state) : null
+  };
+}
+
+export async function listEvents(q: TimeRange & {
+  deviceId?: string;
+  traceId?: string;
+  limit?: number;
+}) {
+  const limit = Math.max(1, Math.min(Math.trunc(Number(q.limit ?? 50)) || 50, 200));
+  const p: string[] = [];
+  let s =
+    `SELECT event_id eventId, occurred_at occurredAt, level, actor_type actorType, actor_id actorId,
+       device_id deviceId, trace_id traceId, event_type eventType, message, details
+     FROM event_logs
+     WHERE 1=1`;
+  for (const [k, col] of [['deviceId', 'device_id'], ['traceId', 'trace_id']] as const)
+    if (q[k]) {
+      s += ` AND ${col}=?`;
+      p.push(q[k]);
+    }
+  if (q.from) {
+    s += ' AND occurred_at>=?';
+    p.push(toUtcMysqlDateTime(new Date(q.from)));
+  }
+  if (q.to) {
+    s += ' AND occurred_at<=?';
+    p.push(toUtcMysqlDateTime(new Date(q.to)));
+  }
+  s += ` ORDER BY occurred_at DESC LIMIT ${limit}`;
+  const [r] = await pool.execute<mysql.RowDataPacket[]>(s, p);
+  return r.map((x) => ({
+    ...x,
+    occurredAt: new Date(x.occurredAt).toISOString(),
+    details: x.details ? json(x.details) : null
+  }));
+}
+
+export async function sweepMaintenance() {
+  await pool.execute(
+    `UPDATE devices
+     SET status='offline'
+     WHERE status='online'
+     AND last_seen_at<DATE_SUB(UTC_TIMESTAMP(3), INTERVAL ? SECOND)`, [env.heartbeatTimeoutSec]);
+  await pool.execute(
+    `UPDATE commands
+     SET status='expired'
+     WHERE status IN ('queued', 'sent', 'acknowledged')
+     AND expires_at<=UTC_TIMESTAMP(3)`);
+}
+
+export interface DailyTelemetry {
+  day: string;
+  deviceId: string;
+  sensorKey: string;
+  minValue: number;
+  maxValue: number;
+  avgValue: number;
+  sampleCount: number;
+  source: 'cold' | 'live' | 'merged';
+}
+
+export async function queryDailyTelemetry(
+  deviceId: string,
+  query: TelemetryQuery
+): Promise<DailyTelemetry[]> {
+  await requireDevice(deviceId);
+  const limit = Math.max(1, Math.min(365, Math.trunc(query.limit ?? 30)));
+  const params: string[] = [deviceId];
+  let filter = 'device_id = ?';
+  if (query.sensor) {
+    filter += ' AND sensor_key = ?';
+    params.push(query.sensor);
+  }
+  let cold = filter;
+  let live = filter;
+  if (query.from) {
+    cold += ' AND day >= ?';
+    live += ' AND received_at >= ?';
+    params.push(query.from);
+  }
+  if (query.to) {
+    cold += ' AND day <= ?';
+    live += ' AND received_at < DATE_ADD(?, INTERVAL 1 DAY)';
+    params.push(query.to);
+  }
+
+  // One snapshot across rollover. Each branch contributes one total per sensor and UTC day.
+  const [rows] = await pool.execute<(mysql.RowDataPacket & DailyTelemetry)[]>(
+    `SELECT DATE_FORMAT(bucket_day, '%Y-%m-%d') AS day, device_id AS deviceId,
+            sensor_key AS sensorKey, MIN(low) AS minValue, MAX(high) AS \`maxValue\`,
+            SUM(total) / SUM(samples) AS avgValue, SUM(samples) AS sampleCount,
+            IF(COUNT(*) = 2, 'merged', MIN(origin)) AS source
+       FROM (
+         SELECT day AS bucket_day, device_id, sensor_key, min_value AS low, max_value AS high,
+                avg_value * sample_count AS total, sample_count AS samples, 'cold' AS origin
+           FROM daily_telemetry WHERE ${cold}
+         UNION ALL
+         SELECT DATE(received_at), device_id, sensor_key, MIN(\`value\`), MAX(\`value\`),
+                SUM(\`value\`), COUNT(*), 'live'
+           FROM telemetry WHERE ${live}
+          GROUP BY DATE(received_at), device_id, sensor_key
+       ) AS daily
+      GROUP BY bucket_day, device_id, sensor_key
+      ORDER BY bucket_day DESC, sensor_key ASC LIMIT ${limit}`,
+    [...params, ...params]
+  );
+  return rows.map(row => ({ ...row, sampleCount: Number(row.sampleCount) }));
+}

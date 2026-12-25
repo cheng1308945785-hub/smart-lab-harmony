@@ -9,6 +9,7 @@ import type {
   CommandReceipt,
   Device,
   DeviceDetail,
+  DailyTelemetry,
   EventLog,
   HealthData,
   LatestTelemetry,
@@ -173,6 +174,11 @@ export const fetchLatest = (deviceId: string) =>
 export const fetchHistory = (deviceId: string, sensor: string, limit: number) =>
   request<TelemetryPoint[]>(
     `/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry${buildQuery({ sensor, limit })}`,
+    'GET',
+  );
+export const fetchDailyTelemetry = (deviceId: string, sensor?: string, limit = 30) =>
+  request<DailyTelemetry[]>(
+    `/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry/daily${buildQuery({ sensor, limit })}`,
     'GET',
   );
 export const fetchThresholds = (deviceId: string) =>

@@ -4,6 +4,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { once } from 'node:events';
 import mqtt from 'mqtt';
+import { env } from '../src/config/env.js';
+import { resetAuthRateLimit } from '../src/middleware/auth.js';
 import { ensureSeedAdmin, pool } from '../src/db/pool.js';
 import { createApp } from '../src/app.js';
 import { startMqttBroker, type MqttBroker } from '../src/mqtt/brokerAndBridge.js';
@@ -21,7 +23,7 @@ let userId = 0;
 async function request(path: string, options: RequestInit = {}) {
   const r = await fetch(base + path, options);
   const text = await r.text();
-  return { status: r.status, body: text ? JSON.parse(text) : null };
+  return { headers: r.headers, status: r.status, body: text ? JSON.parse(text) : null };
 }
 
 function headers(token = adminToken) {
@@ -62,6 +64,7 @@ after(async () => {
   if (broker) await broker.close();
   await pool.execute('DELETE FROM event_logs WHERE device_id=?', [deviceId]);
   await pool.execute('DELETE FROM alarms WHERE device_id=?', [deviceId]);
+  await pool.execute('DELETE FROM daily_telemetry WHERE device_id=?', [deviceId]);
   await pool.execute('DELETE FROM telemetry WHERE device_id=?', [deviceId]);
   await pool.execute('DELETE FROM commands WHERE device_id=?', [deviceId]);
   await pool.execute('DELETE FROM thresholds WHERE device_id=?', [deviceId]);
@@ -152,6 +155,27 @@ test('M1/M2 REST + Control Mode + Real TCP MQTT (QoS1, Non-Retained Command, LWT
   await request(`/api/v1/devices/${deviceId}/telemetry`, { method: 'POST', headers: deviceHeaders, body: JSON.stringify(telemetry(2, 20)) });
   assert.equal((await request(`/api/v1/alarms?deviceId=${deviceId}&state=resolved`, { headers: headers() })).body.data.length, 1);
 
+  for (const [method, path, body] of [
+    ['PATCH', '/mode', { controlMode: 'manual' }],
+    ['PUT', '/thresholds/temp', {
+      lowValue: 10, highValue: 32, hysteresis: 1, debounceSamples: 1, cooldownSeconds: 1, enabled: true
+    }],
+    ['POST', '/commands', { actuatorKey: 'buzzer', desiredState: { on: true }, ttlSec: 30 }]
+  ] as const) {
+    const denied = await request('/api/v1/devices/' + deviceId + path, {
+      method, headers: headers(memberToken), body: JSON.stringify(body)
+    });
+    assert.equal(denied.status, 403, path);
+    assert.equal(denied.body.error.code, 'FORBIDDEN');
+  }
+  for (const actuatorKey of ['rgb', 'oled_msg']) {
+    const allowed = await request('/api/v1/devices/' + deviceId + '/commands', {
+      method: 'POST', headers: headers(memberToken),
+      body: JSON.stringify({ actuatorKey, desiredState: { on: true }, ttlSec: 30 })
+    });
+    assert.equal(allowed.status, 201);
+  }
+
   // 5. E1 Real TCP MQTT client: telemetry + Non-Retained command push + receipt + LWT offline
   const client = mqtt.connect(`mqtt://127.0.0.1:${broker.port}`, {
     clientId: `test-${deviceId}`,
@@ -229,4 +253,85 @@ test('M1/M2 REST + Control Mode + Real TCP MQTT (QoS1, Non-Retained Command, LWT
   assert.ok((await request(`/api/v1/events?deviceId=${deviceId}`, { headers: headers() })).body.data.length > 0);
   assert.equal((await request('/api/v1/auth/logout', { method: 'POST', headers: headers(memberToken) })).status, 200);
   assert.equal((await request('/api/v1/auth/me', { headers: headers(memberToken) })).status, 401);
+});
+
+test('MQTT rejects foreign topics, wildcard subscriptions and device command publishing', async () => {
+  const foreign = 'lab/v1/devices/other-dev';
+  const own = 'lab/v1/devices/' + deviceId;
+  const sampleId = randomUUID();
+  for (const [operation, topic] of [
+    ['subscribe', foreign + '/commands'],
+    ['subscribe', own + '/#'],
+    ['subscribe', 'lab/v1/devices/+/commands'],
+    ['publish', foreign + '/telemetry'],
+    ['publish', own + '/commands']
+  ]) {
+    const client = mqtt.connect('mqtt://127.0.0.1:' + broker.port, {
+      username: deviceId, password: deviceToken, reconnectPeriod: 0
+    });
+    try {
+      await once(client, 'connect');
+      const closed = once(client, 'close', { signal: AbortSignal.timeout(3000) });
+      let accepted = false;
+      if (operation === 'subscribe') {
+        client.subscribe(topic, { qos: 1 }, (err, granted) => {
+          accepted = !err && granted?.[0]?.qos === 1;
+        });
+      } else {
+        const payload = {
+          sampleId, bootId: 'acl', seq: 1, boardProfile: 'ENV',
+          readings: [{ sensorKey: 'temp', value: 99, unit: 'C', quality: 'ok' }]
+        };
+        client.publish(topic, JSON.stringify(payload), { qos: 1 }, err => { accepted = !err; });
+      }
+      await closed;
+      assert.equal(accepted, false, topic);
+    } finally {
+      client.end(true);
+    }
+  }
+  const [rows] = await pool.execute('SELECT sample_id FROM telemetry WHERE sample_id=?', [sampleId]);
+  assert.deepEqual(rows, []);
+});
+
+test('daily telemetry merges weighted samples and filters whole UTC days', async () => {
+  const path = '/api/v1/devices/' + deviceId + '/telemetry/daily';
+  const day = new Date().toISOString().slice(0, 10);
+  await pool.execute(
+    'INSERT INTO daily_telemetry(day,device_id,sensor_key,min_value,max_value,avg_value,sample_count) VALUES (?,?,?,2,18,10,3)',
+    [day, deviceId, 'daily']
+  );
+  await pool.execute(
+    "INSERT INTO telemetry(sample_id,device_id,boot_id,seq,sensor_key,`value`,unit,quality,received_at) VALUES(?,?,'daily',1,'daily',30,'C','ok',?)",
+    [randomUUID(), deviceId, day + ' 12:00:00']
+  );
+  assert.equal((await request(path)).status, 401);
+  const result = await request(path + '?sensor=daily&from=' + day + '&to=' + day + '&limit=1', { headers: headers() });
+  assert.equal(result.status, 200, JSON.stringify(result.body.error));
+  assert.deepEqual(result.body.data, [{
+    day, deviceId, sensorKey: 'daily', minValue: 2, maxValue: 30,
+    avgValue: 15, sampleCount: 4, source: 'merged'
+  }]);
+  assert.equal((await request(path + '?limit=366', { headers: headers() })).status, 400);
+});
+
+test('auth limits login and registration independently and returns Retry-After', async () => {
+  const previous = env.authRateLimitMax;
+  resetAuthRateLimit();
+  env.authRateLimitMax = 3;
+  try {
+    for (const route of ['login', 'register']) {
+      const post = () => request('/api/v1/auth/' + route, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}'
+      });
+      for (let i = 0; i < 3; i++) assert.equal((await post()).status, 400);
+      const blocked = await post();
+      assert.equal(blocked.status, 429);
+      assert.equal(blocked.body.error.code, 'RATE_LIMITED');
+      assert.ok(Number(blocked.headers.get('retry-after')) > 0);
+    }
+  } finally {
+    env.authRateLimitMax = previous;
+    resetAuthRateLimit();
+  }
 });

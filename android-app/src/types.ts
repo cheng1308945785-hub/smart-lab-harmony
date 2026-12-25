@@ -93,6 +93,17 @@ export interface TelemetryPoint {
   receivedAt: string;
 }
 
+export interface DailyTelemetry {
+  day: string;
+  deviceId: string;
+  sensorKey: string;
+  minValue: number;
+  maxValue: number;
+  avgValue: number;
+  sampleCount: number;
+  source: string;
+}
+
 export interface DeviceTelemetrySnapshot {
   latest: LatestTelemetry[];
   points: TelemetryPoint[];
