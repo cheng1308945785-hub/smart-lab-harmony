@@ -1,7 +1,7 @@
 import { formBindingData, formProvider } from '@kit.FormKit';
 import { SmartModal, ModalRequest, ModalSpec } from '../components/SmartModal';
 import { FAST_ANIM, SPRING_ANIM, pressScale, touchKey, opacityForPress,
-  sceneTransition, tabPageTransition, bannerSlideTransition } from '../common/motion';
+  sceneTransition, tabPageTransition, bannerSlideTransition, panelExpandTransition } from '../common/motion';
 import { getAccessToken, clearAuth, getUserProfile, formatBeijingTime,
   getRefreshIntervalMs, setRefreshIntervalMs, formatRefreshSeconds,
   getInstrumentOrder, setInstrumentOrder, sortInstrumentsByOrder,
@@ -34,6 +34,7 @@ struct AccountView {
   onDeleteInstrument: (id: number) => void = () => {};
   @State busy: boolean = false;
   @State pressed: string = '';
+  @State refreshExpanded: boolean = false;
   @State customSeconds: string = formatRefreshSeconds(getRefreshIntervalMs());
   @State exportNotice: string = '';
   onOpenModal: ModalRequest = () => {};
@@ -95,143 +96,185 @@ struct AccountView {
     }
   }
 
+  @Builder
+  stickyTopBar() {
+    Row({ space: 12 }) {
+      Column({ space: 2 }) {
+        Text('账号与设置').fontSize(22).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+        Text(`${this.user?.displayName ?? '实验室成员'} · @${this.user?.username ?? '--'}`)
+          .fontSize(12).fontColor(THEME.secondary)
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+
+      Chip(this.user?.role ?? '--', THEME.primary, THEME.tint)
+
+      Button({ type: ButtonType.Circle }) {
+        SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(17).fontColor([THEME.primary])
+      }.width(36).height(36).backgroundColor(THEME.tint).onClick(() => { this.onRefresh(); })
+
+      Button('退出登录').height(34).fontSize(12).fontWeight(FontWeight.Medium).padding({ left: 12, right: 12 })
+        .borderRadius(THEME.pill).fontColor(THEME.critical).backgroundColor(THEME.criticalTint)
+        .enabled(!this.busy)
+        .onClick(() => {
+          this.onOpenModal({
+            title: '退出当前登录？',
+            message: '将仅注销本机当前会话令牌，不影响其他设备在线。',
+            confirmText: '退出登录',
+            cancelText: '取消',
+            tone: 'critical'
+          }, () => { this.signOut(); });
+        })
+    }
+    .width('100%')
+    .padding({ left: 22, right: 22, top: 12, bottom: 12 })
+    .backgroundColor('#F7FFFFFF')
+    .borderWidth({ bottom: 1 })
+    .borderColor(THEME.line)
+    .alignItems(VerticalAlign.Center)
+  }
+
   build() {
-    Scroll() {
-      Column({ space: 16 }) {
-        Text('账号与设置').fontSize(27).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
-        Row({ space: 14 }) {
-          Text(this.user?.displayName.slice(0, 1) || 'S').fontSize(27).fontWeight(FontWeight.Bold).fontColor(THEME.primary)
-            .width(54).height(54).textAlign(TextAlign.Center).backgroundColor(THEME.tint).borderRadius(THEME.pill)
-          Column({ space: 5 }) {
-            Text(this.user?.displayName ?? '实验室成员').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
-            Text('@' + (this.user?.username ?? '--')).fontSize(13).fontColor(THEME.secondary)
-          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          Chip(this.user?.role ?? '--', THEME.primary, THEME.tint)
-        }.width('100%').padding(20).backgroundColor(THEME.surface).border({ width: 1, color: THEME.line })
-          .borderRadius(THEME.card).shadow(THEME.shadow)
+    Column() {
+      this.stickyTopBar()
 
-        Column() {
-          ServerPanel({ signedIn: true, onOpenModal: this.onOpenModal })
-        }.width('100%').padding(20).backgroundColor(THEME.surface).border({ width: 1, color: THEME.line })
-          .borderRadius(THEME.card).shadow(THEME.shadow)
-
-        Column({ space: 12 }) {
-          Row() {
-            Text('数据刷新频率').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
-            Chip(`当前 ${formatRefreshSeconds(this.refreshIntervalMs)} 秒`, THEME.primary, THEME.tint)
-          }.width('100%')
-          Text('选中高值仪器后持续保活刷新并同步桌面服务卡片，切标签回概览零闪白。').fontSize(13).fontColor(THEME.secondary)
-          Row({ space: 8 }) {
-            ForEach(REFRESH_PRESETS, (ms: number) => {
-              Button(formatRefreshSeconds(ms) + '秒')
-                .height(38).fontSize(13).layoutWeight(1).borderRadius(THEME.pill)
-                .backgroundColor(this.refreshIntervalMs === ms ? THEME.primary : THEME.muted)
-                .fontColor(this.refreshIntervalMs === ms ? THEME.surface : THEME.secondary)
-                .onClick(() => {
-                  this.customSeconds = formatRefreshSeconds(ms);
-                  this.onSetRefreshInterval(ms);
-                })
-            }, (ms: number) => String(ms))
-          }.width('100%')
-          Row({ space: 8 }) {
-            TextInput({ text: this.customSeconds, placeholder: '自定义 1~60 秒' })
-              .type(InputType.Normal).height(44).fontSize(14).fontColor(THEME.ink)
-              .backgroundColor(THEME.muted).borderRadius(THEME.inner).layoutWeight(1)
-              .onChange((v: string) => { this.customSeconds = v; })
-            Button('应用').height(44).fontSize(14).padding({ left: 18, right: 18 })
-              .backgroundColor(THEME.primary).fontColor(THEME.surface).borderRadius(THEME.inner)
-              .onClick(() => {
-                const sec: number = Number(this.customSeconds.trim());
-                if (Number.isFinite(sec) && sec >= 1 && sec <= 60) {
-                  this.onSetRefreshInterval(sec * 1000);
-                  this.customSeconds = formatRefreshSeconds(sec * 1000);
-                }
-              })
-          }.width('100%')
-        }.width('100%').padding(20).backgroundColor(THEME.surface).border({ width: 1, color: THEME.line })
-          .borderRadius(THEME.card).shadow(THEME.shadow).alignItems(HorizontalAlign.Start)
-
+      Scroll() {
         Column({ space: 14 }) {
-          Row({ space: 8 }) {
-            Text(`我的高值仪器与报表导出（${this.instruments.length}）`).fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
-            if (this.instruments.length > 1) {
-              Button('恢复默认').height(36).fontSize(13).fontColor(THEME.secondary).backgroundColor(THEME.muted)
-                .onClick(() => { this.onSetInstrumentOrder([]); })
-            }
-            Button('刷新').height(36).fontSize(13).fontColor(THEME.primary).backgroundColor(THEME.tint)
-              .onClick(() => { this.onRefresh(); })
-          }.width('100%')
-          Text('Hi3861V100 + Android MEMS / 多租户隔离 / MySQL 8.0 / 桌面服务卡片').fontSize(13).fontColor(THEME.secondary)
-          if (this.exportNotice.length > 0) {
-            Chip(this.exportNotice, THEME.safe, THEME.safeTint)
-          }
-          if (this.instruments.length === 0) {
-            Text('当前账号尚未创建或受邀任何高值仪器。').fontSize(13).fontColor(THEME.secondary)
-          }
-          ForEach(this.instruments, (inst: InstrumentSummary, index: number) => {
-            Divider().color(THEME.line)
-            Column({ space: 10 }) {
-              Row({ space: 8 }) {
-                Column({ space: 5 }) {
-                  Text(inst.name + (inst.instrumentId === this.selectedInstrumentId ? '  ·  当前' : ''))
-                    .fontSize(16).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
-                  Text(roleLabel(inst.myRole) + (inst.location.length > 0 ? '  ·  ' + inst.location : ''))
-                    .fontSize(13).fontColor(THEME.secondary)
-                  Text(this.nodesText(inst)).fontSize(12).fontColor(THEME.secondary)
-                }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-                Chip(inst.overallStatus === 'alarm' ? '告警中' : (inst.overallStatus === 'online' ? '在线' : '离线'),
-                  inst.overallStatus === 'alarm' ? THEME.critical : (inst.overallStatus === 'online' ? THEME.safe : THEME.secondary),
-                  inst.overallStatus === 'alarm' ? THEME.criticalTint : (inst.overallStatus === 'online' ? THEME.safeTint : THEME.muted))
-              }.width('100%')
-              Row({ space: 8 }) {
-                Button('↓ 导出 CSV').height(32).fontSize(12).padding({ left: 10, right: 10 })
-                  .backgroundColor(THEME.tint).fontColor(THEME.primary).enabled(!this.busy)
-                  .onClick(() => { this.quickExport(inst); })
-                if (this.instruments.length > 1) {
-                  Button('置顶').height(32).fontSize(12).padding({ left: 10, right: 10 })
-                    .backgroundColor(THEME.muted).fontColor(THEME.secondary).enabled(index > 0)
-                    .onClick(() => { this.pinTop(inst.instrumentId); })
-                  Button('↑').height(32).fontSize(12).padding({ left: 10, right: 10 })
-                    .backgroundColor(THEME.muted).fontColor(THEME.secondary).enabled(index > 0)
-                    .onClick(() => { this.moveInstrument(index, -1); })
-                  Button('↓').height(32).fontSize(12).padding({ left: 10, right: 10 })
-                    .backgroundColor(THEME.muted).fontColor(THEME.secondary).enabled(index < this.instruments.length - 1)
-                    .onClick(() => { this.moveInstrument(index, 1); })
-                }
-                if (inst.myRole === 'owner') {
-                  Button('删除机床').height(32).fontSize(12).padding({ left: 10, right: 10 })
-                    .backgroundColor(THEME.criticalTint).fontColor(THEME.critical)
-                    .onClick(() => {
-                      this.onOpenModal({
-                        title: `删除「${inst.name}」？`,
-                        message: '删除后将解绑该机床下所有节点并吊销其接入凭据，不可恢复。',
-                        confirmText: '确认删除',
-                        cancelText: '取消',
-                        tone: 'critical'
-                      }, () => { this.onDeleteInstrument(inst.instrumentId); });
-                    })
-                }
-              }.width('100%')
-            }.width('100%').alignItems(HorizontalAlign.Start)
-          }, (inst: InstrumentSummary, index: number) => `${inst.instrumentId}:${inst.overallStatus}:${index}`)
-        }.width('100%').padding(20).backgroundColor(THEME.surface).border({ width: 1, color: THEME.line })
-          .borderRadius(THEME.card).shadow(THEME.shadow).alignItems(HorizontalAlign.Start)
+          Row({ space: 14 }) {
+            Text(this.user?.displayName.slice(0, 1) || 'S').fontSize(24).fontWeight(FontWeight.Bold).fontColor(THEME.primary)
+              .width(50).height(50).textAlign(TextAlign.Center).backgroundColor(THEME.tint).borderRadius(THEME.pill)
+            Column({ space: 4 }) {
+              Text(this.user?.displayName ?? '实验室成员').fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+              Text('@' + (this.user?.username ?? '--') + ' · 多租户隔离账号').fontSize(13).fontColor(THEME.secondary)
+            }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+            Chip(this.user?.role ?? '--', THEME.primary, THEME.tint)
+          }.width('100%').padding(18).backgroundColor(THEME.surface).border({ width: 1, color: THEME.line })
+            .borderRadius(THEME.card).shadow(THEME.shadow)
 
-        Button('退出当前登录').width('100%').height(50).borderRadius(THEME.inner)
-          .fontColor(THEME.critical).backgroundColor(THEME.criticalTint).enabled(!this.busy)
-          .scale(pressScale('danger', this.pressed === 'logout')).animation(FAST_ANIM)
-          .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'logout', this.pressed); })
-          .onClick(() => {
-            this.onOpenModal({
-              title: '退出当前登录？',
-              message: '将仅注销本机当前会话令牌，不影响其他设备在线。',
-              confirmText: '退出登录',
-              cancelText: '取消',
-              tone: 'critical'
-            }, () => { this.signOut(); });
-          })
-      }.width('100%').constraintSize({ maxWidth: 740 }).alignItems(HorizontalAlign.Start).padding(20)
-    }.width('100%').height('100%').align(Alignment.Top)
+          // Collapsible Server Connection Panel
+          Column() {
+            ServerPanel({ signedIn: true, onOpenModal: this.onOpenModal })
+          }.width('100%').padding({ left: 18, right: 18, top: 12, bottom: 12 }).backgroundColor(THEME.surface)
+            .border({ width: 1, color: THEME.line }).borderRadius(THEME.card).shadow(THEME.shadow)
+
+          // Collapsible Refresh Frequency Panel (consistent with ServerPanel!)
+          Column({ space: 12 }) {
+            Row({ space: 8 }) {
+              Row().width(7).height(7).borderRadius(4).backgroundColor(THEME.primary)
+              Text(`数据刷新频率 · 每 ${formatRefreshSeconds(this.refreshIntervalMs)} 秒刷新`)
+                .fontSize(13).fontColor(THEME.secondary).layoutWeight(1)
+              Chip(this.refreshExpanded ? '收起 ⌃' : '展开 ⌄', THEME.primary, THEME.tint)
+            }.width('100%').height(44)
+              .onClick(() => {
+                this.customSeconds = formatRefreshSeconds(this.refreshIntervalMs);
+                this.getUIContext().animateTo(SPRING_ANIM, () => { this.refreshExpanded = !this.refreshExpanded; });
+              })
+
+            if (this.refreshExpanded) {
+              Column({ space: 10 }) {
+                Text('选中高值仪器后持续保活刷新并同步桌面服务卡片，切换标签页零闪白。')
+                  .fontSize(12).fontColor(THEME.secondary)
+                Row({ space: 8 }) {
+                  ForEach(REFRESH_PRESETS, (ms: number) => {
+                    Button(formatRefreshSeconds(ms) + '秒')
+                      .height(36).fontSize(13).layoutWeight(1).borderRadius(THEME.pill)
+                      .backgroundColor(this.refreshIntervalMs === ms ? THEME.primary : THEME.muted)
+                      .fontColor(this.refreshIntervalMs === ms ? THEME.surface : THEME.secondary)
+                      .onClick(() => {
+                        this.customSeconds = formatRefreshSeconds(ms);
+                        this.onSetRefreshInterval(ms);
+                      })
+                  }, (ms: number) => String(ms))
+                }.width('100%')
+                Row({ space: 8 }) {
+                  TextInput({ text: this.customSeconds, placeholder: '自定义 1~60 秒' })
+                    .type(InputType.Normal).height(42).fontSize(14).fontColor(THEME.ink)
+                    .backgroundColor(THEME.muted).borderRadius(THEME.inner).layoutWeight(1)
+                    .onChange((v: string) => { this.customSeconds = v; })
+                  Button('应用').height(42).fontSize(14).padding({ left: 18, right: 18 })
+                    .backgroundColor(THEME.primary).fontColor(THEME.surface).borderRadius(THEME.inner)
+                    .onClick(() => {
+                      const sec: number = Number(this.customSeconds.trim());
+                      if (Number.isFinite(sec) && sec >= 1 && sec <= 60) {
+                        this.onSetRefreshInterval(sec * 1000);
+                        this.customSeconds = formatRefreshSeconds(sec * 1000);
+                      }
+                    })
+                }.width('100%')
+              }.width('100%').padding({ bottom: 6 }).alignItems(HorizontalAlign.Start).transition(panelExpandTransition())
+            }
+          }.width('100%').padding({ left: 18, right: 18, top: 12, bottom: 12 }).backgroundColor(THEME.surface)
+            .border({ width: 1, color: THEME.line }).borderRadius(THEME.card).shadow(THEME.shadow)
+
+          Column({ space: 14 }) {
+            Row({ space: 8 }) {
+              Text(`我的高值仪器与报表导出（${this.instruments.length}）`).fontSize(16).fontWeight(FontWeight.Bold).fontColor(THEME.ink).layoutWeight(1)
+              if (this.instruments.length > 1) {
+                Button('恢复默认').height(32).fontSize(12).fontColor(THEME.secondary).backgroundColor(THEME.muted)
+                  .onClick(() => { this.onSetInstrumentOrder([]); })
+              }
+            }.width('100%')
+            Text('Hi3861V100 + Android MEMS · 多租户隔离 · MySQL 8.0 · 桌面服务卡片').fontSize(12).fontColor(THEME.secondary)
+            if (this.exportNotice.length > 0) {
+              Chip(this.exportNotice, THEME.safe, THEME.safeTint)
+            }
+            if (this.instruments.length === 0) {
+              Text('当前账号尚未创建或受邀任何高值仪器。').fontSize(13).fontColor(THEME.secondary)
+            }
+            ForEach(this.instruments, (inst: InstrumentSummary, index: number) => {
+              Divider().color(THEME.line)
+              Column({ space: 10 }) {
+                Row({ space: 8 }) {
+                  Column({ space: 4 }) {
+                    Text(inst.name + (inst.instrumentId === this.selectedInstrumentId ? ' · 当前' : ''))
+                      .fontSize(15).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+                    Text(roleLabel(inst.myRole) + (inst.location.length > 0 ? ' · ' + inst.location : ''))
+                      .fontSize(12).fontColor(THEME.secondary)
+                    Text(this.nodesText(inst)).fontSize(12).fontColor(THEME.secondary)
+                  }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+                  Chip(inst.overallStatus === 'alarm' ? '告警中' : (inst.overallStatus === 'online' ? '在线' : '离线'),
+                    inst.overallStatus === 'alarm' ? THEME.critical : (inst.overallStatus === 'online' ? THEME.safe : THEME.secondary),
+                    inst.overallStatus === 'alarm' ? THEME.criticalTint : (inst.overallStatus === 'online' ? THEME.safeTint : THEME.muted))
+                }.width('100%')
+                Row({ space: 8 }) {
+                  Button() {
+                    Row({ space: 4 }) {
+                      SymbolGlyph($r('sys.symbol.circle_and_arrow_down')).fontSize(13).fontColor([THEME.primary])
+                      Text('导出 CSV').fontSize(12).fontColor(THEME.primary)
+                    }.alignItems(VerticalAlign.Center)
+                  }.height(32).padding({ left: 10, right: 11 }).borderRadius(THEME.pill)
+                    .backgroundColor(THEME.tint).enabled(!this.busy)
+                    .onClick(() => { this.quickExport(inst); })
+                  if (this.instruments.length > 1) {
+                    Button('置顶').height(32).fontSize(12).padding({ left: 10, right: 10 }).borderRadius(THEME.pill)
+                      .backgroundColor(THEME.muted).fontColor(THEME.secondary).enabled(index > 0)
+                      .onClick(() => { this.pinTop(inst.instrumentId); })
+                    Button('上移').height(32).fontSize(12).padding({ left: 10, right: 10 }).borderRadius(THEME.pill)
+                      .backgroundColor(THEME.muted).fontColor(THEME.secondary).enabled(index > 0)
+                      .onClick(() => { this.moveInstrument(index, -1); })
+                    Button('下移').height(32).fontSize(12).padding({ left: 10, right: 10 }).borderRadius(THEME.pill)
+                      .backgroundColor(THEME.muted).fontColor(THEME.secondary).enabled(index < this.instruments.length - 1)
+                      .onClick(() => { this.moveInstrument(index, 1); })
+                  }
+                  if (inst.myRole === 'owner') {
+                    Button('删除机床').height(32).fontSize(12).padding({ left: 10, right: 10 }).borderRadius(THEME.pill)
+                      .backgroundColor(THEME.criticalTint).fontColor(THEME.critical)
+                      .onClick(() => {
+                        this.onOpenModal({
+                          title: `删除「${inst.name}」？`,
+                          message: '删除后将解绑该机床下所有节点并吊销其接入凭据，不可恢复。',
+                          confirmText: '确认删除',
+                          cancelText: '取消',
+                          tone: 'critical'
+                        }, () => { this.onDeleteInstrument(inst.instrumentId); });
+                      })
+                  }
+                }.width('100%')
+              }.width('100%').alignItems(HorizontalAlign.Start)
+            }, (inst: InstrumentSummary, index: number) => `${inst.instrumentId}:${inst.overallStatus}:${index}`)
+          }.width('100%').padding(18).backgroundColor(THEME.surface).border({ width: 1, color: THEME.line })
+            .borderRadius(THEME.card).shadow(THEME.shadow).alignItems(HorizontalAlign.Start)
+        }.width('100%').constraintSize({ maxWidth: 780 }).alignItems(HorizontalAlign.Start).padding(20)
+      }.layoutWeight(1).width('100%').align(Alignment.Top)
+    }.width('100%').height('100%')
   }
 }
 

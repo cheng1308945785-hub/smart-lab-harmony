@@ -1,38 +1,118 @@
 ﻿import { TelemetryPoint } from '../models/types';
 import { formatBeijingTime } from '../common/config';
-import { THEME } from '../common/theme';
+import { THEME, qualityLabel } from '../common/theme';
 
 interface PlotPoint {
   x: number;
   y: number;
   ts: number;
   isGap: boolean;
+  point: TelemetryPoint;
 }
 
 @Component
 export struct TrendChartCanvas {
   @Prop @Watch('onPointsChanged') points: TelemetryPoint[] = [];
-  @Prop chartHeight: number = 210;
+  @Prop chartHeight: number = 220;
+  @Prop accentColor: string = THEME.primary;
+  @Prop interactive: boolean = true;
   @State private canvasWidth: number = 0;
+  @State private activeIndex: number = -1;
+  @State private activeText: string = '';
+  @State private activeTime: string = '';
+  @State private activeQuality: string = '';
   private settings: RenderingContextSettings = new RenderingContextSettings(true);
   private context: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
   private canvasReady: boolean = false;
+  private cachedPlotPoints: PlotPoint[] = [];
 
   onPointsChanged(): void {
+    this.activeIndex = -1;
+    this.activeText = '';
+    this.activeTime = '';
+    this.activeQuality = '';
     if (this.canvasReady) {
       this.draw();
     }
   }
 
+  private hexToRgba(hex: string, alpha: number): string {
+    const clean: string = hex.replace('#', '');
+    if (clean.length !== 6) return `rgba(0, 102, 255, ${alpha})`;
+    const r: number = parseInt(clean.slice(0, 2), 16);
+    const g: number = parseInt(clean.slice(2, 4), 16);
+    const b: number = parseInt(clean.slice(4, 6), 16);
+    if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return `rgba(0, 102, 255, ${alpha})`;
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
+  private formatPointValue(p: TelemetryPoint): string {
+    if (p.sensorKey === 'vib') return `${p.value.toFixed(2)} ${p.unit}`;
+    if (p.sensorKey === 'temp' || p.sensorKey === 'humi') return `${p.value.toFixed(1)} ${p.unit}`;
+    return `${Math.round(p.value)} ${p.unit}`;
+  }
+
+  private pickNearestByX(touchX: number): void {
+    if (!this.interactive || this.cachedPlotPoints.length === 0) return;
+    let bestIdx: number = 0;
+    let bestDist: number = Math.abs(this.cachedPlotPoints[0].x - touchX);
+    for (let i: number = 1; i < this.cachedPlotPoints.length; i++) {
+      const dist: number = Math.abs(this.cachedPlotPoints[i].x - touchX);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx !== this.activeIndex) {
+      this.activeIndex = bestIdx;
+      const picked: TelemetryPoint = this.cachedPlotPoints[bestIdx].point;
+      this.activeText = this.formatPointValue(picked);
+      this.activeTime = formatBeijingTime(picked.receivedAt);
+      this.activeQuality = qualityLabel(picked.quality);
+      this.draw();
+    }
+  }
+
+  private clearActive(): void {
+    if (this.activeIndex === -1) return;
+    this.activeIndex = -1;
+    this.activeText = '';
+    this.activeTime = '';
+    this.activeQuality = '';
+    this.draw();
+  }
+
   build() {
-    Column() {
+    Column({ space: 8 }) {
+      if (this.interactive && this.points.length > 0) {
+        Row({ space: 8 }) {
+          if (this.activeIndex >= 0 && this.activeText.length > 0) {
+            Row({ space: 8 }) {
+              Row().width(8).height(8).borderRadius(4).backgroundColor(this.accentColor)
+              Text(this.activeText).fontSize(14).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+              Text(this.activeTime).fontSize(12).fontColor(THEME.secondary)
+              Text(this.activeQuality).fontSize(11).fontWeight(FontWeight.Medium).fontColor(THEME.safe)
+                .padding({ left: 8, right: 8, top: 2, bottom: 2 }).backgroundColor(THEME.safeTint).borderRadius(THEME.pill)
+            }.layoutWeight(1)
+            Text('复位').fontSize(12).fontWeight(FontWeight.Medium).fontColor(THEME.primary)
+              .padding({ left: 10, right: 10, top: 4, bottom: 4 }).backgroundColor(THEME.tint).borderRadius(THEME.pill)
+              .onClick(() => { this.clearActive(); })
+          } else {
+            Text('按住曲线左右滑动，可查看任意时刻精确采样值')
+              .fontSize(12).fontColor(THEME.quiet).layoutWeight(1)
+            Text(`${this.points.length} 个采样点`).fontSize(12).fontColor(THEME.secondary)
+          }
+        }.width('100%').padding({ left: 12, right: 12, top: 6, bottom: 6 })
+          .backgroundColor(THEME.canvas).borderRadius(10)
+      }
+
       if (this.points.length === 0) {
         Column({ space: 6 }) {
           Text('暂无趋势采样数据')
             .fontSize(14)
             .fontWeight(FontWeight.Medium)
             .fontColor(THEME.secondary);
-          Text('设备上报后将按真实时间戳比例绘制实时曲线')
+          Text('设备上报后将按真实时间戳比例绘制交互式曲线')
             .fontSize(12)
             .fontColor(THEME.quiet);
         }
@@ -59,7 +139,26 @@ export struct TrendChartCanvas {
           .onReady(() => {
             this.canvasReady = true;
             this.draw();
-          });
+          })
+          .onTouch((e: TouchEvent) => {
+            if (!this.interactive || e.touches.length === 0) return;
+            if (e.type === TouchType.Down || e.type === TouchType.Move) {
+              this.pickNearestByX(e.touches[0].x);
+            }
+          })
+          .gesture(
+            PanGesture({ direction: PanDirection.Horizontal, distance: 2 })
+              .onActionStart((event: GestureEvent) => {
+                if (this.interactive && event.fingerList.length > 0) {
+                  this.pickNearestByX(event.fingerList[0].localX);
+                }
+              })
+              .onActionUpdate((event: GestureEvent) => {
+                if (this.interactive && event.fingerList.length > 0) {
+                  this.pickNearestByX(event.fingerList[0].localX);
+                }
+              })
+          );
       }
     }
     .width('100%')
@@ -72,6 +171,7 @@ export struct TrendChartCanvas {
     const height: number = this.context.height > 0 ? this.context.height : this.chartHeight;
     this.context.clearRect(0, 0, width, height);
     if (this.points.length === 0) {
+      this.cachedPlotPoints = [];
       return;
     }
 
@@ -96,7 +196,7 @@ export struct TrendChartCanvas {
       min -= 1;
       max += 1;
     } else {
-      const pad: number = (max - min) * 0.14;
+      const pad: number = (max - min) * 0.16;
       min -= pad;
       max += pad;
     }
@@ -104,7 +204,7 @@ export struct TrendChartCanvas {
 
     const left: number = 48;
     const right: number = 18;
-    const top: number = 18;
+    const top: number = 22;
     const bottom: number = 28;
     const plotW: number = Math.max(width - left - right, 40);
     const plotH: number = Math.max(height - top - bottom, 40);
@@ -170,8 +270,9 @@ export struct TrendChartCanvas {
       const y: number = top + (max - p.value) / (max - min) * plotH;
       const isGap: boolean = idx > 0 && !Number.isNaN(timestamps[idx]) && !Number.isNaN(timestamps[idx - 1])
         && (timestamps[idx] - timestamps[idx - 1]) > breakThresholdMs;
-      plotPoints.push({ x, y, ts: timestamps[idx], isGap });
+      plotPoints.push({ x, y, ts: timestamps[idx], isGap, point: p });
     });
+    this.cachedPlotPoints = plotPoints;
 
     // Split into contiguous segments separated by offline gaps
     const segments: PlotPoint[][] = [];
@@ -186,8 +287,8 @@ export struct TrendChartCanvas {
     if (currentSeg.length > 0) segments.push(currentSeg);
 
     const grad: CanvasGradient = this.context.createLinearGradient(0, top, 0, top + plotH);
-    grad.addColorStop(0, 'rgba(0, 102, 255, 0.20)');
-    grad.addColorStop(1, 'rgba(0, 102, 255, 0.01)');
+    grad.addColorStop(0, this.hexToRgba(this.accentColor, 0.22));
+    grad.addColorStop(1, this.hexToRgba(this.accentColor, 0.01));
 
     segments.forEach((seg: PlotPoint[]) => {
       if (seg.length >= 2) {
@@ -201,7 +302,7 @@ export struct TrendChartCanvas {
         this.context.closePath();
         this.context.fill();
 
-        this.context.strokeStyle = THEME.primary;
+        this.context.strokeStyle = this.accentColor;
         this.context.lineWidth = 2.6;
         this.context.lineJoin = 'round';
         this.context.lineCap = 'round';
@@ -212,7 +313,7 @@ export struct TrendChartCanvas {
         });
         this.context.stroke();
       } else if (seg.length === 1) {
-        this.context.fillStyle = THEME.primary;
+        this.context.fillStyle = this.accentColor;
         this.context.beginPath();
         this.context.arc(seg[0].x, seg[0].y, 3.5, 0, Math.PI * 2);
         this.context.fill();
@@ -236,15 +337,64 @@ export struct TrendChartCanvas {
       this.context.restore();
     }
 
-    // Highlight latest point
-    const last: PlotPoint = plotPoints[plotPoints.length - 1];
-    this.context.fillStyle = 'rgba(0, 102, 255, 0.18)';
+    // Highlight active scrubbed point or latest point
+    const focusIdx: number = (this.activeIndex >= 0 && this.activeIndex < plotPoints.length)
+      ? this.activeIndex
+      : plotPoints.length - 1;
+    const focus: PlotPoint = plotPoints[focusIdx];
+
+    if (this.activeIndex >= 0 && this.activeIndex < plotPoints.length) {
+      // Vertical crosshair
+      this.context.save();
+      this.context.strokeStyle = this.hexToRgba(this.accentColor, 0.55);
+      this.context.lineWidth = 1.2;
+      this.context.setLineDash([3, 3]);
+      this.context.beginPath();
+      this.context.moveTo(focus.x, top);
+      this.context.lineTo(focus.x, top + plotH);
+      this.context.stroke();
+      this.context.restore();
+
+      // Floating dark tooltip pill inside canvas
+      const tipText: string = `${this.formatPointValue(focus.point)} · ${formatBeijingTime(focus.point.receivedAt).slice(-8)}`;
+      this.context.font = 'bold 11px sans-serif';
+      const measuredW: number = this.context.measureText(tipText).width;
+      const tipW: number = Math.min(Math.max(measuredW + 18, 108), plotW);
+      const tipH: number = 22;
+      let tipX: number = focus.x - tipW / 2;
+      if (tipX < left) tipX = left;
+      if (tipX + tipW > width - right) tipX = width - right - tipW;
+      const tipY: number = 2;
+      const r: number = 6;
+
+      this.context.fillStyle = '#0F172A';
+      this.context.beginPath();
+      this.context.moveTo(tipX + r, tipY);
+      this.context.lineTo(tipX + tipW - r, tipY);
+      this.context.arcTo(tipX + tipW, tipY, tipX + tipW, tipY + r, r);
+      this.context.lineTo(tipX + tipW, tipY + tipH - r);
+      this.context.arcTo(tipX + tipW, tipY + tipH, tipX + tipW - r, tipY + tipH, r);
+      this.context.lineTo(tipX + r, tipY + tipH);
+      this.context.arcTo(tipX, tipY + tipH, tipX, tipY + tipH - r, r);
+      this.context.lineTo(tipX, tipY + r);
+      this.context.arcTo(tipX, tipY, tipX + r, tipY, r);
+      this.context.closePath();
+      this.context.fill();
+      this.context.fillStyle = '#FFFFFF';
+      this.context.fillText(tipText, tipX + 9, tipY + 14.5);
+    }
+
+    this.context.fillStyle = this.hexToRgba(this.accentColor, 0.22);
     this.context.beginPath();
-    this.context.arc(last.x, last.y, 8, 0, Math.PI * 2);
+    this.context.arc(focus.x, focus.y, 9, 0, Math.PI * 2);
     this.context.fill();
-    this.context.fillStyle = THEME.primary;
+    this.context.fillStyle = '#FFFFFF';
     this.context.beginPath();
-    this.context.arc(last.x, last.y, 4, 0, Math.PI * 2);
+    this.context.arc(focus.x, focus.y, 5, 0, Math.PI * 2);
+    this.context.fill();
+    this.context.fillStyle = this.accentColor;
+    this.context.beginPath();
+    this.context.arc(focus.x, focus.y, 3.2, 0, Math.PI * 2);
     this.context.fill();
   }
 }

@@ -258,23 +258,14 @@ export struct ThresholdsAlarmsView {
   @Builder
   center() {
     Column({ space: 12 }) {
-      Row() {
-        ForEach(['all', 'open', 'acked', 'resolved'], (key: string) => {
-          Button(this.shortLabel(key)).layoutWeight(1).height(36).padding(0).fontSize(13).borderRadius(11)
-            .backgroundColor(this.filter === key ? THEME.surface : Color.Transparent)
-            .fontColor(this.filter === key ? THEME.ink : THEME.secondary)
-            .onClick(() => {
-              if (this.filter !== key) {
-                this.filter = key;
-                this.alarms = [];
-                this.load(true);
-              }
-            })
-        })
-      }.width('100%').padding(4).backgroundColor(THEME.line).borderRadius(THEME.inner).enabled(!this.busy)
+      Row({ space: 8 }) {
+        Text(`告警记录（${this.alarms.length}）`).fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+        Blank()
+        Chip(this.shortLabel(this.filter), THEME.primary, THEME.tint)
+      }.width('100%').height(36)
       if (this.alarms.length === 0 && !this.failed) {
         Text(this.busy ? '正在同步…' : '当前筛选下暂无告警').fontSize(13).fontColor(THEME.secondary)
-          .textAlign(TextAlign.Center).width('100%').padding(20).backgroundColor(THEME.surface)
+          .textAlign(TextAlign.Center).width('100%').padding(24).backgroundColor(THEME.surface)
           .borderRadius(THEME.card).shadow(THEME.shadow)
       }
       ForEach(this.alarms, (alarm: Alarm) => {
@@ -362,36 +353,70 @@ export struct ThresholdsAlarmsView {
     }.width('100%').height('100%')
   }
 
+  @Builder
+  stickyTopBar() {
+    Row({ space: 12 }) {
+      Column({ space: 2 }) {
+        Row({ space: 8 }) {
+          Text('阈值与告警').fontSize(22).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+          HelpTip({
+            title: '连续防抖、回差与冷却规则',
+            body: '• 连续防抖：仅当最近连续 N 次有效读数全部超限时才触发告警，自动过滤预热/无效采样与偶发毛刺；\n• 回差恢复：读数须回落至「上限 - 回差」以下才自动恢复，防止边界来回抖动；\n• 冷却防刷屏：告警恢复后冷却期内不重复开启同类告警；\n• 每次保存版本号递增，设备重连时中台自动下发最新规则。',
+            onOpenModal: this.onOpenModal
+          })
+        }.alignItems(VerticalAlign.Center)
+        Text(`${this.instrumentName || '未选择仪器'} · ${roleLabel(this.detail?.myRole ?? 'viewer')} · 北京时间`)
+          .fontSize(12).fontColor(THEME.secondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+
+      Row({ space: 2 }) {
+        ForEach(['all', 'open', 'acked', 'resolved'], (key: string) => {
+          Button(this.shortLabel(key)).height(32).padding({ left: 10, right: 10 }).fontSize(12).borderRadius(10)
+            .backgroundColor(this.filter === key ? THEME.surface : Color.Transparent)
+            .fontColor(this.filter === key ? THEME.ink : THEME.secondary)
+            .onClick(() => {
+              if (this.filter !== key) {
+                this.filter = key;
+                this.alarms = [];
+                this.load(true);
+              }
+            })
+        })
+      }.padding(3).backgroundColor(THEME.muted).borderRadius(13).enabled(!this.busy)
+
+      Button({ type: ButtonType.Circle }) {
+        SymbolGlyph($r('sys.symbol.arrow_clockwise'))
+          .fontSize(17)
+          .fontColor([THEME.primary])
+      }
+      .width(36).height(36).backgroundColor(THEME.tint)
+      .enabled(!this.busy && this.editKey.length === 0).onClick(() => { this.load(true); })
+    }
+    .width('100%')
+    .padding({ left: 22, right: 22, top: 12, bottom: 12 })
+    .backgroundColor('#F7FFFFFF')
+    .borderWidth({ bottom: 1 })
+    .borderColor(THEME.line)
+    .alignItems(VerticalAlign.Center)
+  }
+
   build() {
     Stack({ alignContent: Alignment.Top }) {
-      Scroll() {
-        Column({ space: 16 }) {
-          Row() {
-            Column({ space: 5 }) {
-              Row({ space: 8 }) {
-                Text('告警中心').fontSize(27).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
-                HelpTip({
-                  title: '连续防抖、回差与冷却规则',
-                  body: '• 连续防抖：仅当最近连续 N 次有效读数全部超限时才触发告警，自动过滤预热/无效采样与偶发毛刺；\n• 回差恢复：读数须回落至「上限 - 回差」以下才自动恢复，防止边界来回抖动；\n• 冷却防刷屏：告警恢复后冷却期内不重复开启同类告警；\n• 每次保存版本号递增，设备重连时中台自动下发最新规则。',
-                  onOpenModal: this.onOpenModal
-                })
-              }.alignItems(VerticalAlign.Center)
-              Text(`${this.instrumentName || '未选择仪器'}  ·  ${roleLabel(this.detail?.myRole ?? 'viewer')}  ·  北京时间`)
-                .fontSize(13).fontColor(THEME.secondary)
-            }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-            Button('刷新').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint)
-              .enabled(!this.busy && this.editKey.length === 0).onClick(() => { this.load(true); })
-          }.width('100%')
-          if (this.message.length > 0) {
-            Chip(this.message, this.failed ? THEME.critical : THEME.safe, this.failed ? THEME.criticalTint : THEME.safeTint)
-          }
-          GridRow({ columns: { sm: 1, lg: 2 }, gutter: 18,
-            breakpoints: { value: ['0vp', '520vp', '760vp'], reference: BreakpointsReference.ComponentSize } }) {
-            GridCol({ order: this.split || this.rulesFirst ? 0 : 1 }) { this.rules() }
-            GridCol({ order: this.split || this.rulesFirst ? 1 : 0 }) { this.center() }
-          }.width('100%').onAreaChange((_old: Area, area: Area) => { this.split = Number(area.width) >= 760; })
-        }.width('100%').padding(20)
-      }.width('100%').height('100%').align(Alignment.Top)
+      Column() {
+        this.stickyTopBar()
+        Scroll() {
+          Column({ space: 16 }) {
+            if (this.message.length > 0) {
+              Chip(this.message, this.failed ? THEME.critical : THEME.safe, this.failed ? THEME.criticalTint : THEME.safeTint)
+            }
+            GridRow({ columns: { sm: 1, lg: 2 }, gutter: 18,
+              breakpoints: { value: ['0vp', '520vp', '760vp'], reference: BreakpointsReference.ComponentSize } }) {
+              GridCol({ order: this.split || this.rulesFirst ? 0 : 1 }) { this.rules() }
+              GridCol({ order: this.split || this.rulesFirst ? 1 : 0 }) { this.center() }
+            }.width('100%').onAreaChange((_old: Area, area: Area) => { this.split = Number(area.width) >= 760; })
+          }.width('100%').padding(20)
+        }.layoutWeight(1).width('100%').align(Alignment.Top)
+      }.width('100%').height('100%')
 
       if (this.selectedAlarm !== null) {
         this.alarmDetailModal()

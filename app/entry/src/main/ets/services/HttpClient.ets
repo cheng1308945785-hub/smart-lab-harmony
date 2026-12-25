@@ -51,7 +51,7 @@ export class HttpClientError extends Error {
 }
 
 interface RequestHeaders { 'Content-Type': string; Authorization?: string; }
-interface QueryOptions { sensor?: string; limit?: number; deviceId?: string; state?: string; }
+interface QueryOptions { sensor?: string; limit?: number; deviceId?: string; state?: string; from?: string; to?: string; }
 export interface LogoutResult { loggedOut: boolean; }
 export interface AckResult { alarmId: number; state: string; }
 
@@ -127,6 +127,8 @@ function query(options: QueryOptions): string {
   if (options.limit !== undefined) values.push(`limit=${options.limit}`);
   if (options.deviceId !== undefined) values.push(`deviceId=${encodeURIComponent(options.deviceId)}`);
   if (options.state !== undefined) values.push(`state=${encodeURIComponent(options.state)}`);
+  if (options.from !== undefined) values.push(`from=${encodeURIComponent(options.from)}`);
+  if (options.to !== undefined) values.push(`to=${encodeURIComponent(options.to)}`);
   return values.length > 0 ? `?${values.join('&')}` : '';
 }
 
@@ -181,7 +183,7 @@ export async function updateControlMode(deviceId: string, controlMode: string): 
   return request<Device>(`/api/v1/devices/${encodeURIComponent(deviceId)}/mode`, http.RequestMethod.PATCH, payload as Object);
 }
 export async function fetchLatest(deviceId: string): Promise<ApiEnvelope<LatestTelemetry[]>> { return request<LatestTelemetry[]>(`/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry/latest`, http.RequestMethod.GET); }
-export async function fetchHistory(deviceId: string, sensor: string, limit: number): Promise<ApiEnvelope<TelemetryPoint[]>> { return request<TelemetryPoint[]>(`/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry${query({ sensor, limit })}`, http.RequestMethod.GET); }
+export async function fetchHistory(deviceId: string, sensor: string, limit: number, from?: string): Promise<ApiEnvelope<TelemetryPoint[]>> { return request<TelemetryPoint[]>(`/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry${query({ sensor, limit, from })}`, http.RequestMethod.GET); }
 export async function fetchDailyTelemetry(deviceId: string, sensor?: string, limit: number = 30): Promise<ApiEnvelope<DailyTelemetry[]>> { return request<DailyTelemetry[]>(`/api/v1/devices/${encodeURIComponent(deviceId)}/telemetry/daily${query({ sensor, limit })}`, http.RequestMethod.GET); }
 export async function fetchThresholds(deviceId: string): Promise<ApiEnvelope<Threshold[]>> { return request<Threshold[]>(`/api/v1/devices/${encodeURIComponent(deviceId)}/thresholds`, http.RequestMethod.GET); }
 export async function updateThreshold(deviceId: string, sensor: string, payload: ThresholdUpdate): Promise<ApiEnvelope<Threshold>> { return request<Threshold>(`/api/v1/devices/${encodeURIComponent(deviceId)}/thresholds/${encodeURIComponent(sensor)}`, http.RequestMethod.PUT, payload as Object); }

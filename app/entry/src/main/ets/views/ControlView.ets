@@ -6,19 +6,21 @@ import { createCommand, fetchCommand, updateControlMode, HttpClientError } from 
 import { THEME, Chip, nodeKindLabel, roleLabel } from '../common/theme';
 
 @Component
-struct ActuatorCard {
+struct ActuatorTile {
   @Prop deviceId: string = '';
   @Prop nodeLabel: string = '';
   @Prop actuator: string = '';
   @Prop title: string = '';
+  @Prop subtitle: string = '';
   @Prop readOnly: boolean = false;
   @State pressed: string = '';
   onRequestModal: ModalRequest = () => {};
   @State phase: CommandUiState = 'idle';
   @State cmdId: string = '';
-  @State message: string = '等待操作';
+  @State message: string = '等待下发';
   @State draft: string = 'LAB SAFE';
   @State actionName: string = '';
+  @State showCmdId: boolean = false;
   private timer: number = -1;
   private disposed: boolean = false;
 
@@ -33,9 +35,36 @@ struct ActuatorCard {
     clearTimeout(this.timer);
   }
 
+  private isTextActuator(): boolean {
+    return this.actuator === 'oled_msg' || this.actuator === 'voice_tts';
+  }
+
+  private isDanger(): boolean {
+    return this.actuator === 'buzzer' || this.actuator === 'alarm_strobe';
+  }
+
+  private iconSymbol(): Resource {
+    if (this.actuator === 'buzzer') return $r('sys.symbol.bell_fill');
+    if (this.actuator === 'alarm_strobe') return $r('sys.symbol.flashlight_on_fill');
+    if (this.actuator === 'voice_tts') return $r('sys.symbol.speaker_wave_3');
+    return $r('sys.symbol.display');
+  }
+
+  private iconColor(): string {
+    if (this.isDanger()) return THEME.critical;
+    if (this.actuator === 'voice_tts') return '#0EA5E9';
+    return THEME.primary;
+  }
+
+  private iconBg(): string {
+    if (this.isDanger()) return THEME.criticalTint;
+    if (this.actuator === 'voice_tts') return '#E0F2FE';
+    return THEME.tint;
+  }
+
   private confirm(on: boolean): void {
     if (this.readOnly) return;
-    const isText: boolean = this.actuator === 'oled_msg' || this.actuator === 'voice_tts';
+    const isText: boolean = this.isTextActuator();
     const label: string = isText ? this.draft.trim() : (on ? '开启' : '关闭');
     const desired: DesiredState = {};
     if (this.actuator === 'oled_msg') {
@@ -52,11 +81,11 @@ struct ActuatorCard {
       }
     }
     this.onRequestModal({
-      title: '确认下发指令',
-      message: `${this.deviceId} (${this.nodeLabel}) · ${this.title}\n${label}`,
+      title: '确认下发控制指令',
+      message: `${this.deviceId} (${this.nodeLabel}) · ${this.title}\n执行动作：${label}`,
       confirmText: '确认下发',
       cancelText: '取消',
-      tone: (this.actuator === 'buzzer' || this.actuator === 'alarm_strobe') && on ? 'critical' : 'primary'
+      tone: this.isDanger() && on ? 'critical' : 'primary'
     }, () => { this.send(desired, label); });
   }
 
@@ -72,12 +101,12 @@ struct ActuatorCard {
       if (this.disposed) return;
       if (!result.data?.cmdId) throw new Error();
       this.cmdId = result.data.cmdId;
-      this.message = '已入队，等待节点回执';
+      this.message = '已入队，等待硬件回执';
       this.query(15);
     } catch (error) {
       if (this.disposed) return;
       this.phase = 'failed';
-      this.message = error instanceof HttpClientError ? error.apiError.message : '未获取指令编号，请核实节点状态';
+      this.message = error instanceof HttpClientError ? error.apiError.message : '提交失败，请核实节点在线状态';
     }
   }
 
@@ -90,7 +119,7 @@ struct ActuatorCard {
         detail.actuatorKey === this.actuator) {
         if (detail.status === 'succeeded') {
           this.phase = 'succeeded';
-          this.message = this.actionName + ' · ' + (detail.resultMessage || '节点已确认');
+          this.message = `${this.actionName} · ${detail.resultMessage || '硬件已确认'}`;
           return;
         }
         if (detail.status === 'failed') {
@@ -104,93 +133,145 @@ struct ActuatorCard {
         this.timer = setTimeout(() => { this.query(remaining - 1); }, 1000);
         return;
       }
-      this.message = '未收到最终回执，可刷新原指令状态';
+      this.message = '等待回执超时，可点重试查询';
     } catch (error) {
       if (this.disposed) return;
-      this.message = '暂时无法查询回执，请刷新状态';
+      this.message = '网络异常，请点击重试查询';
     }
     this.phase = 'timeout';
   }
 
-  private color(): string {
+  private statusColor(): string {
     if (this.phase === 'succeeded') return THEME.safe;
     if (this.phase === 'failed') return THEME.critical;
     if (this.phase === 'timeout') return THEME.warn;
     return this.phase === 'idle' ? THEME.secondary : THEME.primary;
   }
 
-  private label(): string {
+  private statusBg(): string {
+    if (this.phase === 'succeeded') return THEME.safeTint;
+    if (this.phase === 'failed') return THEME.criticalTint;
+    if (this.phase === 'timeout') return THEME.warnTint;
+    return this.phase === 'idle' ? THEME.muted : THEME.tint;
+  }
+
+  private statusLabel(): string {
     if (this.phase === 'succeeded') return '已回执';
     if (this.phase === 'failed') return '失败';
-    if (this.phase === 'timeout') return '超时待查';
+    if (this.phase === 'timeout') return '超时';
     return this.phase === 'idle' ? '就绪' : '下发中';
   }
 
-  @Builder
-  step(name: string, active: boolean, ink: string) {
-    Column({ space: 7 }) {
-      Row().height(4).width('100%').borderRadius(2).backgroundColor(active ? ink : THEME.line)
-      Text(name).fontSize(12).fontColor(active ? ink : THEME.secondary)
-    }.layoutWeight(1)
-  }
-
   build() {
-    Column({ space: 16 }) {
-      Row({ space: 6 }) {
-        Column({ space: 3 }) {
-          Text(this.title).fontSize(17).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
-          Text(`${this.nodeLabel} · ${this.deviceId}`).fontSize(12).fontColor(THEME.secondary)
+    Column({ space: 12 }) {
+      // Header row with clean vector icon badge
+      Row({ space: 10 }) {
+        Stack({ alignContent: Alignment.Center }) {
+          SymbolGlyph(this.iconSymbol())
+            .fontSize(18)
+            .fontColor([this.iconColor()])
+            .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+        }.width(36).height(36).borderRadius(11).backgroundColor(this.iconBg())
+
+        Column({ space: 2 }) {
+          Text(this.title).fontSize(15).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text(this.subtitle).fontSize(12).fontColor(THEME.secondary)
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-        Text(this.label()).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.color())
-          .padding({ left: 10, right: 10, top: 5, bottom: 5 }).backgroundColor(THEME.muted).borderRadius(THEME.pill)
-      }.width('100%')
-      if (this.actuator === 'oled_msg' || this.actuator === 'voice_tts') {
-        TextInput({ text: this.draft, placeholder: this.actuator === 'voice_tts' ? '输入要现场大喇叭念出的中文内容' : '输入屏显警示短文本' })
-          .type(InputType.Normal).height(48)
-          .fontSize(15).fontColor(THEME.ink).backgroundColor(THEME.muted).borderRadius(THEME.inner)
-          .maxLength(this.actuator === 'voice_tts' ? 160 : 32).enabled(!this.readOnly).onChange((v: string) => { this.draft = v; })
-        Flex({ wrap: FlexWrap.Wrap }) {
-          ForEach(this.actuator === 'voice_tts'
-            ? ['警告，主轴震动偏高请立即核查', '高值仪器校准中，请勿靠近', '巡检正常，运行状态良好']
-            : ['LAB SAFE', 'CHECK VIB', 'STOP MACHINE'], (preset: string) => {
-            Button(preset.length > 14 ? `${preset.slice(0, 12)}…` : preset).height(36).fontSize(11).fontColor(THEME.primary).backgroundColor(THEME.tint)
-              .padding({ left: 10, right: 10 }).margin({ right: 6, bottom: 6 }).enabled(!this.readOnly)
-              .onClick(() => { this.draft = preset; })
-          })
-        }.width('100%')
-        Button(this.actuator === 'voice_tts' ? '🗣️ 下发现场中文语音播报' : '下发屏显文本').height(44).fontSize(15).fontColor(THEME.surface).backgroundColor(THEME.primary)
-          .width('100%').enabled(!this.readOnly && this.phase !== 'pending' && this.draft.trim().length > 0)
-          .scale(pressScale('primary', this.pressed === 'send')).animation(FAST_ANIM)
-          .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'send', this.pressed); })
-          .onClick(() => { this.confirm(true); })
+
+        Text(this.statusLabel()).fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.statusColor())
+          .padding({ left: 9, right: 9, top: 4, bottom: 4 }).backgroundColor(this.statusBg()).borderRadius(THEME.pill)
+      }.width('100%').alignItems(VerticalAlign.Center)
+
+      // Control Body (strict uniform visual rhythm)
+      if (this.isTextActuator()) {
+        Column({ space: 8 }) {
+          Row({ space: 8 }) {
+            TextInput({ text: this.draft, placeholder: this.actuator === 'voice_tts' ? '输入中文语音喊话内容…' : '输入屏显短文本…' })
+              .type(InputType.Normal).height(40).fontSize(13).fontColor(THEME.ink)
+              .backgroundColor(THEME.muted).borderRadius(11).layoutWeight(1)
+              .maxLength(this.actuator === 'voice_tts' ? 160 : 32).enabled(!this.readOnly)
+              .onChange((v: string) => { this.draft = v; })
+            Button(this.actuator === 'voice_tts' ? '播报' : '发送')
+              .height(40).fontSize(13).fontWeight(FontWeight.Medium).padding({ left: 16, right: 16 })
+              .fontColor(THEME.surface).backgroundColor(THEME.primary).borderRadius(11)
+              .enabled(!this.readOnly && this.phase !== 'pending' && this.draft.trim().length > 0)
+              .scale(pressScale('primary', this.pressed === 'send')).animation(FAST_ANIM)
+              .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'send', this.pressed); })
+              .onClick(() => { this.confirm(true); })
+          }.width('100%')
+
+          Scroll() {
+            Row({ space: 6 }) {
+              ForEach(this.actuator === 'voice_tts'
+                ? ['主轴震动偏高请立即核查', '高值仪器校准中请勿靠近', '巡检正常请保持状态']
+                : ['LAB SAFE', 'CHECK VIB', 'STOP NOW'], (preset: string) => {
+                Button(preset).height(28).fontSize(11).fontColor(THEME.secondary).backgroundColor(THEME.canvas)
+                  .border({ width: 1, color: THEME.line }).borderRadius(THEME.pill)
+                  .padding({ left: 10, right: 10 }).enabled(!this.readOnly)
+                  .onClick(() => { this.draft = preset; })
+              }, (preset: string) => preset)
+            }
+          }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').align(Alignment.Start)
+        }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
       } else {
-        Row({ space: 10 }) {
-          Button('开启').height(44).fontSize(15).fontColor(THEME.surface).layoutWeight(1)
-            .backgroundColor(this.actuator === 'buzzer' || this.actuator === 'alarm_strobe' ? THEME.critical : THEME.primary)
-            .enabled(!this.readOnly && this.phase !== 'pending')
-            .scale(pressScale('danger', this.pressed === 'on')).animation(FAST_ANIM)
-            .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'on', this.pressed); })
-            .onClick(() => { this.confirm(true); })
-          Button('关闭').height(44).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).layoutWeight(1)
-            .enabled(!this.readOnly && this.phase !== 'pending')
-            .scale(pressScale('secondary', this.pressed === 'off')).animation(FAST_ANIM)
-            .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'off', this.pressed); })
-            .onClick(() => { this.confirm(false); })
-        }.width('100%')
+        Column({ space: 8 }) {
+          Row({ space: 10 }) {
+            Button('开启警示').height(42).fontSize(14).fontWeight(FontWeight.Medium).fontColor(THEME.surface)
+              .layoutWeight(1).borderRadius(12)
+              .backgroundColor(this.isDanger() ? THEME.critical : THEME.primary)
+              .enabled(!this.readOnly && this.phase !== 'pending')
+              .scale(pressScale('danger', this.pressed === 'on')).animation(FAST_ANIM)
+              .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'on', this.pressed); })
+              .onClick(() => { this.confirm(true); })
+            Button('关闭').height(42).fontSize(14).fontWeight(FontWeight.Medium).fontColor(THEME.ink)
+              .backgroundColor(THEME.muted).layoutWeight(1).borderRadius(12)
+              .enabled(!this.readOnly && this.phase !== 'pending')
+              .scale(pressScale('secondary', this.pressed === 'off')).animation(FAST_ANIM)
+              .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'off', this.pressed); })
+              .onClick(() => { this.confirm(false); })
+          }.width('100%')
+          // Minimal 3-dot progress line
+          Row({ space: 6 }) {
+            Row().height(3).layoutWeight(1).borderRadius(2).backgroundColor(THEME.primary)
+            Row().height(3).layoutWeight(1).borderRadius(2).backgroundColor(this.phase !== 'idle' ? THEME.primary : THEME.line)
+            Row().height(3).layoutWeight(1).borderRadius(2).backgroundColor(this.phase !== 'idle' && this.phase !== 'pending' ? this.statusColor() : THEME.line)
+          }.width('100%')
+        }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
       }
+
+      // Clean compact footer receipt bar (cmdId collapsed by default)
       Row({ space: 6 }) {
-        this.step('就绪', true, THEME.primary)
-        this.step('下发中', this.phase !== 'idle', THEME.primary)
-        this.step(this.phase === 'failed' || this.phase === 'timeout' ? this.label() : '硬件已回执',
-          this.phase !== 'idle' && this.phase !== 'pending', this.color())
-      }.width('100%')
-      Text(this.readOnly ? '只读权限（Viewer）无法下发控制' : this.message).fontSize(13).fontColor(this.color()).width('100%')
-      Text('cmdId  ' + (this.cmdId || '—')).fontFamily('monospace').fontSize(11).fontColor(THEME.secondary)
-        .padding(10).width('100%').backgroundColor(THEME.muted).borderRadius(THEME.inner).copyOption(CopyOptions.InApp)
-      if (this.phase === 'timeout') {
-        Button('刷新状态').height(40).fontSize(14).fontColor(THEME.primary).backgroundColor(THEME.tint).onClick(() => { this.query(1); })
+        Text(this.readOnly ? '只读权限无法下发' : this.message)
+          .fontSize(12).fontColor(this.statusColor()).layoutWeight(1)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (this.phase === 'timeout') {
+          Text('重试查询').fontSize(11).fontWeight(FontWeight.Medium).fontColor(THEME.primary)
+            .padding({ left: 8, right: 8, top: 3, bottom: 3 }).backgroundColor(THEME.tint).borderRadius(THEME.pill)
+            .onClick(() => { this.query(1); })
+        }
+        if (this.cmdId.length > 0) {
+          Text(this.showCmdId ? '收起ID' : '回执ID').fontSize(11).fontColor(THEME.secondary)
+            .padding({ left: 8, right: 8, top: 3, bottom: 3 }).backgroundColor(THEME.muted).borderRadius(THEME.pill)
+            .onClick(() => { this.showCmdId = !this.showCmdId; })
+        }
+      }.width('100%').alignItems(VerticalAlign.Center)
+
+      if (this.showCmdId && this.cmdId.length > 0) {
+        Text(`cmdId: ${this.cmdId}`).fontFamily('monospace').fontSize(11).fontColor(THEME.secondary)
+          .padding({ left: 10, right: 10, top: 6, bottom: 6 }).width('100%')
+          .backgroundColor(THEME.canvas).borderRadius(8).copyOption(CopyOptions.InApp)
       }
-    }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card).shadow(THEME.shadow).alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+    .constraintSize({ minHeight: 192 })
+    .padding(18)
+    .backgroundColor(THEME.surface)
+    .border({ width: 1, color: THEME.line })
+    .borderRadius(THEME.card)
+    .shadow(THEME.shadow)
+    .alignItems(HorizontalAlign.Start)
   }
 }
 
@@ -244,131 +325,190 @@ export struct ControlView {
     }
   }
 
+  @Builder
+  nodeSectionHeader(node: InstrumentNode, title: string, icon: Resource) {
+    Row({ space: 10 }) {
+      Stack({ alignContent: Alignment.Center }) {
+        SymbolGlyph(icon)
+          .fontSize(16)
+          .fontColor([node.status === 'online' ? THEME.primary : THEME.secondary])
+      }.width(32).height(32).borderRadius(10).backgroundColor(node.status === 'online' ? THEME.tint : THEME.muted)
+
+      Column({ space: 2 }) {
+        Row({ space: 8 }) {
+          Text(title).fontSize(15).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+          Row({ space: 5 }) {
+            Row().width(7).height(7).borderRadius(4)
+              .backgroundColor(node.status === 'online' ? THEME.safe : THEME.quiet)
+            Text(node.status === 'online' ? '在线' : '离线')
+              .fontSize(11).fontWeight(FontWeight.Medium)
+              .fontColor(node.status === 'online' ? THEME.safe : THEME.secondary)
+          }.padding({ left: 8, right: 8, top: 2, bottom: 2 })
+            .backgroundColor(node.status === 'online' ? THEME.safeTint : THEME.muted).borderRadius(THEME.pill)
+        }.alignItems(VerticalAlign.Center)
+        Text(node.deviceId).fontFamily('monospace').fontSize(11).fontColor(THEME.secondary)
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+
+      // Inline compact AUTO / MANUAL segmented toggle (replaces bulky mode cards)
+      Row({ space: 2 }) {
+        Button('自动 AUTO').height(30).fontSize(12).padding({ left: 12, right: 12 }).borderRadius(9)
+          .backgroundColor(node.controlMode === 'auto' ? THEME.surface : Color.Transparent)
+          .fontColor(node.controlMode === 'auto' ? THEME.primary : THEME.secondary)
+          .enabled(!this.isReadOnly() && !this.networkOffline && this.busyDevice !== node.deviceId)
+          .onClick(() => { this.confirmMode(node, 'auto'); })
+        Button('手动 MANUAL').height(30).fontSize(12).padding({ left: 12, right: 12 }).borderRadius(9)
+          .backgroundColor(node.controlMode === 'manual' ? THEME.surface : Color.Transparent)
+          .fontColor(node.controlMode === 'manual' ? THEME.warn : THEME.secondary)
+          .enabled(!this.isReadOnly() && !this.networkOffline && this.busyDevice !== node.deviceId)
+          .onClick(() => { this.confirmMode(node, 'manual'); })
+      }.padding(3).backgroundColor(THEME.muted).borderRadius(12)
+    }
+    .width('100%')
+    .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+    .backgroundColor(THEME.surface)
+    .border({ width: 1, color: THEME.line })
+    .borderRadius(16)
+    .alignItems(VerticalAlign.Center)
+  }
+
+  @Builder
+  stickyTopBar() {
+    Row({ space: 12 }) {
+      Column({ space: 2 }) {
+        Row({ space: 8 }) {
+          Text('远程控制').fontSize(22).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+          HelpTip({
+            title: '五态闭环控制与安全联锁',
+            body: '• 每条指令分配唯一 cmdId 并严格经历「就绪 → 下发中 → 硬件已回执 / 失败 / 超时」，杜绝假控制；\n• 已终态指令受行锁保护，网络重传绝不覆写历史成功结果；\n• 自动模式 (AUTO) 下烟雾危急时板端会拒收远程误关（LOCAL_ALARM_ACTIVE）；\n• 手机节点开启声光警报会同步触发后置 LED 闪光灯爆闪与中文警报广播。',
+            onOpenModal: this.onRequestModal
+          })
+        }.alignItems(VerticalAlign.Center)
+        Text(`${this.instrumentName || '未选择仪器'} · 按物理节点分区路由执行器`)
+          .fontSize(12).fontColor(THEME.secondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+
+      Chip(roleLabel(this.detail?.myRole ?? 'viewer'), this.isReadOnly() ? THEME.secondary : THEME.primary,
+        this.isReadOnly() ? THEME.muted : THEME.tint)
+
+      Button({ type: ButtonType.Circle }) {
+        SymbolGlyph($r('sys.symbol.arrow_clockwise'))
+          .fontSize(17)
+          .fontColor([THEME.primary])
+      }
+      .width(36).height(36).backgroundColor(THEME.tint)
+      .enabled(!this.networkOffline).onClick(() => { this.onRefreshInstrument(); })
+    }
+    .width('100%')
+    .padding({ left: 22, right: 22, top: 12, bottom: 12 })
+    .backgroundColor('#F7FFFFFF')
+    .borderWidth({ bottom: 1 })
+    .borderColor(THEME.line)
+    .alignItems(VerticalAlign.Center)
+  }
+
   build() {
-    Scroll() {
-      Column({ space: 16 }) {
-        Row() {
-          Column({ space: 4 }) {
-            Row({ space: 8 }) {
-              Text('远程控制').fontSize(27).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
-              HelpTip({
-                title: '五态闭环控制与安全联锁',
-                body: '• 每条指令分配唯一 cmdId 并严格经历「就绪 → 下发中 → 硬件已回执 / 失败 / 超时」，杜绝假控制；\n• 已终态指令受行锁保护，网络重传绝不覆写历史成功结果；\n• 自动模式 (AUTO) 下烟雾危急时板端会拒收远程误关（LOCAL_ALARM_ACTIVE）；\n• 手机节点开启声光警报会同步触发后置 LED 闪光灯爆闪与中文警报广播。',
-                onOpenModal: this.onRequestModal
-              })
-            }.alignItems(VerticalAlign.Center)
-            Text((this.instrumentName || '未选择仪器') + ' · 按节点路由执行器指令').fontSize(13).fontColor(THEME.secondary)
-          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-          Chip(roleLabel(this.detail?.myRole ?? 'viewer'), this.isReadOnly() ? THEME.secondary : THEME.primary,
-            this.isReadOnly() ? THEME.muted : THEME.tint)
-        }.width('100%')
+    Column() {
+      this.stickyTopBar()
 
-        if (this.isReadOnly() && this.detail !== null) {
-          Text('当前账号在该仪器上为只读权限（Viewer），不能切换模式或下发控制指令。')
-            .fontSize(13).fontColor(THEME.critical)
-        }
-
-        if (this.nodes().length === 0) {
-          Text('当前仪器尚未绑定任何传感/执行节点，请先在「概览」页完成绑定。')
-            .fontSize(14).fontColor(THEME.secondary).width('100%').padding(24)
-            .backgroundColor(THEME.surface).borderRadius(THEME.card)
-        } else {
-          GridRow({ columns: { sm: 1, lg: 2 }, gutter: 16,
-            breakpoints: { value: ['0vp', '520vp', '760vp'], reference: BreakpointsReference.ComponentSize } }) {
-            ForEach(this.nodes(), (node: InstrumentNode) => {
-              GridCol() {
-                Column({ space: 12 }) {
-                  Row() {
-                    Column({ space: 3 }) {
-                      Text(`${nodeKindLabel(node.nodeKind)} · 控制模式`).fontSize(16).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
-                      Text(node.deviceId).fontFamily('monospace').fontSize(12).fontColor(THEME.secondary)
-                    }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-                    Chip(node.status === 'online' ? '在线' : '离线',
-                      node.status === 'online' ? THEME.safe : THEME.secondary,
-                      node.status === 'online' ? THEME.safeTint : THEME.muted)
-                  }.width('100%')
-                  Row() {
-                    Button('自动模式 (AUTO)').height(42).layoutWeight(1).fontSize(13).borderRadius(THEME.pill)
-                      .backgroundColor(node.controlMode === 'auto' ? THEME.surface : Color.Transparent)
-                      .fontColor(node.controlMode === 'auto' ? THEME.primary : THEME.secondary)
-                      .enabled(!this.isReadOnly() && !this.networkOffline && this.busyDevice !== node.deviceId)
-                      .onClick(() => { this.confirmMode(node, 'auto'); })
-                    Button('手动模式 (MANUAL)').height(42).layoutWeight(1).fontSize(13).borderRadius(THEME.pill)
-                      .backgroundColor(node.controlMode === 'manual' ? THEME.surface : Color.Transparent)
-                      .fontColor(node.controlMode === 'manual' ? THEME.primary : THEME.secondary)
-                      .enabled(!this.isReadOnly() && !this.networkOffline && this.busyDevice !== node.deviceId)
-                      .onClick(() => { this.confirmMode(node, 'manual'); })
-                  }.width('100%').padding(4).borderRadius(THEME.pill).backgroundColor(THEME.muted)
-                }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card).shadow(THEME.shadow)
-              }
-            }, (node: InstrumentNode) => `${node.deviceId}:${node.controlMode}:${node.status}`)
-          }.width('100%')
-
-          if (this.modeError.length > 0) {
-            Text(this.modeError).fontSize(13).fontColor(THEME.critical)
+      Scroll() {
+        Column({ space: 18 }) {
+          if (this.isReadOnly() && this.detail !== null) {
+            Text('当前账号在该仪器上为只读权限（Viewer），不能切换模式或下发控制指令。')
+              .fontSize(13).fontColor(THEME.critical).width('100%')
+              .padding(12).backgroundColor(THEME.criticalTint).borderRadius(12)
           }
 
-          Text('仅在收到目标节点真实回执后显示指令成功').fontSize(13).fontColor(THEME.secondary)
+          if (this.modeError.length > 0) {
+            Text(this.modeError).fontSize(13).fontColor(THEME.critical).width('100%')
+              .padding(12).backgroundColor(THEME.criticalTint).borderRadius(12)
+          }
 
-          GridRow({ columns: { sm: 1, lg: 2 }, gutter: 16,
-            breakpoints: { value: ['0vp', '520vp', '760vp'], reference: BreakpointsReference.ComponentSize } }) {
+          if (this.nodes().length === 0) {
+            Column({ space: 8 }) {
+              SymbolGlyph($r('sys.symbol.dot_radiowaves_left_and_right'))
+                .fontSize(32).fontColor([THEME.quiet])
+              Text('当前仪器尚未绑定任何执行节点').fontSize(15).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+              Text('请先在「实验室概览 → 硬件管理」绑定环境盒或手机节点。').fontSize(13).fontColor(THEME.secondary)
+            }.width('100%').padding(36).backgroundColor(THEME.surface).borderRadius(THEME.card)
+              .border({ width: 1, color: THEME.line })
+          } else {
+            // Section 1: Hi3861 Environment Box (uniform 2-col row)
             if (this.envNode() !== undefined) {
-              GridCol() {
-                ActuatorCard({
-                  deviceId: this.envNode()?.deviceId ?? '',
-                  nodeLabel: '环境盒 Hi3861',
-                  actuator: 'buzzer',
-                  title: 'PWM0 声光蜂鸣器',
-                  readOnly: this.isReadOnly(),
-                  onRequestModal: this.onRequestModal
-                })
-              }.transition(tabPageTransition())
-              GridCol() {
-                ActuatorCard({
-                  deviceId: this.envNode()?.deviceId ?? '',
-                  nodeLabel: '环境盒 Hi3861',
-                  actuator: 'oled_msg',
-                  title: 'I2C0 0.96寸 OLED 屏显',
-                  readOnly: this.isReadOnly(),
-                  onRequestModal: this.onRequestModal
-                })
-              }.transition(tabPageTransition())
+              Column({ space: 12 }) {
+                this.nodeSectionHeader(this.envNode()!, '机箱环境盒 (Hi3861)', $r('sys.symbol.dot_radiowaves_left_and_right'))
+                GridRow({ columns: { sm: 1, md: 2, lg: 2 }, gutter: 14,
+                  breakpoints: { value: ['0vp', '560vp', '820vp'], reference: BreakpointsReference.ComponentSize } }) {
+                  GridCol() {
+                    ActuatorTile({
+                      deviceId: this.envNode()?.deviceId ?? '',
+                      nodeLabel: '环境盒 Hi3861',
+                      actuator: 'buzzer',
+                      title: 'PWM0 声光蜂鸣器',
+                      subtitle: '物理蜂鸣告警 · 自动模式安全联锁',
+                      readOnly: this.isReadOnly(),
+                      onRequestModal: this.onRequestModal
+                    })
+                  }.transition(tabPageTransition())
+                  GridCol() {
+                    ActuatorTile({
+                      deviceId: this.envNode()?.deviceId ?? '',
+                      nodeLabel: '环境盒 Hi3861',
+                      actuator: 'oled_msg',
+                      title: '0.96 寸 OLED 屏显',
+                      subtitle: 'I2C0 实时刷新板载状态标语',
+                      readOnly: this.isReadOnly(),
+                      onRequestModal: this.onRequestModal
+                    })
+                  }.transition(tabPageTransition())
+                }.width('100%')
+              }.width('100%')
             }
+
+            // Section 2: Mobile MEMS Edge Node (uniform 2/3-col grid)
             if (this.phoneNode() !== undefined) {
-              GridCol() {
-                ActuatorCard({
-                  deviceId: this.phoneNode()?.deviceId ?? '',
-                  nodeLabel: '手机声振节点',
-                  actuator: 'alarm_strobe',
-                  title: '🔦 声光 + 后置闪光灯停机警报',
-                  readOnly: this.isReadOnly(),
-                  onRequestModal: this.onRequestModal
-                })
-              }.transition(tabPageTransition())
-              GridCol() {
-                ActuatorCard({
-                  deviceId: this.phoneNode()?.deviceId ?? '',
-                  nodeLabel: '手机声振节点',
-                  actuator: 'voice_tts',
-                  title: '🗣️ 远程中文语音喊话广播 (TTS)',
-                  readOnly: this.isReadOnly(),
-                  onRequestModal: this.onRequestModal
-                })
-              }.transition(tabPageTransition())
-              GridCol() {
-                ActuatorCard({
-                  deviceId: this.phoneNode()?.deviceId ?? '',
-                  nodeLabel: '手机声振节点',
-                  actuator: 'oled_msg',
-                  title: '移动端现场警示牌文字',
-                  readOnly: this.isReadOnly(),
-                  onRequestModal: this.onRequestModal
-                })
-              }.transition(tabPageTransition())
+              Column({ space: 12 }) {
+                this.nodeSectionHeader(this.phoneNode()!, '声振边缘节点 (手机 MEMS)', $r('sys.symbol.waveform'))
+                GridRow({ columns: { sm: 1, md: 2, lg: 3 }, gutter: 14,
+                  breakpoints: { value: ['0vp', '560vp', '920vp'], reference: BreakpointsReference.ComponentSize } }) {
+                  GridCol() {
+                    ActuatorTile({
+                      deviceId: this.phoneNode()?.deviceId ?? '',
+                      nodeLabel: '手机声振节点',
+                      actuator: 'alarm_strobe',
+                      title: '声光 + LED 闪光灯警报',
+                      subtitle: '红蓝爆闪 + 后置手电筒 + 警报音',
+                      readOnly: this.isReadOnly(),
+                      onRequestModal: this.onRequestModal
+                    })
+                  }.transition(tabPageTransition())
+                  GridCol() {
+                    ActuatorTile({
+                      deviceId: this.phoneNode()?.deviceId ?? '',
+                      nodeLabel: '手机声振节点',
+                      actuator: 'voice_tts',
+                      title: '现场中文语音喊话 (TTS)',
+                      subtitle: '大喇叭实时念出文字 · 自动防啸叫',
+                      readOnly: this.isReadOnly(),
+                      onRequestModal: this.onRequestModal
+                    })
+                  }.transition(tabPageTransition())
+                  GridCol() {
+                    ActuatorTile({
+                      deviceId: this.phoneNode()?.deviceId ?? '',
+                      nodeLabel: '手机声振节点',
+                      actuator: 'oled_msg',
+                      title: '移动端现场警示牌',
+                      subtitle: '在传感手机主屏置顶显示警示文字',
+                      readOnly: this.isReadOnly(),
+                      onRequestModal: this.onRequestModal
+                    })
+                  }.transition(tabPageTransition())
+                }.width('100%')
+              }.width('100%')
             }
-          }.width('100%')
-        }
-      }.width('100%').alignItems(HorizontalAlign.Start).padding(20)
-    }.width('100%').height('100%').align(Alignment.Top)
+          }
+        }.width('100%').alignItems(HorizontalAlign.Start).padding(20)
+      }.layoutWeight(1).width('100%').align(Alignment.Top)
+    }.width('100%').height('100%')
   }
 }
