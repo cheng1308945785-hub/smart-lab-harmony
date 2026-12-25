@@ -36,8 +36,10 @@ const uuid = () =>
 
 export function SensorNodeView({ onExit }: { onExit: () => void }) {
   const [config, setConfig] = useState<NodeConfig>(() => getNodeConfig());
+  const isBound = Boolean(config.instrumentName || (config.deviceId && config.deviceId !== 'lab002' && config.deviceToken));
   const [running, setRunning] = useState(false);
   const [networkError, setNetworkError] = useState('');
+  const [pairOpen, setPairOpen] = useState(() => !isBound);
   const [pairCode, setPairCode] = useState('');
   const [pairAlias, setPairAlias] = useState('');
   const [pairBusy, setPairBusy] = useState(false);
@@ -153,10 +155,7 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
     try {
       for (let i = 0; i < queue.length; i++) {
         const item = queue[i];
-        if (item.deviceId !== cfg.deviceId) {
-          // Drop stale samples from an older unbound deviceId
-          continue;
-        }
+        if (item.deviceId !== cfg.deviceId) continue;
         if (halted || synced >= maxBatch) {
           remaining.push(item);
           continue;
@@ -166,7 +165,6 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
           synced += 1;
         } catch (err) {
           if (err instanceof HttpClientError && err.apiError.code === 'DUPLICATE_SAMPLE') {
-            // Already received by backend (idempotent success)
             synced += 1;
             continue;
           }
@@ -297,7 +295,6 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
       readings,
     };
 
-    // Drain any buffered offline samples first when connectivity returns
     if (getOfflineQueue().length > 0) {
       const ok = await flushOfflineQueue(10);
       if (!ok) {
@@ -411,16 +408,18 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
     micReadyRef.current = false;
   }, [onMotion]);
 
-  const start = async () => {
+  const start = useCallback(async () => {
+    if (runningRef.current) return;
     runningRef.current = true;
     setRunning(true);
     setNetworkError('');
     window.addEventListener('devicemotion', onMotion);
-    await acquireMic();
-    await uploadWindow();
+    // Start telemetry & command polling immediately without blocking on OS mic permission dialog
     uploadTimerRef.current = window.setInterval(() => void uploadWindow(), configRef.current.intervalMs);
     commandTimerRef.current = window.setInterval(() => void pollCommands(), 1500);
-  };
+    void acquireMic();
+    void uploadWindow();
+  }, [acquireMic, onMotion, pollCommands, uploadWindow]);
 
   useEffect(
     () => () => {
@@ -463,7 +462,10 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
       setDraft(next);
       setPairCode('');
       setPairAlias('');
-      setPairSuccess(`已成功绑定至「${data.instrumentName}」（节点 ${data.deviceId}），点击下方「启动采集与上报」即刻上线！`);
+      setPairOpen(false);
+      setPairSuccess(`已绑定「${data.instrumentName}」并自动开始实时上报！`);
+      window.setTimeout(() => setPairSuccess(''), 5000);
+      void start();
     } catch (err) {
       setNetworkError(err instanceof HttpClientError ? err.apiError.message : '配对失败，请确认配对码未过期且服务器可达');
     } finally {
@@ -495,7 +497,7 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
     setConfigOpen(false);
   };
 
-  const statusText = networkError ? '缓存待续传' : running ? '采集中 · 在线' : '待机中';
+  const statusText = networkError ? '缓存待续传' : running ? '在线采集中' : '已就绪 · 待启动';
 
   return (
     <div className="node-page">
@@ -510,67 +512,86 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
         </div>
       )}
 
-      <header className="node-header">
-        <div>
-          <div className="eyebrow">EDGE SENSOR NODE · {config.deviceId}</div>
-          <h1>高值仪器声振边缘节点</h1>
-          <p>免登录 · 6 位码一键接入 · MEMS 震动 + 声学分贝 + 断网本地缓存续传</p>
-        </div>
-        <div className="node-actions">
-          <Chip tone={networkError ? 'warn' : running ? 'safe' : 'muted'}>{statusText}</Chip>
-          <button className="btn btn-muted" type="button" onClick={onExit}>
-            返回主控端
+      <div className="node-shell">
+        <header className="node-topbar">
+          <button className="btn-node-ghost" type="button" onClick={onExit}>
+            ← 返回主控端
           </button>
-        </div>
-      </header>
-
-      <main className="node-main">
-        {config.instrumentName && (
-          <div className="node-bound-pill">
-            已绑定机床：<strong>{config.instrumentName}</strong> · 节点编号 <span className="mono">{config.deviceId}</span>
+          <div className="node-topbar-right">
+            <span className={`node-status-pill ${networkError ? 'tone-warn' : running ? 'tone-live' : 'tone-idle'}`}>
+              <i className="node-status-dot" />
+              {statusText}
+            </span>
+            <button className="btn-node-ghost" type="button" onClick={() => setPairOpen((v) => !v)}>
+              {pairOpen ? '收起配对' : '更换机床'}
+            </button>
           </div>
-        )}
+        </header>
 
-        <section className="node-pairing-card">
-          <div className="node-pairing-head">
+        <section className={`node-hero-card ${running ? 'node-hero-live' : ''}`}>
+          <div className="node-hero-top">
+            <div className="node-hero-meta">
+              <span className="eyebrow">EDGE SENSOR NODE · {config.deviceId}</span>
+              <h1>{config.instrumentName || '尚未绑定高值仪器'}</h1>
+              <p>
+                {running
+                  ? `已连入中台 · 每 ${(config.intervalMs / 1000).toFixed(1)}s 上报 · 最近 ${lastUpload}`
+                  : isBound
+                    ? '已领取专属设备凭据，点下方按钮立刻开始采集并同步平板'
+                    : '请在下方输入主控端平板生成的 6 位配对码，绑定后自动上线'}
+              </p>
+            </div>
+          </div>
+
+          <div className="node-hero-actions">
+            <button
+              type="button"
+              className={`btn-node-primary ${running ? 'is-running' : ''}`}
+              disabled={!isBound && !config.deviceToken}
+              onClick={() => void (running ? stop() : start())}
+            >
+              {running ? '■ 停止采集与上报' : '▶ 启动实时采集与上报'}
+            </button>
+          </div>
+
+          {pairSuccess && <div className="node-success-box">{pairSuccess}</div>}
+          {networkError && <div className="node-error-box">{networkError}</div>}
+        </section>
+
+        {pairOpen && (
+          <section className="node-pairing-card">
             <div>
               <span className="eyebrow">SELF-SERVICE PAIRING</span>
               <h2>6 位配对码一键接入机床</h2>
-              <p>在主控端平板或手机点「生成 6 位配对码」，在此输入即可自动领取专属 Token 入网</p>
+              <p>在平板或主控端手机点「生成 6 位配对码」，输入后自动领取专属 Token 并立刻上线</p>
             </div>
-          </div>
-          <div className="node-pairing-form">
-            <input
-              className="node-pairing-input"
-              inputMode="numeric"
-              maxLength={6}
-              placeholder="输入6位配对码"
-              value={pairCode}
-              onChange={(e) => setPairCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-            />
-            <input
-              className="input node-alias-input"
-              maxLength={60}
-              placeholder="节点备注（选填，如：主轴箱K60）"
-              value={pairAlias}
-              onChange={(e) => setPairAlias(e.target.value)}
-            />
-            <button
-              type="button"
-              className="btn btn-primary btn-lg"
-              disabled={pairBusy || pairCode.length !== 6}
-              onClick={() => void handleRedeem()}
-            >
-              {pairBusy ? '配对中…' : '一键配对接入'}
-            </button>
-          </div>
-          {pairSuccess && <div className="node-success-box">{pairSuccess}</div>}
-        </section>
-
-        <div className="node-banner">
-          <strong>{remoteText}</strong>
-          <span>Server · {getServerUrl()}</span>
-        </div>
+            <div className="node-pairing-form">
+              <input
+                className="node-pairing-input"
+                inputMode="numeric"
+                maxLength={6}
+                placeholder="6 位配对码"
+                value={pairCode}
+                onChange={(e) => setPairCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              />
+              <input
+                className="input node-alias-input"
+                maxLength={60}
+                placeholder="节点备注（选填，如：主轴箱K60）"
+                value={pairAlias}
+                onChange={(e) => setPairAlias(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn-node-pair"
+                disabled={pairBusy || pairCode.length !== 6}
+                onClick={() => void handleRedeem()}
+              >
+                {pairBusy ? '正在配对…' : '一键配对并上线'}
+              </button>
+            </div>
+          </section>
+        )}
 
         {(queueCount > 0 || flushNotice) && (
           <div className="node-queue-bar">
@@ -583,7 +604,7 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
             {queueCount > 0 && (
               <button
                 type="button"
-                className="btn btn-tint btn-sm"
+                className="btn-node-ghost"
                 disabled={flushing}
                 onClick={() => void flushOfflineQueue(50)}
               >
@@ -593,15 +614,13 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
           </div>
         )}
 
-        {networkError && <div className="error-box">{networkError}</div>}
-
         <div className="node-gauges">
           <article className="node-gauge node-vib">
             <div className="node-gauge-head">
               <div>
                 <span className="eyebrow">MEMS 三轴加速度</span>
                 <h2>
-                  仪器震动 <small>vib · m/s²</small>
+                  仪器震动 <small>m/s²</small>
                 </h2>
               </div>
               <span className="node-big-value">{vib.toFixed(2)}</span>
@@ -611,11 +630,11 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
             </div>
             <div className="node-gauge-foot">
               <span>实时 {vib.toFixed(2)} m/s²</span>
-              <span>窗口峰值 {vibPeak.toFixed(2)} m/s²</span>
+              <span>峰值 {vibPeak.toFixed(2)} m/s²</span>
             </div>
             {!motionSeen && (
-              <button type="button" className="btn btn-critical-soft full" onClick={simulateImpact}>
-                模拟冲击测试（桌面调试）
+              <button type="button" className="btn-node-impact" onClick={simulateImpact}>
+                模拟一次冲击（5.80 m/s² 测试告警）
               </button>
             )}
           </article>
@@ -625,7 +644,7 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
               <div>
                 <span className="eyebrow">声学分贝监测</span>
                 <h2>
-                  运行噪音 <small>noise · dB</small>
+                  运行噪音 <small>dB</small>
                 </h2>
               </div>
               <span className="node-big-value">{Math.round(noise)}</span>
@@ -635,37 +654,38 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
             </div>
             <div className="node-gauge-foot">
               <span>实时 {Math.round(noise)} dB</span>
-              <span>窗口峰值 {Math.round(noisePeak)} dB</span>
+              <span>峰值 {Math.round(noisePeak)} dB</span>
             </div>
-            <Chip tone={micStatus === 'ready' ? 'safe' : 'warn'}>
+            <div className="node-mic-tag">
+              <span className={`node-mic-dot ${micStatus === 'ready' ? 'is-ok' : 'is-warn'}`} />
               {micStatus === 'ready'
-                ? '麦克风已就绪'
+                ? '麦克风实时采集中'
                 : micStatus === 'prompt'
-                  ? '启动采集后自动申请麦克风'
-                  : '麦克风未授权（仅上报震动）'}
-            </Chip>
+                  ? '启动采集后自动开启麦克风'
+                  : '麦克风未授权（当前仅上报震动）'}
+            </div>
           </article>
         </div>
 
-        <section className="node-control card">
-          <div className="btn-row">
-            <button
-              type="button"
-              className={`btn ${running ? 'btn-critical' : 'btn-primary'} flex-1`}
-              onClick={() => void (running ? stop() : start())}
-            >
-              {running ? '停止采集' : '启动采集与上报'}
-            </button>
-            <button type="button" className="btn btn-muted" onClick={() => setConfigOpen((v) => !v)}>
-              手动配置 / 服务器 {configOpen ? '⌃' : '⌄'}
-            </button>
+        <section className="node-banner">
+          <div className="node-banner-left">
+            <span className="eyebrow">远程警示牌</span>
+            <strong>{remoteText}</strong>
           </div>
+          <span className="node-server-tag">{getServerUrl().replace(/^https?:\/\//, '')}</span>
+        </section>
+
+        <section className="node-drawer">
+          <button type="button" className="node-drawer-toggle" onClick={() => setConfigOpen((v) => !v)}>
+            <span>高级参数与服务器连接</span>
+            <span>{configOpen ? '收起 ⌃' : '展开 ⌄'}</span>
+          </button>
           {configOpen && (
             <div className="node-config">
               <label>
                 设备编号 deviceId
                 <input
-                  className="input input-white"
+                  className="input node-dark-input"
                   value={draft.deviceId}
                   onChange={(e) => setDraft({ ...draft, deviceId: e.target.value })}
                 />
@@ -673,7 +693,7 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
               <label>
                 设备令牌 Device Token
                 <input
-                  className="input input-white"
+                  className="input node-dark-input"
                   value={draft.deviceToken}
                   onChange={(e) => setDraft({ ...draft, deviceToken: e.target.value })}
                 />
@@ -681,7 +701,7 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
               <label>
                 上报周期（毫秒）
                 <input
-                  className="input input-white"
+                  className="input node-dark-input"
                   type="number"
                   min="1000"
                   max="60000"
@@ -690,7 +710,7 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
                 />
               </label>
               <ServerPanel />
-              <button type="button" className="btn btn-primary" onClick={saveConfig}>
+              <button type="button" className="btn-node-pair" onClick={saveConfig}>
                 保存手动配置
               </button>
             </div>
@@ -699,22 +719,19 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
 
         <footer className="node-stats">
           <span>
-            bootId <b>{bootId}</b>
-          </span>
-          <span>
-            seq <b>{seq}</b>
+            序号 <b>#{seq}</b>
           </span>
           <span>
             缓存 <b>{queueCount}/{MAX_OFFLINE_QUEUE}</b>
           </span>
           <span>
-            最近上报 <b>{lastUpload}</b>
+            上报 <b>{lastUpload}</b>
           </span>
           <span>
-            最近指令 <b>{lastCommand}</b>
+            指令 <b>{lastCommand}</b>
           </span>
         </footer>
-      </main>
+      </div>
     </div>
   );
 }

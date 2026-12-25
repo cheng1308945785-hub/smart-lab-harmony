@@ -286,16 +286,16 @@ export default function App() {
     if (networkOffline) {
       delayMsRef.current = 1000;
       scheduleProbe();
-    } else if (authenticated) {
+    } else if (authenticated && !sensorNodeMode) {
       void pollAll();
     }
     return () => {
       if (retryTimerRef.current !== null) window.clearTimeout(retryTimerRef.current);
     };
-  }, [authenticated, networkOffline, pollAll, scheduleProbe]);
+  }, [authenticated, networkOffline, pollAll, scheduleProbe, sensorNodeMode]);
 
   useEffect(() => {
-    if (!authenticated) return;
+    if (!authenticated || sensorNodeMode) return;
     void pollAll();
     const timer = window.setInterval(() => void pollAll(), refreshIntervalMs);
     const onVisible = () => {
@@ -306,7 +306,7 @@ export default function App() {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [authenticated, pollAll, refreshIntervalMs]);
+  }, [authenticated, pollAll, refreshIntervalMs, sensorNodeMode]);
 
   useEffect(() => {
     let handle: { remove: () => Promise<void> } | undefined;
