@@ -46,6 +46,13 @@ export async function ensureEnterpriseSchema(): Promise<void> {
     CONSTRAINT fk_im_instrument FOREIGN KEY (instrument_id) REFERENCES instruments(instrument_id) ON DELETE CASCADE,
     CONSTRAINT fk_im_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS instrument_snapshots (
+    snapshot_id BIGINT NOT NULL AUTO_INCREMENT, instrument_id BIGINT NOT NULL, device_id VARCHAR(64) NOT NULL,
+    alarm_id BIGINT NULL, trigger_type ENUM('manual','alarm','preview') NOT NULL DEFAULT 'manual',
+    file_name VARCHAR(128) NOT NULL, size_bytes INT NOT NULL, captured_at DATETIME(3) NOT NULL,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3), PRIMARY KEY(snapshot_id),
+    KEY idx_snap_inst_time (instrument_id,captured_at DESC)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
   await pool.query(`CREATE TABLE IF NOT EXISTS pairing_codes (
     pairing_id BIGINT NOT NULL AUTO_INCREMENT, code_hash BINARY(32) NOT NULL,
     instrument_id BIGINT NOT NULL, node_kind ENUM('hi3861','phone') NOT NULL,

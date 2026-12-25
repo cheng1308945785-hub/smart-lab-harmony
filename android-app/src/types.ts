@@ -1,5 +1,6 @@
 export type CommandUiState = 'idle' | 'pending' | 'succeeded' | 'failed' | 'timeout';
 export type ModalTone = 'primary' | 'warn' | 'critical';
+export type ToastTone = 'primary' | 'safe' | 'warn' | 'critical';
 export type TabKey = 'dashboard' | 'control' | 'alarms' | 'history' | 'account';
 export type InstrumentRole = 'owner' | 'operator' | 'viewer';
 export type NodeKind = 'hi3861' | 'phone';
@@ -13,6 +14,7 @@ export interface ModalSpec {
 }
 
 export type ModalRequest = (spec: ModalSpec, confirm: () => void) => void;
+export type ToastNotify = (text: string, tone?: ToastTone) => void;
 
 export interface ApiError {
   code: string;
@@ -127,6 +129,30 @@ export interface InstrumentMember {
   createdAt: string;
 }
 
+export interface InstrumentSnapshotMeta {
+  snapshotId: number;
+  instrumentId: number;
+  deviceId: string;
+  alarmId: number | null;
+  triggerType: 'manual' | 'alarm' | 'preview';
+  sizeBytes: number;
+  capturedAt: string;
+}
+
+export interface SnapshotListResponse {
+  snapshots: InstrumentSnapshotMeta[];
+  previewAvailable: boolean;
+  previewCapturedAt: string | null;
+}
+
+export interface VoiceBroadcastResponse {
+  clipId: string;
+  mimeType: string;
+  sizeBytes: number;
+  expiresAt: string;
+  command: CommandReceipt;
+}
+
 export interface InstrumentDetail {
   instrumentId: number;
   name: string;
@@ -141,6 +167,7 @@ export interface InstrumentDetail {
   latestReadings: InstrumentReading[];
   openAlarms: Alarm[];
   members: InstrumentMember[];
+  latestSnapshots?: InstrumentSnapshotMeta[];
 }
 
 export interface InstrumentSnapshot {
@@ -260,6 +287,12 @@ export interface DesiredState {
   on?: boolean;
   color?: string;
   text?: string;
+  torch?: boolean;
+  reason?: string;
+  lang?: string;
+  clipId?: string;
+  mimeType?: string;
+  durationMs?: number;
 }
 
 export interface CommandCreate {

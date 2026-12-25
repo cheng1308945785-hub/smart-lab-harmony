@@ -24,10 +24,12 @@ import type {
   PhonePairingCodeResponse,
   RedeemPairingResponse,
   RegisterRequest,
+  SnapshotListResponse,
   TelemetryPoint,
   Threshold,
   ThresholdUpdate,
   User,
+  VoiceBroadcastResponse,
 } from '../types';
 
 export class HttpClientError extends Error {
@@ -109,7 +111,7 @@ async function rawHttp<T>(
         method,
         headers,
         connectTimeout: 8000,
-        readTimeout: 8000,
+        readTimeout: 10000,
         responseType: 'text',
       };
       if (body !== undefined) {
@@ -120,7 +122,7 @@ async function rawHttp<T>(
       rawData = res.data;
     } else {
       const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), 8000);
+      const timeout = window.setTimeout(() => controller.abort(), 10000);
       try {
         const res = await fetch(url, {
           method,
@@ -157,17 +159,62 @@ async function rawHttp<T>(
   return envelope;
 }
 
+async function fetchBinaryDataUrl(
+  path: string,
+  headers: Record<string, string>,
+  fallbackMime: string,
+): Promise<string> {
+  const url = endpoint(path);
+  if (Capacitor.isNativePlatform()) {
+    const res = await CapacitorHttp.request({
+      url,
+      method: 'GET',
+      headers,
+      connectTimeout: 8000,
+      readTimeout: 10000,
+      responseType: 'blob',
+    });
+    if (res.status < 200 || res.status >= 300) {
+      throw new HttpClientError({ code: `HTTP_${res.status}`, message: `媒体拉取失败 (${res.status})` }, res.status, '');
+    }
+    const contentType =
+      res.headers?.['content-type'] || res.headers?.['Content-Type'] || fallbackMime;
+    const base64 = typeof res.data === 'string' ? res.data.replace(/\s+/g, '') : '';
+    if (!base64) throw new Error('媒体内容为空');
+    return base64.startsWith('data:') ? base64 : `data:${contentType.split(';')[0]};base64,${base64}`;
+  }
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 10000);
+  try {
+    const res = await fetch(url, { method: 'GET', headers, signal: controller.signal });
+    if (!res.ok) {
+      throw new HttpClientError({ code: `HTTP_${res.status}`, message: `媒体拉取失败 (${res.status})` }, res.status, '');
+    }
+    const blob = await res.blob();
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('媒体解码失败'));
+      reader.readAsDataURL(blob);
+    });
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+function authHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {};
+  const token = getAccessToken();
+  if (token.length > 0) headers.Authorization = `Bearer ${token}`;
+  return headers;
+}
+
 function request<T>(
   path: string,
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   body?: unknown,
 ): Promise<ApiEnvelope<T>> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const token = getAccessToken();
-  if (token.length > 0) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-  return rawHttp<T>(path, method, headers, body, true, true);
+  return rawHttp<T>(path, method, { 'Content-Type': 'application/json', ...authHeaders() }, body, true, true);
 }
 
 function publicRequest<T>(path: string, method: 'POST', body?: unknown): Promise<ApiEnvelope<T>> {
@@ -230,6 +277,18 @@ export const postCommandResult = (
     deviceToken,
     payload,
   );
+export const postDeviceSnapshot = (
+  deviceId: string,
+  deviceToken: string,
+  payload: { imageBase64: string; trigger?: 'manual' | 'alarm' | 'preview'; alarmId?: number; capturedAt?: string },
+) =>
+  deviceRequest<unknown>(`/api/v1/devices/${encodeURIComponent(deviceId)}/snapshots`, 'POST', deviceToken, payload);
+export const fetchDeviceVoiceClip = (deviceId: string, deviceToken: string, clipId: string, fallbackMime = 'audio/webm') =>
+  fetchBinaryDataUrl(
+    `/api/v1/devices/${encodeURIComponent(deviceId)}/voice/${encodeURIComponent(clipId)}`,
+    { 'X-Device-Token': deviceToken },
+    fallbackMime,
+  );
 
 function buildQuery(params: Record<string, string | number | undefined>): string {
   const pairs: string[] = [];
@@ -247,7 +306,7 @@ export const register = (payload: RegisterRequest) => request<User>('/api/v1/aut
 export const logout = () => request<LogoutResult>('/api/v1/auth/logout', 'POST');
 export const me = () => request<User>('/api/v1/auth/me', 'GET');
 
-// Enterprise Instruments & Self-Service Pairing
+// Enterprise Instruments, Pairing & Media
 export const fetchInstruments = () => request<InstrumentSummary[]>('/api/v1/instruments', 'GET');
 export const createInstrument = (payload: { name: string; location?: string }) =>
   request<InstrumentSummary>('/api/v1/instruments', 'POST', payload);
@@ -284,6 +343,17 @@ export const removeInstrumentMember = (instrumentId: number, userId: number) =>
   );
 export const redeemPairingCode = (payload: { pairingCode: string; deviceName?: string }) =>
   publicRequest<RedeemPairingResponse>('/api/v1/pairing/redeem', 'POST', payload);
+
+export const fetchInstrumentSnapshots = (instrumentId: number, limit = 10) =>
+  request<SnapshotListResponse>(`/api/v1/instruments/${instrumentId}/snapshots${buildQuery({ limit })}`, 'GET');
+export const fetchSnapshotImageDataUrl = (instrumentId: number, snapshotId: number) =>
+  fetchBinaryDataUrl(`/api/v1/instruments/${instrumentId}/snapshots/${snapshotId}/image`, authHeaders(), 'image/jpeg');
+export const fetchPreviewImageDataUrl = (instrumentId: number) =>
+  fetchBinaryDataUrl(`/api/v1/instruments/${instrumentId}/snapshots/preview?t=${Date.now()}`, authHeaders(), 'image/jpeg');
+export const sendVoiceBroadcast = (
+  instrumentId: number,
+  payload: { audioBase64: string; mimeType: string; durationMs?: number },
+) => request<VoiceBroadcastResponse>(`/api/v1/instruments/${instrumentId}/voice`, 'POST', payload);
 
 // Tenant-isolated Device Endpoints
 export const fetchDevices = () => request<Device[]>('/api/v1/devices', 'GET');

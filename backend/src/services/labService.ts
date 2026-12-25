@@ -257,6 +257,7 @@ export async function ingestTelemetry(id: string, body: TelemetryInput, traceId:
        SET last_seen_at=?, status='online', boot_id=?, board_profile=?, updated_at=?
        WHERE device_id=?`, [received, body.bootId, body.boardProfile, received, id]);
     for (const x of body.readings) {
+      if (x.quality === 'invalid' || x.quality === 'warming') continue;
       const [ts] = await c.execute<mysql.RowDataPacket[]>(
         `SELECT *
          FROM thresholds
@@ -288,18 +289,23 @@ export async function ingestTelemetry(id: string, body: TelemetryInput, traceId:
              SET last_seen_at=?, occurrence_count=occurrence_count+1, trigger_value=?
              WHERE alarm_id=?`, [received, x.value, a.alarm_id]);
       } else if (outside) {
+        const debounceCount = Number(t.debounce_samples);
         const [recent] = await c.execute<mysql.RowDataPacket[]>(
-          `SELECT COUNT(*) n
-           FROM telemetry
-           WHERE device_id=?
-           AND sensor_key=?
-           AND received_at>=DATE_SUB(?, INTERVAL 5 MINUTE)
-           AND ((? IS NOT NULL
-           AND \`value\`<?) OR (? IS NOT NULL
-           AND \`value\`>?))`, [
-          id, x.sensorKey, received, t.low_value, t.low_value, t.high_value, t.high_value
-        ]);
-        if (Number(recent[0].n) >= Number(t.debounce_samples))
+          `SELECT \`value\` FROM telemetry
+           WHERE device_id=? AND sensor_key=? AND quality NOT IN ('invalid','warming')
+           ORDER BY received_at DESC, sample_id DESC LIMIT ${debounceCount}`,
+          [id, x.sensorKey]
+        );
+        const allViolating = recent.length === debounceCount && recent.every(row =>
+          (t.low_value !== null && Number(row.value) < Number(t.low_value)) ||
+          (t.high_value !== null && Number(row.value) > Number(t.high_value))
+        );
+        const [lastClosed] = await c.execute<mysql.RowDataPacket[]>(
+          `SELECT closed_at FROM alarms WHERE device_id=? AND sensor_key=? AND state='resolved'
+           ORDER BY closed_at DESC, alarm_id DESC LIMIT 1`, [id, x.sensorKey]);
+        const coolingDown = lastClosed[0]?.closed_at &&
+          Date.now() - new Date(lastClosed[0].closed_at).getTime() < Number(t.cooldown_seconds) * 1000;
+        if (allViolating && !coolingDown)
           await c.execute(
             `INSERT INTO alarms(device_id, sensor_key, sample_id, threshold_version, severity, state,
                trigger_value, message, opened_at, last_seen_at)
@@ -557,7 +563,7 @@ export async function pullPendingCommands(id: string, traceId: string) {
       `SELECT *
        FROM commands
        WHERE device_id=?
-       AND status='queued'
+       AND (status='queued' OR (status='sent' AND sent_at<=DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 3 SECOND)))
        AND expires_at>?
        ORDER BY created_at FOR UPDATE`, [id, now()]);
     for (const x of r)
@@ -578,19 +584,31 @@ export async function pullPendingCommands(id: string, traceId: string) {
 }
 
 export async function submitCommandResult(id: string, cmdId: string, b: CommandResult, traceId: string) {
-  const [r] = await pool.execute<mysql.RowDataPacket[]>('SELECT * FROM commands WHERE cmd_id=? AND device_id=?', [cmdId, id]);
-  if (!r[0])
-    throw new AppError(404, 'VALIDATION_ERROR', 'Command not found');
-  if (r[0].status === 'expired' || new Date(r[0].expires_at).getTime() <= Date.now()) {
-    await pool.execute('UPDATE commands SET status=\'expired\' WHERE cmd_id=?', [cmdId]);
-    throw new AppError(410, 'COMMAND_EXPIRED', 'Command has expired');
+  const c = await pool.getConnection();
+  try {
+    await c.beginTransaction();
+    const [r] = await c.execute<mysql.RowDataPacket[]>('SELECT * FROM commands WHERE cmd_id=? AND device_id=? FOR UPDATE', [cmdId, id]);
+    if (!r[0]) throw new AppError(404, 'VALIDATION_ERROR', 'Command not found');
+    if (['succeeded', 'failed', 'expired'].includes(String(r[0].status))) {
+      await c.commit();
+      return getCommandById(cmdId);
+    }
+    if (new Date(r[0].expires_at).getTime() <= Date.now()) {
+      await c.execute('UPDATE commands SET status=\'expired\' WHERE cmd_id=?', [cmdId]);
+      await c.commit();
+      throw new AppError(410, 'COMMAND_EXPIRED', 'Command has expired');
+    }
+    await c.execute(
+      `UPDATE commands
+       SET status=?, result_code=?, result_message=?, actual_state=?, completed_at=?
+       WHERE cmd_id=?`, [b.status, b.resultCode, b.resultMessage ?? null, JSON.stringify(b.actualState), now(), cmdId]);
+    await c.commit();
+  } catch (e) {
+    await c.rollback();
+    throw e;
+  } finally {
+    c.release();
   }
-  await pool.execute(
-    `UPDATE commands
-     SET status=?, result_code=?, result_message=?, actual_state=?, completed_at=?
-     WHERE cmd_id=?`, [
-    b.status, b.resultCode, b.resultMessage ?? null, JSON.stringify(b.actualState), now(), cmdId
-  ]);
   await event('COMMAND_RESULT', 'Command result received', traceId, 'device', id, id, { cmdId, status: b.status });
   return await getCommandById(cmdId);
 }
@@ -678,6 +696,16 @@ export async function sweepMaintenance() {
      SET status='expired'
      WHERE status IN ('queued', 'sent', 'acknowledged')
      AND expires_at<=UTC_TIMESTAMP(3)`);
+  if (mqttPublisher) {
+    const [queued] = await pool.execute<mysql.RowDataPacket[]>(
+      `SELECT c.*,d.device_id FROM commands c JOIN devices d ON d.device_id=c.device_id
+       WHERE c.status='queued' AND c.expires_at>UTC_TIMESTAMP(3) AND d.status='online' AND d.node_kind='hi3861'
+       ORDER BY c.created_at LIMIT 50`);
+    for (const x of queued) {
+      const command={cmdId:x.cmd_id,deviceId:x.device_id,actuatorKey:x.actuator_key,desiredState:json(x.desired_state),status:'queued',expiresAt:new Date(x.expires_at).toISOString()};
+      publishSafely(()=>mqttPublisher!.publishCommand(String(x.device_id),command));
+    }
+  }
 }
 
 export interface DailyTelemetry {

@@ -255,6 +255,10 @@ struct Index {
   @State tab: string = 'dashboard';
   @State audit: boolean = false;
   @State rulesFirst: boolean = false;
+  @State historySensor: string = '';
+  @State toastText: string = '';
+  @State toastTone: string = 'primary';
+  private toastTimer: number = -1;
   @State isLandscape: boolean = false;
   @State user: User | null = getUserProfile();
   @State refreshIntervalMs: number = getRefreshIntervalMs();
@@ -572,6 +576,24 @@ struct Index {
     return found !== undefined ? found.name : '未创建机床';
   }
 
+  private showToast(text: string, tone: string = 'primary'): void {
+    clearTimeout(this.toastTimer);
+    this.toastText = text;
+    this.toastTone = tone;
+    this.toastTimer = setTimeout(() => {
+      this.toastText = '';
+    }, 2400);
+  }
+
+  private openSensorHistory(sensorKey: string): void {
+    this.historySensor = sensorKey;
+    this.audit = false;
+    this.rulesFirst = false;
+    this.getUIContext().animateTo(SPRING_ANIM, () => {
+      this.tab = 'history';
+    });
+  }
+
   private onNavigateTab(key: string): void {
     this.audit = key === 'audit';
     this.rulesFirst = key === 'rules';
@@ -683,7 +705,9 @@ struct Index {
           onSetRefreshInterval: (ms: number) => { this.setRefreshInterval(ms); },
           onSetInstrumentOrder: (order: number[]) => { this.setOrder(order); },
           onNavigateTab: (key: string) => { this.onNavigateTab(key); },
+          onOpenSensorHistory: (sensorKey: string) => { this.openSensorHistory(sensorKey); },
           onOpenModal: (spec: ModalSpec, confirm: () => void) => { this.onOpenModal(spec, confirm); },
+          onToast: (text: string, tone: string) => { this.showToast(text, tone); },
           onInstrumentCreated: (inst: InstrumentSummary) => { this.handleInstrumentCreated(inst); }
         })
       }.width('100%').height('100%').transition(tabPageTransition())
@@ -703,7 +727,8 @@ struct Index {
           instrumentName: this.currentInstrumentName(),
           detail: this.currentSnapshot.detail,
           rulesFirst: this.rulesFirst,
-          onUpdate: () => { this.fullPoll(); }
+          onUpdate: () => { this.fullPoll(); },
+          onOpenModal: (spec: ModalSpec, confirm: () => void) => { this.onOpenModal(spec, confirm); }
         })
       }.width('100%').height('100%').transition(tabPageTransition())
     } else if (this.tab === 'history') {
@@ -712,7 +737,9 @@ struct Index {
           instrumentId: this.selectedInstrumentId,
           instrumentName: this.currentInstrumentName(),
           detail: this.currentSnapshot.detail,
-          audit: this.audit
+          audit: this.audit,
+          initialSensor: this.historySensor,
+          onOpenModal: (spec: ModalSpec, confirm: () => void) => { this.onOpenModal(spec, confirm); }
         })
       }.width('100%').height('100%').transition(tabPageTransition())
     } else if (this.tab === 'account') {
@@ -776,6 +803,16 @@ struct Index {
             }
           }.layoutWeight(1).height('100%')
         }.width('100%').height('100%').transition(sceneTransition())
+      }
+      if (this.toastText.length > 0) {
+        Row({ space: 8 }) {
+          Row().width(8).height(8).borderRadius(4)
+            .backgroundColor(this.toastTone === 'safe' ? '#34D399' : (this.toastTone === 'critical' ? '#FB7185' : (this.toastTone === 'warn' ? '#FBBF24' : '#60A5FA')))
+          Text(this.toastText).fontSize(13).fontWeight(FontWeight.Medium).fontColor('#F8FAFC').maxLines(2)
+        }.constraintSize({ maxWidth: 440 }).margin({ top: 14 })
+          .padding({ left: 16, right: 16, top: 10, bottom: 10 }).borderRadius(THEME.pill)
+          .backgroundColor('#EB0F172A').shadow(THEME.shadow)
+          .transition(bannerSlideTransition())
       }
       if (this.networkOffline) {
         this.offlineBanner()

@@ -5,6 +5,8 @@ import { authenticate as auth, authRateLimit, signToken, verifyDeviceToken } fro
 import * as lab from '../services/labService.js';
 import * as instruments from '../services/instrumentService.js';
 import { getStorageStats } from '../services/retentionService.js';
+import * as media from '../services/mediaService.js';
+import { pool } from '../db/pool.js';
 
 const router = Router();
 type ApiRequest = Request<Record<string, string>>;
@@ -27,6 +29,34 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
 }
 
 const deviceAuth = async (req: ApiRequest) => verifyDeviceToken(req.params.deviceId, req.header('x-device-token'));
+
+router.post('/devices/:deviceId/snapshots', async (req, res, next) => {
+  try {
+    await deviceAuth(req);
+    const body = parse(z.object({ imageBase64: z.string(), trigger: z.enum(['manual','alarm','preview']).optional(), alarmId: posInt.optional(), capturedAt: z.string().datetime().optional() }), req.body);
+    const [rows] = await pool.execute<any[]>('SELECT instrument_id FROM devices WHERE device_id=?', [req.params.deviceId]);
+    if (!rows[0]?.instrument_id) throw new AppError(403,'FORBIDDEN','Device is not bound to an instrument');
+    sendOk(res, 201, await media.saveSnapshot(req.params.deviceId, Number(rows[0].instrument_id), body));
+  } catch(e) { next(e); }
+});
+
+router.get('/instruments/:instrumentId/snapshots', auth, wrap(async req => {
+  const instrumentId=parse(posInt,req.params.instrumentId); await instruments.assertInstrumentRole(req.user!.userId,instrumentId,'viewer');
+  const q=parse(z.object({limit:z.coerce.number().int().min(1).max(20).default(20)}),req.query); return media.listSnapshots(instrumentId,q.limit);
+}));
+router.get('/instruments/:instrumentId/snapshots/preview', auth, async(req,res,next)=>{ try { const instrumentId=parse(posInt,req.params.instrumentId); await instruments.assertInstrumentRole(req.user!.userId,instrumentId,'viewer'); res.setHeader('Content-Type','image/jpeg');res.setHeader('Cache-Control','no-store');res.send(media.getPreview(instrumentId)); } catch(e){next(e);} });
+router.get('/instruments/:instrumentId/snapshots/:snapshotId/image', auth, async(req,res,next)=>{ try { const instrumentId=parse(posInt,req.params.instrumentId); await instruments.assertInstrumentRole(req.user!.userId,instrumentId,'viewer'); const image=await media.getSnapshotImage(instrumentId,parse(posInt,req.params.snapshotId));res.setHeader('Content-Type','image/jpeg');res.setHeader('Cache-Control','private, max-age=300');res.send(image); } catch(e){next(e);} });
+
+router.post('/instruments/:instrumentId/voice', auth, wrap(async req=>{
+  const instrumentId=parse(posInt,req.params.instrumentId); await instruments.assertInstrumentRole(req.user!.userId,instrumentId,'operator');
+  const body=parse(z.object({audioBase64:z.string(),mimeType:z.string(),durationMs:z.number().int().positive().optional()}),req.body);
+  const [rows]=await pool.execute<any[]>('SELECT device_id,status FROM devices WHERE instrument_id=? AND node_kind=\'phone\' LIMIT 1',[instrumentId]);
+  if(!rows[0]) throw new AppError(409,'DEVICE_OFFLINE','No phone node is bound to this instrument'); if(rows[0].status!=='online') throw new AppError(409,'DEVICE_OFFLINE','Phone node is offline');
+  const clip=media.storeVoice(instrumentId,body.audioBase64,body.mimeType,body.durationMs);
+  const command=await lab.createCommand(String(rows[0].device_id),{actuatorKey:'voice_play',desiredState:{clipId:clip.clipId,mimeType:clip.mimeType,durationMs:body.durationMs},ttlSec:300},req.user!.userId,req.traceId);
+  return {...clip,command};
+},201));
+router.get('/devices/:deviceId/voice/:clipId', async(req,res,next)=>{ try { await deviceAuth(req as ApiRequest); const [rows]=await pool.execute<any[]>('SELECT instrument_id FROM devices WHERE device_id=?',[req.params.deviceId]); if(!rows[0]?.instrument_id) throw new AppError(403,'FORBIDDEN','Device is not bound to an instrument'); const clip=media.getVoice(Number(rows[0].instrument_id),req.params.clipId);res.setHeader('Content-Type',clip.mimeType);res.send(clip.buffer); }catch(e){next(e);} });
 
 router.get('/health', wrap(async () => ({ ...await lab.health(), storage: await getStorageStats() })));
 
@@ -246,10 +276,13 @@ router.post('/alarms/:alarmId/ack', auth, wrap(async req => {
 router.post('/devices/:deviceId/commands', auth, wrap(async req => {
   const deviceId = parse(id, req.params.deviceId);
   await instruments.assertDeviceRole(req.user!.userId, deviceId, 'operator');
-  const body = parse(z.object({
-    actuatorKey: z.string().min(1).max(32),
-    desiredState: obj,
-    ttlSec: z.number().int().min(1).max(3600)
+  const base = z.object({ actuatorKey: z.string().min(1).max(32), desiredState: obj, ttlSec: z.number().int().min(1).max(3600) });
+  const body = parse(base.superRefine((v, ctx) => {
+    const s=v.desiredState;
+    if(v.actuatorKey==='camera_snap') { if(s.reason!==undefined && (typeof s.reason!=='string'||s.reason.length>120)) ctx.addIssue({code:'custom',message:'Invalid reason'}); }
+    if(v.actuatorKey==='voice_tts') { if(typeof s.text!=='string'||s.text.length<1||s.text.length>160) ctx.addIssue({code:'custom',message:'Invalid text'}); if(s.lang!==undefined&&(typeof s.lang!=='string'||s.lang.length>16)) ctx.addIssue({code:'custom',message:'Invalid lang'}); }
+    if(v.actuatorKey==='voice_play' && (typeof s.clipId!=='string'||s.clipId.length<1||s.clipId.length>64)) ctx.addIssue({code:'custom',message:'Invalid clipId'});
+    if(v.actuatorKey==='alarm_strobe' && s.torch!==undefined&&typeof s.torch!=='boolean') ctx.addIssue({code:'custom',message:'Invalid torch'});
   }), req.body);
   return lab.createCommand(deviceId, body, req.user!.userId, req.traceId);
 }, 201));

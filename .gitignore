@@ -82,3 +82,5 @@ hardware/dist/*.bin
 Thumbs.db
 *.log
 *.tmp
+
+backend/uploads/

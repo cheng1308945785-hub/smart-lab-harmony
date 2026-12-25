@@ -14,6 +14,7 @@
 
 static unsigned short next_packet_id = 1;
 static cmd_dedup_t command_dedup;
+static int command_dedup_ready = 0;
 static unsigned char g_mqtt_packet[SL_MQTT_BUFFER];
 static unsigned char g_mqtt_rx[SL_MQTT_BUFFER];
 
@@ -138,15 +139,23 @@ static int publish_command_result(int fd, const cJSON *command, int duplicate)
     int succeeded = 0;
     char topic[160];
     if (!result || !cJSON_IsString(cmd_id)) { cJSON_Delete(result); return -1; }
-    if (!duplicate && cJSON_IsString(key)) {
+    if (duplicate) {
+        if (cJSON_IsString(key)) {
+            osMutexAcquire(g_sl.mutex, osWaitForever);
+            actual = sl_board_actual(key->valuestring);
+            osMutexRelease(g_sl.mutex);
+        }
+        succeeded = 1;
+        code = "DUPLICATE_IGNORED";
+    } else if (cJSON_IsString(key)) {
         osMutexAcquire(g_sl.mutex, osWaitForever);
         succeeded = sl_board_command(key->valuestring, desired, &actual, &code) == 0;
         osMutexRelease(g_sl.mutex);
     }
     cJSON_AddStringToObject(result, "cmdId", cmd_id->valuestring);
     cJSON_AddStringToObject(result, "status", succeeded ? "succeeded" : "failed");
-    cJSON_AddStringToObject(result, "resultCode", duplicate ? "DUPLICATE_COMMAND" : code);
-    cJSON_AddStringToObject(result, "resultMessage", succeeded ? "command applied" : code);
+    cJSON_AddStringToObject(result, "resultCode", code);
+    cJSON_AddStringToObject(result, "resultMessage", duplicate ? "duplicate command ignored" : (succeeded ? "command applied" : code));
     if (!actual) actual = cJSON_CreateObject();
     cJSON_AddItemToObject(result, "actualState", actual);
     snprintf(topic, sizeof(topic), "lab/v1/devices/%s/command-results", g_config.device_id);
@@ -214,9 +223,15 @@ static int mqtt_connect_socket(void)
     hints.ai_socktype = SOCK_STREAM;
     if (getaddrinfo(g_config.mqtt_host, g_config.mqtt_port, &hints, &result) != 0) return -1;
     for (entry = result; entry; entry = entry->ai_next) {
+        struct timeval io_timeout = { 5, 0 };
         fd = socket(entry->ai_family, entry->ai_socktype, entry->ai_protocol);
-        if (fd >= 0 && connect(fd, entry->ai_addr, entry->ai_addrlen) == 0) break;
-        if (fd >= 0) { closesocket(fd); fd = -1; }
+        if (fd >= 0) {
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &io_timeout, sizeof(io_timeout));
+            setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &io_timeout, sizeof(io_timeout));
+            if (connect(fd, entry->ai_addr, entry->ai_addrlen) == 0) break;
+            closesocket(fd);
+            fd = -1;
+        }
     }
     freeaddrinfo(result);
     return fd;
@@ -255,10 +270,15 @@ static int mqtt_handshake(int fd)
 
 void sl_mqtt_run(void)
 {
-    uint32_t next_telemetry, last_ping = sl_millis();
+    uint32_t next_telemetry, last_telemetry = 0, last_ping = sl_millis();
+    float last_v0 = -999.0f, last_v2 = -999.0f;
+    int last_alarm = -1;
     int fd;
     unsigned char *packet = g_mqtt_rx;
-    cmd_dedup_init(&command_dedup);
+    if (!command_dedup_ready) {
+        cmd_dedup_init(&command_dedup);
+        command_dedup_ready = 1;
+    }
     fd = mqtt_connect_socket();
     if (fd < 0 || mqtt_handshake(fd)) {
         if (fd >= 0) closesocket(fd);
@@ -274,13 +294,32 @@ void sl_mqtt_run(void)
         uint32_t now = sl_millis();
         struct timeval timeout = { 0, 200000 };
         fd_set readfds;
-        int ready;
-        if ((int32_t)(now - next_telemetry) >= 0) {
+        int ready, cov_burst = 0;
+        float cur_v0, cur_v2;
+        int cur_alarm;
+        osMutexAcquire(g_sl.mutex, osWaitForever);
+        cur_v0 = g_sl.readings[0].value;
+        cur_v2 = g_sl.readings[2].value;
+        cur_alarm = g_sl.alarm;
+        osMutexRelease(g_sl.mutex);
+        if (last_alarm >= 0 && (uint32_t)(now - last_telemetry) >= 1500U) {
+            float d0 = cur_v0 - last_v0; if (d0 < 0.0f) d0 = -d0;
+            float d2 = cur_v2 - last_v2; if (d2 < 0.0f) d2 = -d2;
+#ifdef SMARTLAB_NODE_ENV
+            if (cur_alarm != last_alarm || d0 >= 0.6f || d2 >= 35.0f) cov_burst = 1;
+#else
+            if (cur_alarm != last_alarm || d0 >= 60.0f) cov_burst = 1;
+#endif
+        }
+        if ((int32_t)(now - next_telemetry) >= 0 || cov_burst) {
             cJSON *telemetry = telemetry_payload();
             char topic[160];
             snprintf(topic, sizeof(topic), "lab/v1/devices/%s/telemetry", g_config.device_id);
             if (!telemetry || mqtt_publish_json(fd, topic, telemetry, 1, 0)) { cJSON_Delete(telemetry); break; }
-            cJSON_Delete(telemetry); next_telemetry = now + SL_TELEMETRY_MS;
+            cJSON_Delete(telemetry);
+            last_v0 = cur_v0; last_v2 = cur_v2; last_alarm = cur_alarm;
+            last_telemetry = now;
+            next_telemetry = now + SL_TELEMETRY_MS;
         }
         if ((uint32_t)(now - last_ping) >= 15000U) {
             int n = MQTTSerialize_pingreq(packet, SL_MQTT_BUFFER);

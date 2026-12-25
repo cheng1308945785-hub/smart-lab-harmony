@@ -136,6 +136,17 @@
   - **鸿蒙平板原生 2×4 桌面服务卡片（`FormExtensionAbility` + `InstrumentCard.ets`）**：在 `module.json5` 注册 `EntryFormAbility` 与 `form_config.json`，主应用轮询时通过 `formProvider.updateForm` 实时推送选中机床的温湿度/震动/噪音/告警状态至桌面卡片，点击卡片经 `EntryAbility` 路由直达概览或告警页。
   - **双端精修界面 + 真 CSV 导出 + 告警详情弹层 + 手机节点断网续传队列**：双端传感器卡升级微进度量程条与等宽防抖读数、大气渐变状态横幅、告警点击弹层（展示触发值 vs 生效阈值区间 + 一键 Ack）、真 CSV 导出（鸿蒙 `CoreFileKit` 落盘沙箱 + `pasteboard` 一键复制；安卓 Blob 下载 + 预览复制）；安卓 `SensorNodeView` 新增 50 条 `localStorage` 断网缓存队列，联网后按原 `sampleId` 自动补传（幂等兼容 `409 DUPLICATE_SAMPLE`）。
   - **全端构建与签名验证**：后端 `tsc` + 10/10 真库测试全绿；安卓 `tsc + vite build + cap sync android` + GitHub Actions 云端 APK 全绿；鸿蒙 `hvigorw assembleHap` **0 报错 0 警告**产出最新已签名 `.hap`。
+- [x] **★ 通宵全三阶段企业级加固、旗舰交互重构与多模态外设合龙（2026-12-26 落地，v2.2 封板）**：
+  - **后端 v2.2 正确性与多模态中台（Codex `run` + 13/13 真 MySQL/TCP MQTT 集成测试全绿 + 独立盲审 `NO P0/P1 FINDINGS`）**：
+    - ① 告警引擎加固：过滤 `invalid`/`warming` 读数、严格连续 N 次防抖、落地 `cooldownSeconds` 冷却防刷屏；
+    - ② 指令生命周期闭环：`submitCommandResult` 行锁 `FOR UPDATE` 保证终态指令不可覆写；`pullPendingCommands` 3 秒未回执自动重投并下发 `expiresAt`；MQTT 重连自动下发全量最新阈值与控制模式 + 在途排队指令定时重试 + 入站 MQTT Zod 严格校验；
+    - ③ 容量扩容：`TELEMETRY_MAX_ROWS` 默认升至 `200,000`（双节点 5s/2.5s 满载约保留 ~40 小时全量原始明细）、`EVENT_LOG_MAX_ROWS` 升至 `50,000`；
+    - ④ 媒体与声光接口（`mediaService.ts` + `instrument_snapshots` 表）：新增 `camera_snap`、`voice_tts`、`voice_play` 与 `alarm_strobe.torch`；JPEG 魔数+300KB 有界磁盘滚动（单仪器 50 张/全局 100 张，不入库 BLOB）、15s TTL 内存 1fps 预览帧、250KB 内存环形短语音对讲缓冲，全链路严格仪器 RBAC 隔离。
+  - **Hi3861 固件加固（WSL2 双 `.bin` 已重编并同步至桌面烧录目录）**：`mqtt.c` 补齐 5 秒 Socket 读写超时防网络死锁掩盖看门狗、跨重连保留 `cmd_dedup` 去重缓存且重复指令不覆写终态、新增 **COV 突变秒推**（温度跳 ≥0.6℃ / 烟雾跳 ≥35 / 告警态变更 1.5s 内插队上报）。
+  - **安卓端 & 鸿蒙端 1:1 Apple/Google 旗舰值班重构 + 全功能 `?` 问号解释 + 物理外设整活**：
+    - 首屏大瘦身：低频配对/解绑收进「⚙ 硬件管理」弹窗，首屏专注**诚实四态健康横幅**（绿/琥珀部分失联或读数陈旧/红告警/灰离线，杜绝假绿灯）、快捷操作栏（`📸 抓拍现场`、`👁 1fps 看护`、`🎙 对讲 / 🗣️ 喊话`、`🚨 应急声光`）、可点击 5 维卡片（点任意卡直达该传感器真实时间戳曲线）与顶部浮动 Toast；
+    - 安卓 `MainActivity.java` 新增原生 `SmartLabNative` 桥接：**🔦 后置 LED 闪光灯物理爆闪**（`CameraManager.setTorchMode`）+ **🗣️ 原生中文 `TextToSpeech` 语音广播**；`SensorNodeView.tsx` 修净断网续传队列竞态与重叠上传、新增 COV 突变秒推、告警自动抓拍、60s 自动停 1fps 看护、语音播报自动静音麦克风防啸叫及电池状态胶囊；
+    - 双端 `TrendChart` 升级为**真实时间戳比例横轴 + 掉线断档虚线识别**，手机噪音诚实标注「相对声压估算（未标定）」；全局补齐 `?` 圆形解释按钮弹窗。
 - [ ] **下一步接力任务清单**：
   1. **重启本机后端 & 插线安装最新鸿蒙 `.hap` / 下载最新云端 `SmartLab-Android.apk`**：执行 `stop-all.cmd` → `start-all.cmd` 让线上后端跑起 v2.0 迁移；插上 MatePad 11.5 S 执行 `hdc install -r`；在备用手机实测「主控端生成 6 位配对码 → 备用手机输入一键入网 → 同屏看 Hi3861 温湿度 + 手机震动噪音 + 远程声光警示」。
   2. **验收留证与保底素材**：跑全流程演示路径（含同学新建账号验证跨账号隔离与共享协作）、录制 2 分钟一镜到底实物录像、导出答辩保底 SQL 快照。

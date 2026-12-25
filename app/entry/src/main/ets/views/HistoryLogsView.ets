@@ -2,6 +2,8 @@
 import { fetchHistory, fetchDailyTelemetry, fetchEvents, HttpClientError } from '../services/HttpClient';
 import { formatBeijingTime } from '../common/config';
 import { THEME, Chip, sensorName, qualityLabel } from '../common/theme';
+import { HelpTip } from '../components/HelpTip';
+import { ModalRequest } from '../components/SmartModal';
 import { TrendChartCanvas } from '../components/TrendChartCanvas';
 
 interface StatCell {
@@ -18,6 +20,8 @@ export struct HistoryLogsView {
   @Prop instrumentName: string = '';
   @Prop @Watch('contextChanged') detail: InstrumentDetail | null = null;
   @Prop @Watch('auditPropChanged') audit: boolean = false;
+  @Prop @Watch('initialSensorChanged') initialSensor: string = '';
+  onOpenModal: ModalRequest = () => {};
   @State tab: string = 'sensor';
   @State sensor: string = 'temp';
   @State points: TelemetryPoint[] = [];
@@ -30,7 +34,18 @@ export struct HistoryLogsView {
 
   aboutToAppear(): void {
     this.tab = this.audit ? 'events' : 'sensor';
+    if (this.initialSensor.length > 0 && SENSOR_KEYS.includes(this.initialSensor)) {
+      this.sensor = this.initialSensor;
+    }
     this.load(true);
+  }
+
+  initialSensorChanged(): void {
+    if (this.initialSensor.length > 0 && SENSOR_KEYS.includes(this.initialSensor)) {
+      this.sensor = this.initialSensor;
+      this.tab = 'sensor';
+      this.load(true);
+    }
   }
 
   contextChanged(): void {
@@ -166,8 +181,15 @@ export struct HistoryLogsView {
       Column({ space: 16 }) {
         Row({ space: 12 }) {
           Column({ space: 4 }) {
-            Text('趋势与审计').fontSize(27).fontWeight(FontWeight.Bold).fontColor(THEME.ink);
-            Text(`${this.instrumentName || '未选择仪器'} · 节点 ${this.targetDeviceId() || '未绑定'} · MySQL 8.0 热表 + 冷日聚合`)
+            Row({ space: 8 }) {
+              Text('趋势与审计').fontSize(27).fontWeight(FontWeight.Bold).fontColor(THEME.ink);
+              HelpTip({
+                title: '真实时间戳曲线与冷热分层',
+                body: '• 实时曲线严格按采样真实毫秒时间戳比例绘制横轴，设备中途断线会如实断开并用虚线标出断档；\n• 热表默认最多保留 20 万行高频明细（超 7 天或超上限自动 500 行分批原子加权折叠进 daily_telemetry 冷表）；\n• 「冷数据日趋势」单快照无缝合并冷归档与当日热数据。',
+                onOpenModal: this.onOpenModal
+              });
+            }.alignItems(VerticalAlign.Center);
+            Text(`${this.instrumentName || '未选择仪器'} · 节点 ${this.targetDeviceId() || '未绑定'} · MySQL 8.0 20万行热表 + 冷日聚合`)
               .fontSize(13).fontColor(THEME.secondary);
           }.alignItems(HorizontalAlign.Start).layoutWeight(1);
 
@@ -237,7 +259,7 @@ export struct HistoryLogsView {
         } else if (this.tab === 'daily') {
           Column({ space: 16 }) {
             this.sensorFilterPills();
-            Text('热表超过 7 天或 5 万行时自动原子折算入 daily_telemetry 冷表，此处展示冷热精准加权日统计。')
+            Text('热表超过 7 天或 20 万行时自动原子折算入 daily_telemetry 冷表，此处展示冷热精准加权日统计。')
               .fontSize(13).fontColor(THEME.secondary).width('100%');
             GridRow({ columns: { sm: 2, lg: 4 }, gutter: 12 }) {
               ForEach(this.dailyStats(), (item: StatCell) => {

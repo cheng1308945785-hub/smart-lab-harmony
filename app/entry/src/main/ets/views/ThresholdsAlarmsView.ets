@@ -2,6 +2,8 @@ import { Threshold, ThresholdUpdate, Alarm, InstrumentDetail, InstrumentNode } f
 import { fetchThresholds, updateThreshold, fetchAlarms, ackAlarm, HttpClientError } from '../services/HttpClient';
 import { formatBeijingTime } from '../common/config';
 import { THEME, Chip, sensorName, nodeKindLabel, roleLabel } from '../common/theme';
+import { HelpTip } from '../components/HelpTip';
+import { ModalRequest } from '../components/SmartModal';
 import { modalBackdropTransition, modalCardTransition } from '../common/motion';
 
 interface BoundThreshold {
@@ -17,6 +19,7 @@ export struct ThresholdsAlarmsView {
   @Prop @Watch('contextChanged') detail: InstrumentDetail | null = null;
   @Prop rulesFirst: boolean = false;
   onUpdate: () => void = () => {};
+  onOpenModal: ModalRequest = () => {};
   @State thresholds: BoundThreshold[] = [];
   @State alarms: Alarm[] = [];
   @State filter: string = 'all';
@@ -365,7 +368,14 @@ export struct ThresholdsAlarmsView {
         Column({ space: 16 }) {
           Row() {
             Column({ space: 5 }) {
-              Text('告警中心').fontSize(27).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+              Row({ space: 8 }) {
+                Text('告警中心').fontSize(27).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+                HelpTip({
+                  title: '连续防抖、回差与冷却规则',
+                  body: '• 连续防抖：仅当最近连续 N 次有效读数全部超限时才触发告警，自动过滤预热/无效采样与偶发毛刺；\n• 回差恢复：读数须回落至「上限 - 回差」以下才自动恢复，防止边界来回抖动；\n• 冷却防刷屏：告警恢复后冷却期内不重复开启同类告警；\n• 每次保存版本号递增，设备重连时中台自动下发最新规则。',
+                  onOpenModal: this.onOpenModal
+                })
+              }.alignItems(VerticalAlign.Center)
               Text(`${this.instrumentName || '未选择仪器'}  ·  ${roleLabel(this.detail?.myRole ?? 'viewer')}  ·  北京时间`)
                 .fontSize(13).fontColor(THEME.secondary)
             }.layoutWeight(1).alignItems(HorizontalAlign.Start)

@@ -18,7 +18,21 @@ export interface InstrumentSummary { instrumentId: number; name: string; locatio
 export interface LatestTelemetry { sensorKey: string; value: number; unit: string; rawValue: number | null; quality: string; sampledAt: string | null; receivedAt: string; }
 export interface InstrumentReading { sensorKey: string; value: number; unit: string; rawValue: number | null; quality: string; sampledAt: string | null; receivedAt: string; deviceId: string; nodeKind: string | null; }
 export interface InstrumentMember { userId: number; username: string; displayName: string; role: string; createdAt: string; }
-export interface InstrumentDetail { instrumentId: number; name: string; location: string; ownerUserId: number; myRole: string; createdAt: string; updatedAt: string; overallStatus: string; openAlarmCount: number; nodes: InstrumentNode[]; latestReadings: InstrumentReading[]; openAlarms: Alarm[]; members: InstrumentMember[]; }
+export interface InstrumentSnapshotMeta {
+  snapshotId: number;
+  instrumentId: number;
+  deviceId: string;
+  alarmId: number | null;
+  triggerType: string;
+  sizeBytes: number;
+  capturedAt: string;
+}
+export interface SnapshotListResponse {
+  snapshots: InstrumentSnapshotMeta[];
+  previewAvailable: boolean;
+  previewCapturedAt: string | null;
+}
+export interface InstrumentDetail { instrumentId: number; name: string; location: string; ownerUserId: number; myRole: string; createdAt: string; updatedAt: string; overallStatus: string; openAlarmCount: number; nodes: InstrumentNode[]; latestReadings: InstrumentReading[]; openAlarms: Alarm[]; members: InstrumentMember[]; latestSnapshots?: InstrumentSnapshotMeta[]; }
 export interface InstrumentCreateRequest { name: string; location?: string; }
 export interface InstrumentUpdateRequest { name?: string; location?: string; }
 export interface InstrumentExportStats { telemetryCount: number; dailyCount: number; alarmCount: number; }
@@ -48,7 +62,7 @@ export interface DailyTelemetry { day: string; deviceId: string; sensorKey: stri
 export interface Threshold { sensorKey: string; lowValue: number | null; highValue: number | null; hysteresis: number; debounceSamples: number; cooldownSeconds: number; enabled: boolean; version: number; updatedAt: string; }
 export interface ThresholdUpdate { lowValue: number | null; highValue: number | null; hysteresis: number; debounceSamples: number; cooldownSeconds: number; enabled: boolean; }
 export interface Alarm { alarmId: number; deviceId: string; sensorKey: string; sampleId: string; thresholdVersion: number; severity: string; state: string; triggerValue: number; thresholdLow?: number | null; thresholdHigh?: number | null; nodeKind?: string | null; deviceName?: string | null; message: string; openedAt: string; lastSeenAt: string; closedAt: string | null; occurrenceCount: number; }
-export interface DesiredState { on?: boolean; color?: string; text?: string; }
+export interface DesiredState { on?: boolean; color?: string; text?: string; torch?: boolean; reason?: string; lang?: string; clipId?: string; }
 export interface CommandCreate { actuatorKey: string; desiredState: DesiredState; ttlSec: number; }
 export interface CommandReceipt { cmdId: string; deviceId: string; actuatorKey: string; desiredState: DesiredState; status: string; createdAt: string; expiresAt: string; }
 export interface CommandDetail extends CommandReceipt { sentAt: string | null; completedAt: string | null; resultCode: string | null; resultMessage: string | null; actualState: Record<string, Object> | null; }

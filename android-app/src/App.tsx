@@ -20,6 +20,7 @@ import {
   setUnauthorizedHandler,
 } from './services/httpClient';
 import { BrandMark, Chip, NAV_TABS, NavIcon } from './components/Icons';
+import { ToastBanner } from './components/HelpTip';
 import { SmartModal } from './components/SmartModal';
 import { LoginView } from './views/LoginView';
 import { DashboardView } from './views/DashboardView';
@@ -33,6 +34,7 @@ import type {
   InstrumentSummary,
   ModalSpec,
   TabKey,
+  ToastTone,
   User,
 } from './types';
 
@@ -43,6 +45,9 @@ export default function App() {
   const [tab, setTab] = useState<TabKey>('dashboard');
   const [audit, setAudit] = useState(false);
   const [rulesFirst, setRulesFirst] = useState(false);
+  const [historySensor, setHistorySensor] = useState<string>('temp');
+  const [toast, setToast] = useState<{ text: string; tone: ToastTone } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   const [instruments, setInstruments] = useState<InstrumentSummary[]>([]);
   const [instrumentsLoaded, setInstrumentsLoaded] = useState(false);
@@ -347,6 +352,18 @@ export default function App() {
     if (confirmed) action();
   }, []);
 
+  const showToast = useCallback((text: string, tone: ToastTone = 'primary') => {
+    setToast({ text, tone });
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2400);
+  }, []);
+
+  const openSensorHistory = useCallback((sensorKey: string) => {
+    setHistorySensor(sensorKey);
+    setAudit(false);
+    setTab('history');
+  }, []);
+
   const navigateTab = useCallback((key: string) => {
     const isAudit = key === 'audit';
     const isRules = key === 'rules';
@@ -487,7 +504,9 @@ export default function App() {
                     onSetInstrumentOrder={updateInstrumentOrder}
                     onRefresh={() => void pollAll()}
                     onNavigateTab={navigateTab}
+                    onOpenSensorHistory={openSensorHistory}
                     onOpenModal={openModal}
+                    onToast={showToast}
                     onInstrumentCreated={handleInstrumentCreated}
                   />
                 )}
@@ -506,6 +525,7 @@ export default function App() {
                     detail={currentSnapshot?.detail}
                     rulesFirst={rulesFirst}
                     onUpdate={() => void pollAll()}
+                    onOpenModal={openModal}
                   />
                 )}
                 {tab === 'history' && (
@@ -513,6 +533,8 @@ export default function App() {
                     instrument={currentInstrument}
                     detail={currentSnapshot?.detail}
                     audit={audit}
+                    initialSensor={historySensor}
+                    onOpenModal={openModal}
                   />
                 )}
                 {tab === 'account' && (
@@ -575,6 +597,8 @@ export default function App() {
           </button>
         </div>
       )}
+
+      <ToastBanner toast={toast} />
 
       {activeModal && (
         <SmartModal

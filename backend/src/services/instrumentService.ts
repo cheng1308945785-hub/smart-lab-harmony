@@ -4,6 +4,7 @@ import { pool, toUtcMysqlDateTime } from '../db/pool.js';
 import { AppError } from '../middleware/envelope.js';
 import { env } from '../config/env.js';
 import { disconnectMqttDevice, recordEvent, queryDailyTelemetry } from './labService.js';
+import * as mediaService from './mediaService.js';
 
 export type InstrumentRole = 'viewer' | 'operator' | 'owner';
 export type NodeKind = 'hi3861' | 'phone';
@@ -453,6 +454,7 @@ export async function getInstrumentDetail(userId: number, instrumentId: number) 
     openAlarmCount: openAlarms.length,
     nodes,
     latestReadings,
+    latestSnapshots: (await mediaService.listSnapshots(instrumentId, 5)).snapshots,
     openAlarms,
     members
   };

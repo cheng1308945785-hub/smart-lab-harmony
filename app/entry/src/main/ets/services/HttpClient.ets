@@ -1,4 +1,5 @@
 import { http } from '@kit.NetworkKit';
+import { util } from '@kit.ArkTS';
 import { getAccessToken, getServerUrl, getBundledCaPath, clearAuth } from '../common/config';
 import {
   ApiEnvelope,
@@ -33,7 +34,8 @@ import {
   CommandCreate,
   CommandReceipt,
   CommandDetail,
-  EventLog
+  EventLog,
+  SnapshotListResponse
 } from '../models/types';
 
 export class HttpClientError extends Error {
@@ -188,3 +190,60 @@ export async function ackAlarm(alarmId: number): Promise<ApiEnvelope<AckResult>>
 export async function createCommand(deviceId: string, payload: CommandCreate): Promise<ApiEnvelope<CommandReceipt>> { return request<CommandReceipt>(`/api/v1/devices/${encodeURIComponent(deviceId)}/commands`, http.RequestMethod.POST, payload as Object); }
 export async function fetchCommand(cmdId: string): Promise<ApiEnvelope<CommandDetail>> { return request<CommandDetail>(`/api/v1/commands/${encodeURIComponent(cmdId)}`, http.RequestMethod.GET); }
 export async function fetchEvents(deviceId?: string, limit: number = 50): Promise<ApiEnvelope<EventLog[]>> { return request<EventLog[]>(`/api/v1/events${query({ deviceId, limit })}`, http.RequestMethod.GET); }
+
+export async function fetchInstrumentSnapshots(instrumentId: number, limit: number = 10): Promise<ApiEnvelope<SnapshotListResponse>> {
+  return request<SnapshotListResponse>(`/api/v1/instruments/${instrumentId}/snapshots?limit=${limit}`, http.RequestMethod.GET);
+}
+
+async function fetchBinaryDataUrl(path: string, fallbackMime: string): Promise<string> {
+  const requestObject: http.HttpRequest = http.createHttp();
+  try {
+    const headers: RequestHeaders = { 'Content-Type': 'application/octet-stream' };
+    const token: string = getAccessToken();
+    if (token.length > 0) headers.Authorization = `Bearer ${token}`;
+    const url: string = endpoint(path);
+    const options: http.HttpRequestOptions = {
+      method: http.RequestMethod.GET,
+      connectTimeout: 8000,
+      readTimeout: 10000,
+      expectDataType: http.HttpDataType.ARRAY_BUFFER,
+      header: headers
+    };
+    const caPath: string = getBundledCaPath();
+    if (url.toLowerCase().startsWith('https://') && url.toLowerCase().includes('frp-cat.com') && caPath.length > 0) {
+      options.caPath = caPath;
+    }
+    let response: http.HttpResponse;
+    try {
+      response = await requestObject.request(url, options);
+    } catch (reqErr) {
+      throw reqErr as Error;
+    }
+    if (response.responseCode < 200 || response.responseCode >= 300) {
+      throw new HttpClientError({ code: `HTTP_${response.responseCode}`, message: `媒体拉取失败 (${response.responseCode})` }, response.responseCode, '');
+    }
+    const buf: ArrayBuffer = response.result as ArrayBuffer;
+    const bytes: Uint8Array = new Uint8Array(buf);
+    if (bytes.byteLength === 0) {
+      throw new Error('媒体内容为空');
+    }
+    let b64: string = '';
+    try {
+      const helper: util.Base64Helper = new util.Base64Helper();
+      b64 = helper.encodeToStringSync(bytes);
+    } catch (encodeErr) {
+      throw new Error('媒体编码失败');
+    }
+    return `data:${fallbackMime};base64,${b64}`;
+  } finally {
+    requestObject.destroy();
+  }
+}
+
+export async function fetchSnapshotImageDataUrl(instrumentId: number, snapshotId: number): Promise<string> {
+  return fetchBinaryDataUrl(`/api/v1/instruments/${instrumentId}/snapshots/${snapshotId}/image`, 'image/jpeg');
+}
+
+export async function fetchPreviewImageDataUrl(instrumentId: number): Promise<string> {
+  return fetchBinaryDataUrl(`/api/v1/instruments/${instrumentId}/snapshots/preview?t=${Date.now()}`, 'image/jpeg');
+}

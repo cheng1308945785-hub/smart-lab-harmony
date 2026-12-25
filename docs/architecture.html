@@ -466,7 +466,7 @@
         <div class="soft-box rounded-xl p-4 space-y-1.5">
           <div class="font-bold text-sm ink">单节点双端口容量 vs 企业级分布式集群</div>
           <p class="muted">
-            TCP 端口天生支持全双工双向通信，并非“一口进、一口出”。本中台开放 <code>:3000</code>（HTTPS/HTTP 协议）与 <code>:1883</code>（MQTT 协议）两个入口，基于 Node.js 异步事件循环，单台普通笔记本即可轻松承载数百节点并发，满足高校实验室规模绰绰有余。<br />
+            TCP 端口天生支持全双工双向通信，并非“一口进、一口出”。本中台开放 <code>:3000</code>（HTTPS/HTTP 协议）与 <code>:1883</code>（MQTT 协议）两个入口，基于 Node.js 异步事件循环，单台笔记本即可稳定承载高校实验室多台仪器并发监控。<br />
             <strong class="ink">大厂高并发演进方式：</strong>大型平台对外同样只暴露统一入口域名，但入口处部署<strong class="ink">负载均衡器（Nginx / LVS）</strong>，将流量动态分发至后端多台<strong class="ink">无状态应用服务器</strong>，共享底层的 Redis、MySQL 主从与 EMQX 集群。本系统已将 JWT 吊销状态持久化至 MySQL <code>revoked_tokens</code>，HTTP 服务层天然具备水平扩容基础。
           </p>
         </div>
@@ -737,7 +737,7 @@
           <div class="soft-box rounded-xl p-4 space-y-1.5">
             <div class="font-bold text-sm ink">② 热滚动 + 原子加权冷聚合原理（防硬盘爆仓）</div>
             <p class="muted">
-              高频采样持续追加写入热表 <code>telemetry</code>（不直接覆盖已有行）。后台守护任务 <code>retentionService</code> 每 <strong>60 秒</strong>检查双水位线——<strong>超 7 天</strong>或<strong>超 50,000 行</strong>。触发淘汰时，每批仅锁定最老 500 行（采用 <code>FOR UPDATE SKIP LOCKED</code> 避免阻塞实时写入），在<strong class="ink">同一数据库事务</strong>内按精确加权平均公式 <code>(旧均值×旧条数 + 新均值×新条数) ÷ 总条数</code> 折叠入冷表 <code>daily_telemetry</code>，确认落盘后再按主键删除该批热行。前端查询日趋势接口时自动单快照无缝合并冷归档与当日热数据（误差为 0），实现硬盘空间有界恒定而长期趋势永不丢失。
+              高频采样持续追加写入热表 <code>telemetry</code>（不直接覆盖已有行）。后台守护任务 <code>retentionService</code> 每 <strong>60 秒</strong>检查双水位线——<strong>超 7 天</strong>或<strong>超 200,000 行</strong>（按双节点 5s/2.5s 满载约可留存 ~40 小时全量热明细）。触发淘汰时，每批仅锁定最老 500 行（采用 <code>FOR UPDATE SKIP LOCKED</code> 避免阻塞实时写入），在<strong class="ink">同一数据库事务</strong>内按精确加权平均公式 <code>(旧均值×旧条数 + 新均值×新条数) ÷ 总条数</code> 折叠入冷表 <code>daily_telemetry</code>，确认落盘后再按主键删除该批热行。前端查询日趋势接口时自动单快照无缝合并冷归档与当日热数据，实现热表体积有界受控而长期日级趋势持续保留（冷表按日低速增长）。
             </p>
           </div>
 
@@ -820,7 +820,7 @@
     </section>
 
     <footer class="text-center text-xs muted pb-6">
-      高值实验仪器运行状态监测与告警系统（v2.1 · commit <code>9140e2c</code>）· 扬州大学电子信息工程专业实习技术架构白皮书
+      高值实验仪器运行状态监测与告警系统（v2.2 · 13/13 真库集成测试 + 独立安全盲审零 P0/P1）· 扬州大学电子信息工程专业实习技术架构白皮书
     </footer>
   </main>
 </body>

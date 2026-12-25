@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { formatBeijingTime, nodeKindLabel, roleLabel, sensorName } from '../config';
 import { ackAlarm, fetchAlarms, fetchThresholds, HttpClientError, updateThreshold } from '../services/httpClient';
 import { Chip } from '../components/Icons';
-import type { Alarm, InstrumentDetail, InstrumentSummary, Threshold } from '../types';
+import { HelpTip } from '../components/HelpTip';
+import type { Alarm, InstrumentDetail, InstrumentSummary, ModalRequest, Threshold } from '../types';
 
 interface BoundThreshold extends Threshold {
   deviceId: string;
@@ -14,11 +15,13 @@ export function ThresholdsAlarmsView({
   detail,
   rulesFirst,
   onUpdate,
+  onOpenModal,
 }: {
   instrument?: InstrumentSummary;
   detail?: InstrumentDetail | null;
   rulesFirst: boolean;
   onUpdate: () => void;
+  onOpenModal?: ModalRequest;
 }) {
   const [thresholds, setThresholds] = useState<BoundThreshold[]>([]);
   const [alarms, setAlarms] = useState<Alarm[]>([]);
@@ -184,7 +187,14 @@ export function ThresholdsAlarmsView({
 
   const rulesSection = (
     <section className="stack-12">
-      <h2 className="section-title">仪器阈值规则（跨节点聚合）</h2>
+      <div className="inline-head">
+        <h2 className="section-title">仪器阈值规则（跨节点聚合）</h2>
+        <HelpTip
+          title="连续防抖、回差与冷却时间"
+          body={'• 连续防抖（debounceSamples）：仅当最近连续 N 次有效读数全部超限时才触发告警，过滤偶发毛刺并自动忽略预热/无效采样；\n• 回差（hysteresis）：读数须回落至「上限 - 回差」以下才自动恢复，防止边界来回抖动；\n• 冷却时间（cooldownSeconds）：告警恢复后冷却期内不重复刷屏；\n• 每次修改版本号递增，设备重连时后端自动下发全部最新阈值。'}
+          onOpenModal={onOpenModal}
+        />
+      </div>
       {thresholds.length === 0 && !busy && !failed && <p className="hint-text">暂无绑定节点或阈值规则</p>}
       {thresholds.map((rule) => {
         const k = `${rule.deviceId}:${rule.sensorKey}`;

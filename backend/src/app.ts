@@ -9,7 +9,7 @@ import { getDay1LatestSensor, health } from './services/labService.js';
 export function createApp(): Express {
   const app = express();
   app.use(cors());
-  app.use(express.json({ limit: '512kb' }));
+  app.use(express.json({ limit: '1mb' }));
   app.use(attachTraceId);
 
   app.get('/health', async (_req, res) => {

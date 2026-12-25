@@ -2,8 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { formatBeijingTime, formatSensorValue, qualityLabel, sensorName } from '../config';
 import { fetchDailyTelemetry, fetchEvents, fetchHistory, HttpClientError } from '../services/httpClient';
 import { Chip, type ChipTone } from '../components/Icons';
+import { HelpTip } from '../components/HelpTip';
 import { TrendChart } from '../components/TrendChart';
-import type { DailyTelemetry, EventLog, InstrumentDetail, InstrumentSummary, TelemetryPoint } from '../types';
+import type { DailyTelemetry, EventLog, InstrumentDetail, InstrumentSummary, ModalRequest, TelemetryPoint } from '../types';
 
 const SENSOR_KEYS = ['temp', 'humi', 'smoke', 'vib', 'noise'];
 
@@ -11,13 +12,17 @@ export function HistoryLogsView({
   instrument,
   detail,
   audit,
+  initialSensor,
+  onOpenModal,
 }: {
   instrument?: InstrumentSummary;
   detail?: InstrumentDetail | null;
   audit: boolean;
+  initialSensor?: string;
+  onOpenModal?: ModalRequest;
 }) {
   const [subTab, setSubTab] = useState<'sensor' | 'daily' | 'events'>(audit ? 'events' : 'sensor');
-  const [sensor, setSensor] = useState('temp');
+  const [sensor, setSensor] = useState(initialSensor || 'temp');
   const [points, setPoints] = useState<TelemetryPoint[]>([]);
   const [daily, setDaily] = useState<DailyTelemetry[]>([]);
   const [events, setEvents] = useState<EventLog[]>([]);
@@ -37,6 +42,13 @@ export function HistoryLogsView({
   useEffect(() => {
     setSubTab(audit ? 'events' : 'sensor');
   }, [audit]);
+
+  useEffect(() => {
+    if (initialSensor && SENSOR_KEYS.includes(initialSensor)) {
+      setSensor(initialSensor);
+      setSubTab('sensor');
+    }
+  }, [initialSensor]);
 
   const load = useCallback(async () => {
     const seq = ++loadSeqRef.current;
@@ -182,7 +194,14 @@ export function HistoryLogsView({
     <div className="page">
       <div className="page-header">
         <div>
-          <h1 className="page-title">趋势与审计</h1>
+          <div className="inline-head">
+            <h1 className="page-title">趋势与审计</h1>
+            <HelpTip
+              title="真实时间戳曲线与冷热分层存储"
+              body={'• 实时曲线按真实毫秒时间戳比例绘制横轴，设备中途断线会如实断开并用虚线标出断档；\n• 热表默认最多保留 20 万行高频明细（超 7 天或超上限自动按 500 行分批原子加权折叠进 daily_telemetry 冷表）；\n• 「冷数据日趋势」支持单快照无缝合并历史冷归档与当日实时热数据。'}
+              onOpenModal={onOpenModal}
+            />
+          </div>
           <p className="hint-text">
             {instrument.name} · 节点 {targetDeviceId || '未绑定'} · MySQL 8.0 热表 + 冷日聚合
           </p>

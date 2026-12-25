@@ -41,9 +41,9 @@ export const env = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '24h',
   heartbeatTimeoutSec: intRangeValue('HEARTBEAT_TIMEOUT_SEC', 15, 5, 3600),
   telemetryRetentionDays: intRangeValue('TELEMETRY_RETENTION_DAYS', 7, 1, 3650),
-  telemetryMaxRows: intRangeValue('TELEMETRY_MAX_ROWS', 50000, 1, 10000000),
+  telemetryMaxRows: intRangeValue('TELEMETRY_MAX_ROWS', 200000, 1, 10000000),
   eventLogRetentionDays: intRangeValue('EVENT_LOG_RETENTION_DAYS', 14, 1, 3650),
-  eventLogMaxRows: intRangeValue('EVENT_LOG_MAX_ROWS', 20000, 1, 10000000),
+  eventLogMaxRows: intRangeValue('EVENT_LOG_MAX_ROWS', 50000, 1, 10000000),
   commandRetentionDays: intRangeValue('COMMAND_RETENTION_DAYS', 30, 1, 3650),
   retentionSweepIntervalSec: intRangeValue('RETENTION_SWEEP_INTERVAL_SEC', 60, 5, 86400)
 };

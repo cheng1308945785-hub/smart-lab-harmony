@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:net';
 import { Aedes, type Client } from 'aedes';
 import { verifyDeviceToken } from '../middleware/auth.js';
 import * as labService from '../services/labService.js';
+import { z } from 'zod';
 
 export interface MqttBroker {
   readonly port: number;
@@ -22,6 +23,12 @@ function reportInboundFailure(topic: string, error: unknown): void {
   if ((error as { code?: string } | null)?.code === 'DUPLICATE_SAMPLE') return;
   console.error(`MQTT message handling failed for ${topic}`, error);
 }
+
+const mqttTelemetrySchema = z.object({
+  sampleId:z.string().min(1).max(36), bootId:z.string().min(1).max(64), seq:z.number().int().nonnegative(),
+  boardProfile:z.string().min(1).max(32), sampledAt:z.string().datetime().optional(),
+  readings:z.array(z.object({sensorKey:z.string().min(1).max(32),value:z.number().finite(),unit:z.string().min(1).max(16),rawValue:z.number().int().optional(),quality:z.string().min(1).max(16).default('ok')})).min(1).max(20)
+});
 
 export async function startMqttBroker(options: { host?: string; port?: number } = {}): Promise<MqttBroker> {
   const host = options.host ?? '0.0.0.0';
@@ -79,6 +86,14 @@ export async function startMqttBroker(options: { host?: string; port?: number } 
     if (group.size === 0) deviceClients.delete(deviceId);
   });
 
+  const syncDeviceConfig = async (deviceId: string) => {
+    const [thresholds] = await (await import('../db/pool.js')).pool.execute<any[]>('SELECT sensor_key sensorKey,low_value lowValue,high_value highValue,hysteresis,debounce_samples debounceSamples,cooldown_seconds cooldownSeconds,enabled,version,updated_at updatedAt FROM thresholds WHERE device_id=? AND enabled=TRUE',[deviceId]);
+    for (const row of thresholds) await publisher.publishThreshold(deviceId,{...row,enabled:Boolean(row.enabled),updatedAt:new Date(row.updatedAt).toISOString()});
+    const state=await labService.getDeviceDetail(deviceId);
+    await publisher.publishState(deviceId,{boardProfile:state.boardProfile,capabilities:state.capabilities,controlMode:state.controlMode,actualState:state.actualState});
+  };
+  broker.on('clientReady', client => { const deviceId=authenticatedDevices.get(client); if(deviceId) void syncDeviceConfig(deviceId).catch(error=>console.error('MQTT config sync failed',error)); });
+
   broker.on('publish', (packet, client) => {
     const match = /^lab\/v1\/devices\/([^/]+)\/(telemetry|availability|command-results)$/.exec(packet.topic);
     if (!match) return;
@@ -90,7 +105,8 @@ export async function startMqttBroker(options: { host?: string; port?: number } 
     }
     const traceId = randomUUID();
     if (kind === 'telemetry') {
-      void Promise.resolve().then(() => labService.ingestTelemetry(deviceId, decodeJson(packet.payload), traceId)).catch(error => reportInboundFailure(packet.topic, error));
+      if (packet.payload.length > 16 * 1024) { reportInboundFailure(packet.topic,new Error('MQTT telemetry payload exceeds 16 KB')); return; }
+      void Promise.resolve().then(() => { const parsed=mqttTelemetrySchema.safeParse(decodeJson(packet.payload)); if(!parsed.success) throw new Error('Invalid MQTT telemetry payload'); return labService.ingestTelemetry(deviceId,parsed.data,traceId); }).catch(error => reportInboundFailure(packet.topic, error));
     } else if (kind === 'availability') {
       void Promise.resolve().then(() => {
         const raw = typeof packet.payload === 'string' ? packet.payload : packet.payload.toString('utf8');

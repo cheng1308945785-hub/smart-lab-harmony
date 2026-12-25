@@ -1,6 +1,6 @@
-# 四端统一接口与通信契约（CONTRACT v2.0）
+# 四端统一接口与通信契约（CONTRACT v2.2）
 
-> **状态**：现行权威契约（与 `backend/src/`、Hi3861 固件、HarmonyOS 26.0.1 App、Android APK 100% 同步）  
+> **状态**：现行权威契约（与 `backend/src/`、Hi3861 固件、HarmonyOS 26.0.1 App、Android APK 同步）  
 > **适用范围**：南向 Hi3861 环境盒 + 闲置安卓 MEMS 声振节点、中间 Node.js + MySQL 8.0 + 内嵌 Aedes MQTT 后端、北向鸿蒙 / 安卓双端  
 > **变更规则**：任何字段改名或删除必须先更新本文档并通知全组，严禁私自改字段导致联调崩溃。
 
@@ -133,10 +133,25 @@
 - **`PUT /api/v1/devices/:deviceId/thresholds/:sensorKey`**（需 `operator`+）：更新规则并 `version++` 同步 MQTT Retained `/thresholds`。
 - **`GET /api/v1/alarms?deviceId=&state=&from=&to=`**（需登录）：若传 `deviceId` 则校验 `viewer`+（越权返 `403`）；否则仅聚合当前账号可见节点的告警。
 - **`POST /api/v1/alarms/:alarmId/ack`**（需 `operator`+）
-- **`POST /api/v1/devices/:deviceId/commands`**（需 `operator`+，`201`）：支持 `buzzer`、`oled_msg`、`alarm_strobe`、`rgb`，校验在线与防冲突后经 MQTT Non-Retained 下发。
-- **`GET /api/v1/devices/:deviceId/commands/pending`** & **`POST /api/v1/devices/:deviceId/commands/:cmdId/result`**（设备 `X-Device-Token` 鉴权，供手机节点/HTTP 兜底轮询与回执）。
+- **`POST /api/v1/devices/:deviceId/commands`**（需 `operator`+，`201`）：支持 `buzzer`、`oled_msg`、`alarm_strobe`（含可选 `torch: boolean` 后置闪光灯）、`rgb`、`camera_snap`（`reason: 'manual' | 'preview_on' | 'preview_off'`）、`voice_tts`（`text: 1..160字`）、`voice_play`（`clipId`）。
+- **`GET /api/v1/devices/:deviceId/commands/pending`** & **`POST /api/v1/devices/:deviceId/commands/:cmdId/result`**（设备 `X-Device-Token` 鉴权）：
+  - `pending` 返回 `queued` 或超过 3 秒未回执且未过期的 `sent` 指令（防 HTTP 回包丢失卡死），并附带 `expiresAt`；
+  - `result` 使用数据库行锁（`FOR UPDATE`）保证已终态指令（`succeeded`/`failed`/`expired`）绝对不可被重复回调覆写。
 - **`GET /api/v1/commands/:cmdId`**（需 `viewer`+）
 - **`GET /api/v1/events?deviceId=&traceId=&from=&to=&limit=50`**（需登录）：严格限制在当前账号可见节点事件或本人用户级事件内（禁止跨租户借 `traceId` 窥探）。
+
+### 2.6 现场抓拍、准实时看护与短语音对讲（v2.2 媒体接口）
+- **`POST /api/v1/devices/:deviceId/snapshots`**（设备 `X-Device-Token` + 活跃仪器绑定鉴权，`201`）：  
+  Body `{ imageBase64, trigger?: 'manual' | 'alarm' | 'preview', alarmId?, capturedAt? }`。严格校验 JPEG 魔数（`FF D8 FF`）与 `≤ 300 KB` 上限；`preview` 仅更新后端内存帧（15s TTL，不落盘）；`manual/alarm` 写入有界目录 `backend/uploads/snapshots/`（单仪器最多滚动保留 50 张，全局最多 100 张，不存入 MySQL BLOB）。
+- **`GET /api/v1/instruments/:instrumentId/snapshots`**（需 `viewer`+）：返回近期抓拍元信息列表及内存预览帧可用状态（同时在 `GET /api/v1/instruments/:instrumentId` 中附带最近 5 条 `latestSnapshots`）。
+- **`GET /api/v1/instruments/:instrumentId/snapshots/:snapshotId/image`** & **`GET /api/v1/instruments/:instrumentId/snapshots/preview`**（需 `viewer`+）：校验归属仪器与安全文件名正则后返回 `image/jpeg`。
+- **`POST /api/v1/instruments/:instrumentId/voice`**（需 `operator`+，`201`）：  
+  Body `{ audioBase64, mimeType, durationMs? }`（限 `≤ 250 KB`，仅允许标准音频 MIME），存入后端内存环形缓冲（最多 20 条、5 分钟 TTL）并自动向该仪器绑定手机节点下发 `voice_play` 指令。
+- **`GET /api/v1/devices/:deviceId/voice/:clipId`**（设备 `X-Device-Token` 鉴权，严格校验 `clip.instrumentId === device.instrumentId`）：返回音频二进制供传感手机播报。
+
+### 2.7 告警引擎与热表保留口径（v2.2 加固）
+- **告警判定**：自动忽略 `quality` 为 `invalid` / `warming` 的读数；严格校验最近**连续** `debounceSamples` 条有效读数全部超限才触发；支持 `cooldownSeconds` 恢复后冷却防刷屏。
+- **热表与冷归档**：默认 `TELEMETRY_MAX_ROWS = 200000`（双节点 5s+2.5s 满载约保留 ~40 小时全量原始明细，单节点约 160 小时；超 7 天或超行上限分批 500 行原子加权归档至 `daily_telemetry`），`EVENT_LOG_MAX_ROWS = 50000`。
 
 ---
 

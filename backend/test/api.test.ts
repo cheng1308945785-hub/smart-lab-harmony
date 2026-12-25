@@ -607,3 +607,70 @@ test('auth limits login, registration and pairing redemption independently with 
     resetAuthRateLimit();
   }
 });
+
+test('snapshot and voice media endpoints enforce byte limits and device binding', async () => {
+  const fs = await import('node:fs/promises');
+  const image = Buffer.from([0xff,0xd8,0xff,0xd9]);
+  const snapPath = `/api/v1/devices/${deviceId}/snapshots`;
+  const upload = (bytes: Buffer, trigger?: string) => request(snapPath, { method:'POST', headers:{'content-type':'application/json','x-device-token':deviceToken}, body:JSON.stringify({imageBase64:bytes.toString('base64'),trigger}) });
+  const created = await upload(image);
+  assert.equal(created.status,201,JSON.stringify(created.body));
+  assert.equal(created.body.data.sizeBytes,image.length);
+  assert.equal((await upload(Buffer.from('not jpeg'))).status,400);
+  assert.equal((await upload(Buffer.alloc(300*1024+1,0xff))).status,400);
+  assert.equal((await upload(image,'preview')).body.data.mode,'preview');
+  const [snapshotRows] = await pool.execute<mysql.RowDataPacket[]>('SELECT snapshot_id,file_name FROM instrument_snapshots WHERE instrument_id=? ORDER BY snapshot_id DESC LIMIT 1',[adminInstrumentId]);
+  const imageResponse=await fetch(base+`/api/v1/instruments/${adminInstrumentId}/snapshots/${snapshotRows[0].snapshot_id}/image`,{headers:headers()});
+  assert.equal(imageResponse.status,200); assert.deepEqual(Buffer.from(await imageResponse.arrayBuffer()),image);
+  const previewResponse=await fetch(base+`/api/v1/instruments/${adminInstrumentId}/snapshots/preview`,{headers:headers()});
+  assert.equal(previewResponse.status,200); assert.equal(previewResponse.headers.get('cache-control'),'no-store');
+  await fs.unlink(new URL(`../uploads/snapshots/${snapshotRows[0].file_name}`,import.meta.url)).catch(()=>undefined);
+  await pool.execute('DELETE FROM instrument_snapshots WHERE instrument_id=?',[adminInstrumentId]);
+
+  const phoneId=`it-phone-${suffix}`, phoneToken=`phone-${suffix}`;
+  const hash=createHash('sha256').update(phoneToken).digest('hex');
+  await pool.execute(`INSERT INTO devices(device_id,name,hardware_model,firmware_version,board_profile,capabilities,device_token_hash,instrument_id,node_kind,control_mode,status,created_at,updated_at) VALUES(?,?,'test','test','MOBILE',JSON_ARRAY('voice_play'),?,?, 'phone','auto','online',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))`,[phoneId,'Phone test',hash,adminInstrumentId]);
+  try {
+    const audio=Buffer.from('short voice packet');
+    const voice=await request(`/api/v1/instruments/${adminInstrumentId}/voice`,{method:'POST',headers:headers(),body:JSON.stringify({audioBase64:audio.toString('base64'),mimeType:'audio/mpeg',durationMs:800})});
+    assert.equal(voice.status,201,JSON.stringify(voice.body)); assert.equal(voice.body.data.command.actuatorKey,'voice_play');
+    const fetched=await fetch(base+`/api/v1/devices/${phoneId}/voice/${voice.body.data.clipId}`,{headers:{'x-device-token':phoneToken}});
+    assert.equal(fetched.status,200); assert.deepEqual(Buffer.from(await fetched.arrayBuffer()),audio);
+  } finally {
+    await pool.execute('DELETE FROM commands WHERE device_id=?',[phoneId]);
+    await pool.execute('DELETE FROM devices WHERE device_id=?',[phoneId]);
+  }
+});
+
+test('alarm debounce uses valid consecutive readings and cooldown suppresses reopen', async () => {
+  const sensor='itest_'+suffix.slice(0,6), high=11, low=2;
+  await pool.execute('INSERT INTO thresholds(device_id,sensor_key,high_value,hysteresis,debounce_samples,cooldown_seconds,enabled,version,updated_at) VALUES(?,?,10,1,2,3600,TRUE,1,UTC_TIMESTAMP(3))',[deviceId,sensor]);
+  const push=async(value:number,quality='ok')=>request(`/api/v1/devices/${deviceId}/telemetry`,{method:'POST',headers:{'content-type':'application/json','x-device-token':deviceToken},body:JSON.stringify({sampleId:randomUUID(),bootId:'alarm-'+suffix,seq:Math.floor(Math.random()*1000000),boardProfile:'ENV',readings:[{sensorKey:sensor,value,unit:'x',quality}]})});
+  try {
+    assert.equal((await push(high)).status,201);
+    assert.equal((await pool.execute<mysql.RowDataPacket[]>('SELECT alarm_id FROM alarms WHERE device_id=? AND sensor_key=?',[deviceId,sensor]).then(x=>x[0].length)),0);
+    assert.equal((await push(high)).status,201);
+    let [alarms]=await pool.execute<mysql.RowDataPacket[]>('SELECT alarm_id,state FROM alarms WHERE device_id=? AND sensor_key=?',[deviceId,sensor]);
+    assert.equal(alarms.length,1); assert.equal(alarms[0].state,'open');
+    await push(low,'invalid');
+    [alarms]=await pool.execute<mysql.RowDataPacket[]>('SELECT alarm_id,state FROM alarms WHERE device_id=? AND sensor_key=?',[deviceId,sensor]); assert.equal(alarms[0].state,'open');
+    await push(low);
+    [alarms]=await pool.execute<mysql.RowDataPacket[]>('SELECT alarm_id,state FROM alarms WHERE device_id=? AND sensor_key=?',[deviceId,sensor]); assert.equal(alarms[0].state,'resolved');
+    await push(high); await push(high);
+    [alarms]=await pool.execute<mysql.RowDataPacket[]>('SELECT alarm_id FROM alarms WHERE device_id=? AND sensor_key=?',[deviceId,sensor]); assert.equal(alarms.length,1);
+  } finally { await pool.execute('DELETE FROM alarms WHERE device_id=? AND sensor_key=?',[deviceId,sensor]); await pool.execute('DELETE FROM telemetry WHERE device_id=? AND sensor_key=?',[deviceId,sensor]); await pool.execute('DELETE FROM thresholds WHERE device_id=? AND sensor_key=?',[deviceId,sensor]); }
+});
+
+test('pending commands redeliver after three seconds and terminal results stay immutable', async () => {
+  const create=await request(`/api/v1/devices/${deviceId}/commands`,{method:'POST',headers:headers(),body:JSON.stringify({actuatorKey:'camera_snap',desiredState:{reason:'test'},ttlSec:120})});
+  assert.equal(create.status,201,JSON.stringify(create.body)); const cmdId=create.body.data.cmdId;
+  const pendingPath=`/api/v1/devices/${deviceId}/commands/pending`, deviceHeaders={'x-device-token':deviceToken};
+  const first=await request(pendingPath,{headers:deviceHeaders}); assert.ok(first.body.data.some((x:any)=>x.cmdId===cmdId)); assert.ok(first.body.data.find((x:any)=>x.cmdId===cmdId).expiresAt);
+  await pool.execute('UPDATE commands SET sent_at=DATE_SUB(UTC_TIMESTAMP(3),INTERVAL 4 SECOND) WHERE cmd_id=?',[cmdId]);
+  const second=await request(pendingPath,{headers:deviceHeaders}); assert.ok(second.body.data.some((x:any)=>x.cmdId===cmdId));
+  const resultPath=`/api/v1/devices/${deviceId}/commands/${cmdId}/result`;
+  const callback=(status:string,resultCode:string,actualState:object)=>request(resultPath,{method:'POST',headers:{...deviceHeaders,'content-type':'application/json'},body:JSON.stringify({status,resultCode,actualState})});
+  assert.equal((await callback('succeeded','OK',{done:true})).status,200);
+  assert.equal((await callback('failed','LATE',{done:false})).status,200);
+  const final=await request(`/api/v1/commands/${cmdId}`,{headers:headers()}); assert.equal(final.body.data.status,'succeeded'); assert.equal(final.body.data.resultCode,'OK'); assert.deepEqual(final.body.data.actualState,{done:true});
+});

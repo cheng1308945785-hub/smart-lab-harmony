@@ -1,4 +1,5 @@
 import { ModalRequest } from '../components/SmartModal';
+import { HelpTip } from '../components/HelpTip';
 import { FAST_ANIM, pressScale, touchKey, tabPageTransition } from '../common/motion';
 import { CommandUiState, DesiredState, CommandCreate, InstrumentDetail, InstrumentNode } from '../models/types';
 import { createCommand, fetchCommand, updateControlMode, HttpClientError } from '../services/HttpClient';
@@ -21,6 +22,12 @@ struct ActuatorCard {
   private timer: number = -1;
   private disposed: boolean = false;
 
+  aboutToAppear(): void {
+    if (this.actuator === 'voice_tts') {
+      this.draft = '警告，仪器正在运行，请保持安全距离！';
+    }
+  }
+
   aboutToDisappear(): void {
     this.disposed = true;
     clearTimeout(this.timer);
@@ -28,14 +35,21 @@ struct ActuatorCard {
 
   private confirm(on: boolean): void {
     if (this.readOnly) return;
-    const label: string = this.actuator === 'oled_msg' ? this.draft.trim() : (on ? '开启' : '关闭');
+    const isText: boolean = this.actuator === 'oled_msg' || this.actuator === 'voice_tts';
+    const label: string = isText ? this.draft.trim() : (on ? '开启' : '关闭');
     const desired: DesiredState = {};
     if (this.actuator === 'oled_msg') {
       desired.text = label;
+    } else if (this.actuator === 'voice_tts') {
+      desired.text = label;
+      desired.lang = 'zh-CN';
     } else {
       desired.on = on;
       if (this.actuator === 'rgb') desired.color = '#22C55E';
-      if (this.actuator === 'alarm_strobe') desired.color = '#E11D48';
+      if (this.actuator === 'alarm_strobe') {
+        desired.color = '#E11D48';
+        desired.torch = on;
+      }
     }
     this.onRequestModal({
       title: '确认下发指令',
@@ -130,18 +144,21 @@ struct ActuatorCard {
         Text(this.label()).fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.color())
           .padding({ left: 10, right: 10, top: 5, bottom: 5 }).backgroundColor(THEME.muted).borderRadius(THEME.pill)
       }.width('100%')
-      if (this.actuator === 'oled_msg') {
-        TextInput({ text: this.draft, placeholder: '输入屏显警示短文本' }).type(InputType.Normal).height(48)
+      if (this.actuator === 'oled_msg' || this.actuator === 'voice_tts') {
+        TextInput({ text: this.draft, placeholder: this.actuator === 'voice_tts' ? '输入要现场大喇叭念出的中文内容' : '输入屏显警示短文本' })
+          .type(InputType.Normal).height(48)
           .fontSize(15).fontColor(THEME.ink).backgroundColor(THEME.muted).borderRadius(THEME.inner)
-          .maxLength(32).enabled(!this.readOnly).onChange((v: string) => { this.draft = v; })
+          .maxLength(this.actuator === 'voice_tts' ? 160 : 32).enabled(!this.readOnly).onChange((v: string) => { this.draft = v; })
         Flex({ wrap: FlexWrap.Wrap }) {
-          ForEach(['LAB SAFE', 'CHECK VIB', 'STOP MACHINE'], (preset: string) => {
-            Button(preset).height(36).fontSize(11).fontColor(THEME.primary).backgroundColor(THEME.tint)
+          ForEach(this.actuator === 'voice_tts'
+            ? ['警告，主轴震动偏高请立即核查', '高值仪器校准中，请勿靠近', '巡检正常，运行状态良好']
+            : ['LAB SAFE', 'CHECK VIB', 'STOP MACHINE'], (preset: string) => {
+            Button(preset.length > 14 ? `${preset.slice(0, 12)}…` : preset).height(36).fontSize(11).fontColor(THEME.primary).backgroundColor(THEME.tint)
               .padding({ left: 10, right: 10 }).margin({ right: 6, bottom: 6 }).enabled(!this.readOnly)
               .onClick(() => { this.draft = preset; })
           })
         }.width('100%')
-        Button('下发屏显文本').height(44).fontSize(15).fontColor(THEME.surface).backgroundColor(THEME.primary)
+        Button(this.actuator === 'voice_tts' ? '🗣️ 下发现场中文语音播报' : '下发屏显文本').height(44).fontSize(15).fontColor(THEME.surface).backgroundColor(THEME.primary)
           .width('100%').enabled(!this.readOnly && this.phase !== 'pending' && this.draft.trim().length > 0)
           .scale(pressScale('primary', this.pressed === 'send')).animation(FAST_ANIM)
           .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'send', this.pressed); })
@@ -232,7 +249,14 @@ export struct ControlView {
       Column({ space: 16 }) {
         Row() {
           Column({ space: 4 }) {
-            Text('远程控制').fontSize(27).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+            Row({ space: 8 }) {
+              Text('远程控制').fontSize(27).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+              HelpTip({
+                title: '五态闭环控制与安全联锁',
+                body: '• 每条指令分配唯一 cmdId 并严格经历「就绪 → 下发中 → 硬件已回执 / 失败 / 超时」，杜绝假控制；\n• 已终态指令受行锁保护，网络重传绝不覆写历史成功结果；\n• 自动模式 (AUTO) 下烟雾危急时板端会拒收远程误关（LOCAL_ALARM_ACTIVE）；\n• 手机节点开启声光警报会同步触发后置 LED 闪光灯爆闪与中文警报广播。',
+                onOpenModal: this.onRequestModal
+              })
+            }.alignItems(VerticalAlign.Center)
             Text((this.instrumentName || '未选择仪器') + ' · 按节点路由执行器指令').fontSize(13).fontColor(THEME.secondary)
           }.alignItems(HorizontalAlign.Start).layoutWeight(1)
           Chip(roleLabel(this.detail?.myRole ?? 'viewer'), this.isReadOnly() ? THEME.secondary : THEME.primary,
@@ -316,7 +340,17 @@ export struct ControlView {
                   deviceId: this.phoneNode()?.deviceId ?? '',
                   nodeLabel: '手机声振节点',
                   actuator: 'alarm_strobe',
-                  title: '移动端声光震动停机警报',
+                  title: '🔦 声光 + 后置闪光灯停机警报',
+                  readOnly: this.isReadOnly(),
+                  onRequestModal: this.onRequestModal
+                })
+              }.transition(tabPageTransition())
+              GridCol() {
+                ActuatorCard({
+                  deviceId: this.phoneNode()?.deviceId ?? '',
+                  nodeLabel: '手机声振节点',
+                  actuator: 'voice_tts',
+                  title: '🗣️ 远程中文语音喊话广播 (TTS)',
                   readOnly: this.isReadOnly(),
                   onRequestModal: this.onRequestModal
                 })

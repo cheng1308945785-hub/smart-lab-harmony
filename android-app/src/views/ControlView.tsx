@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createCommand, fetchCommand, HttpClientError, updateControlMode } from '../services/httpClient';
 import { nodeKindLabel, roleLabel } from '../config';
 import { Chip } from '../components/Icons';
+import { HelpTip } from '../components/HelpTip';
 import type {
   CommandUiState,
   DesiredState,
@@ -29,7 +30,13 @@ function ActuatorCard({
   const [phase, setPhase] = useState<CommandUiState>('idle');
   const [cmdId, setCmdId] = useState('');
   const [message, setMessage] = useState(readOnly ? '只读权限（Viewer）无法下发控制' : '等待操作');
-  const [draft, setDraft] = useState(actuator === 'oled_msg' && nodeLabel.includes('手机') ? 'NORMAL RUN' : 'LAB SAFE');
+  const [draft, setDraft] = useState(
+    actuator === 'voice_tts'
+      ? '警告，仪器正在运行，请保持安全距离！'
+      : actuator === 'oled_msg' && nodeLabel.includes('手机')
+        ? 'NORMAL RUN'
+        : 'LAB SAFE',
+  );
   const [copied, setCopied] = useState(false);
 
   const timerRef = useRef<number | null>(null);
@@ -110,13 +117,20 @@ function ActuatorCard({
 
   const confirm = (on: boolean) => {
     if (readOnly) return;
-    const label = actuator === 'oled_msg' ? draft.trim() : on ? '开启' : '关闭';
+    const isTextActuator = actuator === 'oled_msg' || actuator === 'voice_tts';
+    const label = isTextActuator ? draft.trim() : on ? '开启' : '关闭';
     const desired: DesiredState = {};
     if (actuator === 'oled_msg') {
       desired.text = label;
+    } else if (actuator === 'voice_tts') {
+      desired.text = label;
+      desired.lang = 'zh-CN';
     } else {
       desired.on = on;
-      if (actuator === 'alarm_strobe') desired.color = '#E11D48';
+      if (actuator === 'alarm_strobe') {
+        desired.color = '#E11D48';
+        desired.torch = on;
+      }
       if (actuator === 'rgb') desired.color = '#22C55E';
     }
     onRequestModal(
@@ -177,19 +191,22 @@ function ActuatorCard({
         <Chip tone={phaseTone}>{phaseLabel}</Chip>
       </div>
 
-      {actuator === 'oled_msg' ? (
+      {actuator === 'oled_msg' || actuator === 'voice_tts' ? (
         <>
           <input
             type="text"
             className="input"
-            maxLength={32}
+            maxLength={actuator === 'voice_tts' ? 160 : 32}
             disabled={readOnly}
-            placeholder="输入屏显警示短文本"
+            placeholder={actuator === 'voice_tts' ? '输入要现场大喇叭念出的中文内容' : '输入屏显警示短文本'}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
           />
           <div className="chip-row">
-            {['LAB SAFE', 'CHECK VIB', 'STOP MACHINE'].map((preset) => (
+            {(actuator === 'voice_tts'
+              ? ['警告，主轴震动偏高请立即核查', '高值仪器校准中，请勿靠近', '巡检正常，运行状态良好']
+              : ['LAB SAFE', 'CHECK VIB', 'STOP MACHINE']
+            ).map((preset) => (
               <button
                 type="button"
                 key={preset}
@@ -197,7 +214,7 @@ function ActuatorCard({
                 className="btn btn-preset-sm"
                 onClick={() => setDraft(preset)}
               >
-                {preset}
+                {preset.length > 14 ? `${preset.slice(0, 12)}…` : preset}
               </button>
             ))}
           </div>
@@ -207,7 +224,7 @@ function ActuatorCard({
             disabled={readOnly || phase === 'pending' || draft.trim().length === 0}
             onClick={() => confirm(true)}
           >
-            下发屏显文本
+            {actuator === 'voice_tts' ? '🗣️ 下发现场中文语音播报' : '下发屏显文本'}
           </button>
         </>
       ) : (
@@ -329,7 +346,14 @@ export function ControlView({
     <div className="page">
       <div className="page-header">
         <div>
-          <h1 className="page-title">远程控制</h1>
+          <div className="inline-head">
+            <h1 className="page-title">远程控制</h1>
+            <HelpTip
+              title="五态闭环控制与 AUTO/MANUAL 说明"
+              body={'• 每条指令分配唯一 cmdId 并严格经历「就绪 → 下发中 → 硬件已回执 / 失败 / 超时」，杜绝“点亮界面即默认成功”的假控制；\n• 已终态指令受数据库行锁保护，网络重传绝不会覆写历史成功结果；\n• 自动模式 (AUTO) 下支持边缘安全联锁，烟雾危急时板端会拒收远程误关（LOCAL_ALARM_ACTIVE）；\n• 手机节点开启声光警报会同步驱动后置 LED 闪光灯爆闪与中文警报语音。'}
+              onOpenModal={onRequestModal}
+            />
+          </div>
           <p className="hint-text">{instrument.name} · 按节点路由执行器指令</p>
         </div>
         <Chip tone={readOnly ? 'muted' : 'primary'}>{roleLabel(myRole)}</Chip>
@@ -413,7 +437,16 @@ export function ControlView({
                   deviceId={phoneNode.deviceId}
                   nodeLabel="手机声振节点"
                   actuator="alarm_strobe"
-                  title="移动端声光震动停机警报"
+                  title="🔦 声光 + 后置闪光灯停机警报"
+                  readOnly={readOnly}
+                  onRequestModal={onRequestModal}
+                />
+                <ActuatorCard
+                  key={`${phoneNode.deviceId}:voice_tts`}
+                  deviceId={phoneNode.deviceId}
+                  nodeLabel="手机声振节点"
+                  actuator="voice_tts"
+                  title="🗣️ 远程中文语音喊话广播 (TTS)"
                   readOnly={readOnly}
                   onRequestModal={onRequestModal}
                 />
