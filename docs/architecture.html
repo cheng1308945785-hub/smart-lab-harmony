@@ -1,0 +1,827 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>高值实验仪器运行状态监测与告警系统 · 技术架构与原理白皮书 (v2.1)</title>
+  <style>
+    /* Self-contained utility CSS (replaces external gstatic Tailwind script so GitHub Pages renders cleanly without VPN) */
+    *, *::before, *::after { box-sizing: border-box; border: 0 solid var(--border, #dce4ef); }
+    h1, h2, h3, p { margin: 0; }
+    a { color: inherit; text-decoration: none; }
+    .antialiased { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+    .m-0 { margin: 0; } .p-0 { padding: 0; } .mx-auto { margin-left: auto; margin-right: auto; }
+    .mr-2 { margin-right: 0.5rem; } .mt-0\.5 { margin-top: 0.125rem; } .mt-1 { margin-top: 0.25rem; }
+    .p-2\.5 { padding: 0.625rem; } .p-3 { padding: 0.75rem; } .p-3\.5 { padding: 0.875rem; }
+    .p-4 { padding: 1rem; } .p-5 { padding: 1.25rem; }
+    .px-1 { padding-left: 0.25rem; padding-right: 0.25rem; } .px-2 { padding-left: 0.5rem; padding-right: 0.5rem; }
+    .px-2\.5 { padding-left: 0.625rem; padding-right: 0.625rem; } .px-4 { padding-left: 1rem; padding-right: 1rem; }
+    .py-0\.5 { padding-top: 0.125rem; padding-bottom: 0.125rem; } .py-1 { padding-top: 0.25rem; padding-bottom: 0.25rem; }
+    .py-2\.5 { padding-top: 0.625rem; padding-bottom: 0.625rem; } .py-7 { padding-top: 1.75rem; padding-bottom: 1.75rem; }
+    .pb-6 { padding-bottom: 1.5rem; } .pr-2 { padding-right: 0.5rem; } .pt-1 { padding-top: 0.25rem; }
+    .block { display: block; } .inline-block { display: inline-block; } .flex { display: flex; } .grid { display: grid; }
+    .flex-wrap { flex-wrap: wrap; } .items-center { align-items: center; } .justify-between { justify-content: space-between; }
+    .shrink-0 { flex-shrink: 0; }
+    .grid-cols-1 { grid-template-columns: repeat(1, minmax(0, 1fr)); }
+    .grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .gap-1\.5 { gap: 0.375rem; } .gap-2 { gap: 0.5rem; } .gap-2\.5 { gap: 0.625rem; } .gap-3 { gap: 0.75rem; }
+    .space-y-1 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.25rem; }
+    .space-y-1\.5 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.375rem; }
+    .space-y-2 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.5rem; }
+    .space-y-2\.5 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.625rem; }
+    .space-y-3 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.75rem; }
+    .space-y-4 > :not([hidden]) ~ :not([hidden]) { margin-top: 1rem; }
+    .space-y-5 > :not([hidden]) ~ :not([hidden]) { margin-top: 1.25rem; }
+    .space-y-6 > :not([hidden]) ~ :not([hidden]) { margin-top: 1.5rem; }
+    .space-y-8 > :not([hidden]) ~ :not([hidden]) { margin-top: 2rem; }
+    .w-full { width: 100%; } .h-auto { height: auto; } .max-w-4xl { max-width: 56rem; }
+    .min-w-0 { min-width: 0; } .min-w-\[600px\] { min-width: 600px; } .min-w-\[620px\] { min-width: 620px; }
+    .sticky { position: sticky; } .top-0 { top: 0; } .z-20 { z-index: 20; }
+    .backdrop-blur { backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+    .overflow-x-auto { overflow-x: auto; } .whitespace-nowrap { white-space: nowrap; }
+    .border-r { border-right-width: 1px; }
+    .rounded { border-radius: 0.25rem; } .rounded-lg { border-radius: 0.5rem; }
+    .rounded-xl { border-radius: 0.75rem; } .rounded-2xl { border-radius: 1rem; } .rounded-full { border-radius: 9999px; }
+    .text-xs { font-size: 0.75rem; line-height: 1rem; } .text-sm { font-size: 0.875rem; line-height: 1.25rem; }
+    .text-base { font-size: 1rem; line-height: 1.5rem; } .text-lg { font-size: 1.125rem; line-height: 1.75rem; }
+    .text-xl { font-size: 1.25rem; line-height: 1.75rem; } .text-center { text-align: center; }
+    .font-medium { font-weight: 500; } .font-semibold { font-weight: 600; } .font-bold { font-weight: 700; }
+    .font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .leading-6 { line-height: 1.5rem; } .leading-7 { line-height: 1.75rem; } .leading-snug { line-height: 1.375; }
+    .tracking-tight { letter-spacing: -0.025em; } .tracking-wide { letter-spacing: 0.025em; }
+    @media (min-width: 640px) {
+      .sm\:p-7 { padding: 1.75rem; } .sm\:px-6 { padding-left: 1.5rem; padding-right: 1.5rem; }
+      .sm\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .sm\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .sm\:text-sm { font-size: 0.875rem; line-height: 1.25rem; }
+      .sm\:text-\[15px\] { font-size: 15px; line-height: 1.75rem; }
+      .sm\:text-lg { font-size: 1.125rem; line-height: 1.75rem; }
+      .sm\:text-xl { font-size: 1.25rem; line-height: 1.75rem; }
+      .sm\:text-2xl { font-size: 1.5rem; line-height: 2rem; }
+    }
+    @media (min-width: 768px) {
+      .md\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .md\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    @media (min-width: 1024px) {
+      .lg\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+  </style>
+  <style>
+    html { scroll-behavior: smooth; }
+    * { box-sizing: border-box; }
+    body {
+      background-color: var(--background, #f4f7fb);
+      color: var(--foreground, #0f172a);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    }
+    .nav-bar {
+      background-color: color-mix(in srgb, var(--background, #f4f7fb) 94%, transparent);
+      border-bottom: 1px solid var(--border, #dce4ef);
+    }
+    .nav-link {
+      color: var(--muted-foreground, #475569);
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .nav-link:hover {
+      background-color: var(--card, #ffffff);
+      color: var(--primary, #2563eb);
+    }
+    .surface-card {
+      background-color: var(--card, #ffffff);
+      border: 1px solid var(--border, #dce4ef);
+      box-shadow: 0 2px 12px rgba(15, 23, 42, 0.04);
+    }
+    .inner-card {
+      background-color: var(--card, #ffffff);
+      border: 1px solid var(--border, #dce4ef);
+    }
+    .soft-box {
+      background-color: color-mix(in srgb, var(--primary, #2563eb) 4%, var(--card, #ffffff));
+      border: 1px solid var(--border, #dce4ef);
+    }
+    .callout-amber {
+      background-color: color-mix(in srgb, var(--warning, #d97706) 7%, var(--card, #ffffff));
+      border: 1px solid color-mix(in srgb, var(--warning, #d97706) 35%, var(--border, #dce4ef));
+    }
+    .callout-green {
+      background-color: color-mix(in srgb, var(--success, #059669) 7%, var(--card, #ffffff));
+      border: 1px solid color-mix(in srgb, var(--success, #059669) 35%, var(--border, #dce4ef));
+    }
+    .muted { color: var(--muted-foreground, #475569); }
+    .ink { color: var(--foreground, #0f172a); }
+    .txt-primary { color: var(--primary, #2563eb); }
+    .txt-ok { color: var(--success, #059669); }
+    .txt-warn { color: var(--warning, #d97706); }
+    .txt-err { color: var(--error, #dc2626); }
+    .b-line { border-color: var(--border, #dce4ef); }
+
+    .tag-blue {
+      background-color: color-mix(in srgb, var(--primary, #2563eb) 12%, transparent);
+      color: var(--primary, #2563eb);
+      border: 1px solid color-mix(in srgb, var(--primary, #2563eb) 32%, transparent);
+    }
+    .tag-green {
+      background-color: color-mix(in srgb, var(--success, #059669) 12%, transparent);
+      color: var(--success, #059669);
+      border: 1px solid color-mix(in srgb, var(--success, #059669) 32%, transparent);
+    }
+    .tag-amber {
+      background-color: color-mix(in srgb, var(--warning, #d97706) 13%, transparent);
+      color: var(--warning, #d97706);
+      border: 1px solid color-mix(in srgb, var(--warning, #d97706) 34%, transparent);
+    }
+    .tag-red {
+      background-color: color-mix(in srgb, var(--error, #dc2626) 12%, transparent);
+      color: var(--error, #dc2626);
+      border: 1px solid color-mix(in srgb, var(--error, #dc2626) 32%, transparent);
+    }
+    .tag-neutral {
+      border: 1px solid var(--border, #dce4ef);
+      color: var(--muted-foreground, #475569);
+      background-color: var(--card, #ffffff);
+    }
+
+    code {
+      color: var(--code-foreground, #1d4ed8);
+      background-color: color-mix(in srgb, var(--primary, #2563eb) 9%, transparent);
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-size: 12.5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    /* SVG 语义色（带完整本地浏览器 fallback） */
+    .svg-box-blue {
+      fill: color-mix(in srgb, var(--primary, #2563eb) 6%, var(--card, #ffffff));
+      stroke: var(--primary, #2563eb);
+      stroke-width: 1.5;
+    }
+    .svg-box-green {
+      fill: color-mix(in srgb, var(--success, #059669) 7%, var(--card, #ffffff));
+      stroke: var(--success, #059669);
+      stroke-width: 1.5;
+    }
+    .svg-box-amber {
+      fill: color-mix(in srgb, var(--warning, #d97706) 7%, var(--card, #ffffff));
+      stroke: var(--warning, #d97706);
+      stroke-width: 1.5;
+    }
+    .svg-box-slate {
+      fill: color-mix(in srgb, var(--muted-foreground, #475569) 6%, var(--card, #ffffff));
+      stroke: var(--border, #94a3b8);
+      stroke-width: 1.4;
+    }
+    .svg-item {
+      fill: var(--card, #ffffff);
+      stroke: var(--border, #cbd5e1);
+      stroke-width: 1.2;
+    }
+    .svg-item-green {
+      fill: var(--card, #ffffff);
+      stroke: var(--success, #059669);
+      stroke-width: 1.4;
+    }
+    .svg-t-blue { fill: var(--primary, #2563eb); font-weight: 700; }
+    .svg-t-green { fill: var(--success, #059669); font-weight: 700; }
+    .svg-t-amber { fill: var(--warning, #d97706); font-weight: 700; }
+    .svg-t-ink { fill: var(--foreground, #0f172a); font-weight: 600; }
+    .svg-t-muted { fill: var(--muted-foreground, #475569); }
+    .svg-line-muted { stroke: var(--muted-foreground, #64748b); stroke-width: 1.6; }
+    .svg-line-blue { stroke: var(--primary, #2563eb); stroke-width: 1.6; }
+    .svg-line-green { stroke: var(--success, #059669); stroke-width: 1.6; }
+    .svg-line-amber { stroke: var(--warning, #d97706); stroke-width: 1.6; }
+
+    details summary { cursor: pointer; list-style: none; }
+    details summary::-webkit-details-marker { display: none; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    section, article { scroll-margin-top: 68px; }
+  </style>
+</head>
+<body class="antialiased m-0 p-0">
+
+  <!-- 顶部导航目录 -->
+  <nav class="nav-bar sticky top-0 z-20 backdrop-blur">
+    <div class="max-w-4xl mx-auto px-4 py-2.5 flex items-center gap-1.5 overflow-x-auto whitespace-nowrap no-scrollbar text-xs font-medium">
+      <a href="index.html" class="nav-link px-2.5 py-1 rounded-lg font-semibold txt-primary shrink-0">← 进度看板</a>
+      <span class="font-bold txt-primary pr-2 border-r b-line shrink-0">高值仪器监测 · 技术白皮书</span>
+      <a href="#part-1" class="nav-link px-2.5 py-1 rounded-lg">一、总体架构详拆</a>
+      <a href="#part-2" class="nav-link px-2.5 py-1 rounded-lg">二、部署与联网拓扑</a>
+      <a href="#feat-1" class="nav-link px-2.5 py-1 rounded-lg">三(1) 多对多与安全</a>
+      <a href="#feat-2" class="nav-link px-2.5 py-1 rounded-lg">三(2) 配网与强弱绑定</a>
+      <a href="#feat-3" class="nav-link px-2.5 py-1 rounded-lg">三(3) 协议与自治闭环</a>
+      <a href="#feat-4" class="nav-link px-2.5 py-1 rounded-lg">三(4) 数据库与冷热归档</a>
+      <a href="#part-4" class="nav-link px-2.5 py-1 rounded-lg">四、三条动态链路</a>
+      <a href="#part-5" class="nav-link px-2.5 py-1 rounded-lg">五、工程排雷与演示</a>
+    </div>
+  </nav>
+
+  <main class="max-w-4xl mx-auto px-4 sm:px-6 py-7 space-y-8 min-w-0">
+
+    <!-- 文档封面 -->
+    <header class="surface-card rounded-2xl p-5 sm:p-7 space-y-4">
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <span class="tag-blue px-2.5 py-0.5 rounded-full font-semibold">扬州大学 · 电子信息工程专业实习（第 28 题）</span>
+        <span class="tag-green px-2.5 py-0.5 rounded-full font-semibold">v2.1 工程封板 · CONTRACT v2.0+</span>
+        <span class="tag-neutral px-2.5 py-0.5 rounded-full">应用名称：高值仪器监测</span>
+      </div>
+
+      <h1 class="text-xl sm:text-2xl font-bold tracking-tight leading-snug ink">
+        基于鸿蒙的高值实验仪器运行状态监测与告警系统
+      </h1>
+
+      <p class="text-sm sm:text-[15px] muted leading-7">
+        <strong class="ink">项目定位：</strong>面向高校精密实验室中的高值实验仪器（如数控机床、高速离心机、真空镀膜设备等），构建一套覆盖<strong class="ink">「底层多源感知 → 异构通信传输 → 多租户中台与冷热数据库 → 纯血鸿蒙大屏与安卓协同端」</strong>的端到端物联网监护与应急告警系统。
+      </p>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs pt-1">
+        <div class="soft-box rounded-xl p-3">
+          <div class="muted">感知维度</div>
+          <div class="text-sm font-bold ink mt-0.5">5 传感 + 4 执行器</div>
+          <div class="muted mt-0.5">温/湿/烟/震/噪 · 声光屏</div>
+        </div>
+        <div class="soft-box rounded-xl p-3">
+          <div class="muted">南向异构架构</div>
+          <div class="text-sm font-bold ink mt-0.5">Hi3861 + 手机 MEMS</div>
+          <div class="muted mt-0.5">一硬一软双槽零成本互补</div>
+        </div>
+        <div class="soft-box rounded-xl p-3">
+          <div class="muted">中台与存储</div>
+          <div class="text-sm font-bold ink mt-0.5">Node.js + MySQL 8</div>
+          <div class="muted mt-0.5">内嵌 MQTT · 12 表冷热分离</div>
+        </div>
+        <div class="soft-box rounded-xl p-3">
+          <div class="muted">北向多端交付</div>
+          <div class="text-sm font-bold ink mt-0.5">鸿蒙 26.0.1 + 安卓</div>
+          <div class="muted mt-0.5">MatePad 2×4 卡片 + APK</div>
+        </div>
+      </div>
+    </header>
+
+    <!-- ====================================================================== -->
+    <!-- 第一章：系统总体架构详解（怎么串的？从哪到哪？每一块怎么做？）            -->
+    <!-- ====================================================================== -->
+    <section id="part-1" class="surface-card rounded-2xl p-5 sm:p-7 space-y-6">
+      <div class="space-y-1">
+        <div class="text-xs font-bold txt-primary tracking-wide">PART 01 · SYSTEM ARCHITECTURE</div>
+        <h2 class="text-lg sm:text-xl font-bold ink">一、系统总体架构详解：各层如何串联、每一块如何落地？</h2>
+        <p class="text-sm muted">先从最底层的物理传感器一路向上追踪到平板屏幕，把整条数据与控制链路、各层之间的连接方式以及每一块的具体实现讲清。</p>
+      </div>
+
+      <!-- 详细全景串联架构 SVG 图 -->
+      <div class="w-full overflow-x-auto">
+        <svg viewBox="0 0 760 518" class="w-full min-w-[620px] h-auto block" role="img" aria-label="系统端到端总体架构与连接路径图">
+          <defs>
+            <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--primary, #2563eb)" />
+            </marker>
+            <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--success, #059669)" />
+            </marker>
+            <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--warning, #d97706)" />
+            </marker>
+          </defs>
+
+          <!-- 1. 北向应用层 -->
+          <rect x="12" y="10" width="736" height="84" rx="12" class="svg-box-blue" />
+          <text x="28" y="33" font-size="13" class="svg-t-blue">第 4 层 · 北向交互应用层（面向管理员与协作成员）</text>
+          <text x="530" y="33" font-size="12" class="svg-t-muted">多机床驾驶舱 · 远程控制 · CSV 报表</text>
+          <rect x="28" y="45" width="352" height="38" rx="8" class="svg-item" />
+          <text x="40" y="68" font-size="12" class="svg-t-ink">华为 MatePad 11.5 S（纯血鸿蒙 API 26.0.1 + 2×4 卡片）</text>
+          <rect x="392" y="45" width="340" height="38" rx="8" class="svg-item" />
+          <text x="404" y="68" font-size="12" class="svg-t-ink">Android APK（Capacitor + React · 监控/传感双模式）</text>
+
+          <!-- 连接桥 1：北向 <-> 穿透网关 -->
+          <line x1="380" y1="94" x2="380" y2="128" class="svg-line-blue" marker-start="url(#arr-blue)" marker-end="url(#arr-blue)" />
+          <text x="394" y="116" font-size="12" class="svg-t-muted">HTTPS REST（JWT Bearer + 公钥证书钉扎 · 任意 5G / Wi-Fi）</text>
+
+          <!-- 2. 网络接入与穿透桥接层 -->
+          <rect x="12" y="130" width="736" height="58" rx="12" class="svg-box-slate" />
+          <text x="28" y="153" font-size="13" class="svg-t-ink">网络接入与穿透层（三模互通：公网穿透为主 / 2.4GHz 局域网兜底 / USB 反向转发调试）</text>
+          <text x="28" y="175" font-size="12" class="svg-t-muted">SakuraFrp 隧道 1：HTTPS :51694 → 本机 :3000 (自动 TLS 终结)    |    隧道 2：TCP :44315 → 本机 :1883 (MQTT 透传)</text>
+
+          <!-- 连接桥 2：穿透 <-> 中台 -->
+          <line x1="210" y1="188" x2="210" y2="220" class="svg-line-blue" marker-start="url(#arr-blue)" marker-end="url(#arr-blue)" />
+          <text x="220" y="209" font-size="12" class="svg-t-muted">HTTP REST (:3000)</text>
+          <line x1="560" y1="188" x2="560" y2="220" class="svg-line-amber" marker-start="url(#arr-amber)" marker-end="url(#arr-amber)" />
+          <text x="570" y="209" font-size="12" class="svg-t-muted">MQTT 3.1.1 TCP (:1883)</text>
+
+          <!-- 3. 中台服务层 -->
+          <rect x="12" y="222" width="736" height="96" rx="12" class="svg-box-blue" />
+          <text x="28" y="245" font-size="13" class="svg-t-blue">第 3 层 · 中台业务与消息中枢（单进程 Node.js + TypeScript）</text>
+          <text x="530" y="245" font-size="12" class="svg-t-muted">双通道零重复业务 · 多租户隔离</text>
+          <rect x="28" y="256" width="166" height="48" rx="8" class="svg-item" />
+          <text x="38" y="276" font-size="12" class="svg-t-ink">Express REST 路由</text>
+          <text x="38" y="294" font-size="12" class="svg-t-muted">JWT / 429限流 / 导出</text>
+          <rect x="206" y="256" width="320" height="48" rx="8" class="svg-item-green" />
+          <text x="218" y="276" font-size="12" class="svg-t-green">统一业务核心（labService + instrumentService）</text>
+          <text x="218" y="294" font-size="12" class="svg-t-muted">仪器分权 RBAC · 6位配对 · 告警状态机 · 冷热清理</text>
+          <rect x="538" y="256" width="194" height="48" rx="8" class="svg-item" />
+          <text x="548" y="276" font-size="12" class="svg-t-ink">内嵌 Aedes MQTT Broker</text>
+          <text x="548" y="294" font-size="12" class="svg-t-muted">白名单 ACL · LWT · 踢线</text>
+
+          <!-- 连接桥 3：中台 <-> 数据库 & 中台 <-> 南向 -->
+          <line x1="210" y1="318" x2="210" y2="352" class="svg-line-green" marker-start="url(#arr-green)" marker-end="url(#arr-green)" />
+          <text x="220" y="340" font-size="12" class="svg-t-muted">mysql2 连接池 (127.0.0.1:3306 · UTC 事务)</text>
+          <line x1="635" y1="318" x2="635" y2="418" class="svg-line-amber" stroke-dasharray="4 3" marker-start="url(#arr-amber)" marker-end="url(#arr-amber)" />
+          <text x="538" y="378" font-size="12" class="svg-t-muted">2.4GHz Wi-Fi / 4G</text>
+          <text x="538" y="396" font-size="12" class="svg-t-muted">MQTT + HTTPS 双向</text>
+
+          <!-- 4. 数据存储层 -->
+          <rect x="12" y="354" width="508" height="54" rx="12" class="svg-box-green" />
+          <text x="28" y="377" font-size="13" class="svg-t-green">第 2 层 · 数据存储层（MySQL 8.0.45 唯一真相源 · 12 张 InnoDB 表）</text>
+          <text x="28" y="397" font-size="12" class="svg-t-muted">租户仪器与配对 · 热明细 5万行滚动 · daily_telemetry 冷日聚合 · JTI 吊销</text>
+
+          <!-- 5. 南向异构感知执行层 -->
+          <rect x="12" y="420" width="736" height="88" rx="12" class="svg-box-amber" />
+          <text x="28" y="443" font-size="13" class="svg-t-amber">第 1 层 · 南向异构感知与执行层（单台高值仪器聚合双槽位节点）</text>
+          <text x="560" y="443" font-size="12" class="svg-t-muted">边缘自治 · 断网自保与续传</text>
+          <rect x="28" y="454" width="346" height="42" rx="8" class="svg-item" />
+          <text x="38" y="472" font-size="12" class="svg-t-ink">槽位 A · Hi3861V100 环境盒（LiteOS-M / C99）</text>
+          <text x="38" y="489" font-size="12" class="svg-t-muted">I2C0(AHT20+OLED) · ADC5(MQ-2) · PWM0(蜂鸣) · GPIO5(按键)</text>
+          <rect x="386" y="454" width="346" height="42" rx="8" class="svg-item" />
+          <text x="396" y="472" font-size="12" class="svg-t-ink">槽位 B · 安卓手机 MEMS 声振节点（同一 APK 切换）</text>
+          <text x="396" y="489" font-size="12" class="svg-t-muted">三轴加速度计(vib) · 麦克风(noise) · 屏幕爆闪+双音警报</text>
+        </svg>
+      </div>
+
+      <!-- 整体串联总述 -->
+      <div class="soft-box rounded-xl p-4 text-xs sm:text-sm leading-7 muted space-y-1.5">
+        <div class="font-bold ink text-sm">整套架构是怎么从头到尾“串起来”的？</div>
+        <p>
+          系统采用经典的<strong class="ink">「端 — 管 — 云（本地中台） — 屏」</strong>四层分层解耦设计：
+          最底层的物理信号先在<strong class="ink">南向节点</strong>完成采集、滤波与本地紧急安全判断；
+          随后通过<strong class="ink">双通道网络（硬件盒走 MQTT 长连接，手机节点走 HTTPS REST）</strong>穿过局域网或 SakuraFrp 公网隧道，汇入一台笔记本上的<strong class="ink">单进程 Node.js 中台</strong>；
+          中台完成身份鉴权、仪器分权校验、告警状态机运算与指令调度后，以统一 UTC 时间事务写入本地 <strong class="ink">MySQL 8.0 数据库</strong>；
+          最上层的<strong class="ink">鸿蒙 MatePad 平板与安卓客户端</strong>通过公网 HTTPS 定时拉取聚合视图、驱动 2×4 桌面服务卡片，并将远程控制指令经中台回传至南向硬件形成真实回执闭环。
+        </p>
+      </div>
+
+      <!-- 逐块深度拆解（五大组成模块） -->
+      <div class="space-y-3">
+        <h3 class="text-base font-bold ink">1.1 架构五大组成块逐一拆解（每一块是怎么做出来的？）</h3>
+
+        <div class="space-y-3 text-xs leading-6">
+          <!-- 块 1 -->
+          <div class="inner-card rounded-xl p-4 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="font-bold text-sm ink">① 南向硬件盒（槽位 A）：润和 Pegasus Hi3861V100 嵌入式终端</div>
+              <span class="tag-amber px-2 py-0.5 rounded font-semibold">RISC-V 160MHz · OpenHarmony LiteOS-M · C99</span>
+            </div>
+            <p class="muted">
+              <strong class="ink">物理组装与防冲突：</strong>开发套件共含 6 块板卡，实测排查发现环境监测板与炫彩灯板在 <code>GPIO_09</code>（蜂鸣器 PWM0 vs 光敏 ADC4）和 <code>GPIO_11</code>（MQ-2 烟雾 ADC5 vs 绿灯 PWM2）上存在硬件引脚复用冲突，禁止直接叠插。因此节点 A 固定采用<strong class="ink">「底板 + Hi3861 核心板 + 中间槽 SSD1306 OLED + 右侧槽环境监测板」</strong>的零冲突组合：<code>GPIO_13/14 (I2C0)</code> 共总线同时挂载 AHT20 温湿度传感器（地址 <code>0x38</code>）与 OLED 屏（地址 <code>0x3C</code>），<code>GPIO_11 (ADC5)</code> 接 MQ-2 烟雾，<code>GPIO_09 (PWM0)</code> 驱蜂鸣器，<code>GPIO_05</code> 接物理 <code>USER</code> 按键。
+            </p>
+            <p class="muted">
+              <strong class="ink">软件分层与编译链：</strong>在 WSL2 <code>Ubuntu-20.04</code>（Python 3.8.10 + <code>gcc_riscv32</code> + <code>gn/ninja/hb</code>）中编译固件，Windows 端用 HiBurn 经串口烧录。固件运行双 RTOS 线程解耦：<strong class="ink">高优先级硬件线程</strong>每 50ms 轮询按键、每 1s 采传感器滤波并驱动本地 4 态烟雾状态机与 10 秒看门狗；<strong class="ink">网络线程</strong>负责 Wi-Fi STA 连网、Paho <code>MQTTPacket</code> 长连接通信、16 槽 <code>cmdId</code> 去重以及 SoftAP 网页配网。
+            </p>
+          </div>
+
+          <!-- 块 2 -->
+          <div class="inner-card rounded-xl p-4 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="font-bold text-sm ink">② 南向声振边缘节点（槽位 B）：闲置安卓手机 MEMS 终端</div>
+              <span class="tag-amber px-2 py-0.5 rounded font-semibold">一包双形态 · 三轴加速度计 + WebAudio + 声光执行</span>
+            </div>
+            <p class="muted">
+              <strong class="ink">为何引入异构手机节点：</strong>高值实验仪器既怕机箱温湿烟恶化，又怕主轴偏心震动与轴承异响，而硬件套件不含工业震动/声学模块。本系统直接复用同一份 <code>SmartLab-Android.apk</code>，在登录页/设置页可一键切入「边缘传感节点模式」，将闲置安卓手机零成本转化为高频声振传感器。
+            </p>
+            <p class="muted">
+              <strong class="ink">信号处理与执行实现：</strong>通过一阶低通滤波实时剥离 9.8 m/s² 重力分量，提取三轴纯线性震动矢量模长的 2.5s 窗口峰值（<code>vib</code>，单位 <code>m/s²</code>）；结合 WebAudio <code>AnalyserNode</code> 计算麦克风时域 RMS 能量换算环境分贝（<code>noise</code>，单位 <code>dB</code>，拒权自动优雅降级纯震动）。同时开启 <code>FLAG_KEEP_SCREEN_ON</code> 常亮防休眠、内置 50 条 <code>localStorage</code> 断网续传队列，并支持远程触发 <code>alarm_strobe</code>（全屏警灯爆闪 + 880/660Hz 双音警报 + 机身震动）与 <code>oled_msg</code> 大字警示牌。
+            </p>
+          </div>
+
+          <!-- 块 3 -->
+          <div class="inner-card rounded-xl p-4 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="font-bold text-sm ink">③ 服务端中台：单进程 Node.js (TS) + Express + 内嵌 Aedes MQTT</div>
+              <span class="tag-blue px-2 py-0.5 rounded font-semibold">分层模块化单体 · REST :3000 + MQTT :1883</span>
+            </div>
+            <p class="muted">
+              <strong class="ink">代码分层设计：</strong>后端严格拆分为 <code>routes/api.ts</code>（HTTP 路由与入参校验）→ <code>middleware/</code>（统一响应信封、<code>traceId</code> 注入、JWT 与 <code>jti</code> 吊销拦截、429 滑动窗口限流）→ <code>mqtt/brokerAndBridge.ts</code>（内嵌 Aedes MQTT 3.1.1 服务器、主题级白名单 ACL、LWT 离线感知与解绑踢线）→ <code>services/</code>（<code>instrumentService</code> 管多租户与配对、<code>labService</code> 管遥测/告警/指令闭环、<code>retentionService</code> 管冷热清理）。
+            </p>
+            <p class="muted">
+              <strong class="ink">核心架构优势：</strong>将 HTTP 服务与 MQTT Broker 整合进同一进程并共享 Service 层，避免了独立部署 Mosquitto 后跨进程桥接、业务逻辑写两遍的问题；且无需安装额外外部中间件，单条命令即可一键拉起完整中台。
+            </p>
+          </div>
+
+          <!-- 块 4 -->
+          <div class="inner-card rounded-xl p-4 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="font-bold text-sm ink">④ 数据持久层：MySQL 8.0.45 关系数据库（唯一真相源）</div>
+              <span class="tag-green px-2 py-0.5 rounded font-semibold">InnoDB · utf8mb4 · UTC DATETIME(3) · 12 张表</span>
+            </div>
+            <p class="muted">
+              <strong class="ink">表体系与一致性保障：</strong>锁定仅监听 <code>127.0.0.1:3306</code>、全局时区 <code>+00:00 (UTC)</code> 与严格模式，由 12 张 InnoDB 表承担全部账号、仪器资产、多对多权限、配对码、热遥测明细、日聚合冷统计、阈值、告警、指令流水、审计日志与 JWT 吊销记录的持久化存储。后端启动时执行幂等迁移脚本 <code>ensureEnterpriseSchema()</code>，确保新老环境无损平滑升级。
+            </p>
+          </div>
+
+          <!-- 块 5 -->
+          <div class="inner-card rounded-xl p-4 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="font-bold text-sm ink">⑤ 北向多端应用：华为纯血鸿蒙大屏 + 独立安卓客户端</div>
+              <span class="tag-blue px-2 py-0.5 rounded font-semibold">HarmonyOS 7.0 (ArkTS) + Android (Capacitor/React)</span>
+            </div>
+            <p class="muted">
+              <strong class="ink">纯血鸿蒙旗舰端（MatePad 11.5 S / API 26.0.1）：</strong>采用 ArkTS Stage 模型开发，覆盖 2800×1840 横竖屏自适应布局、原生系统矢量图标 <code>SymbolGlyph</code>、自定义 <code>SmartModal</code> 弹簧动效弹窗、微进度量程条与 2D Canvas 折线图；并基于 <code>FormExtensionAbility</code> 落地<strong class="ink">原生 2×4 桌面服务卡片（<code>InstrumentCard.ets</code>）</strong>，主程序轮询自动同步最新温/湿/震/噪与活跃告警数至桌面，点击卡片经 <code>EntryAbility</code> 路由直达概览或告警页。<br />
+              <strong class="ink">跨生态安卓端：</strong>使用 Capacitor 6 + Vite + React 1:1 复刻全部 6 大视图与动效，配套 GitHub Actions 云端自动编译发布 <code>SmartLab-Android.apk</code>，兼顾团队日常监控与闲置手机变身边缘传感器的双形态需求。双端共享顶层缓存 0 闪白（SWR）、可调刷新频率、自定义排序、断网指数退避重连及真 CSV 巡检报表导出能力。
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================== -->
+    <!-- 第二章：服务器部署、三模联网与架构演进权衡                                -->
+    <!-- ====================================================================== -->
+    <section id="part-2" class="surface-card rounded-2xl p-5 sm:p-7 space-y-5">
+      <div class="space-y-1">
+        <div class="text-xs font-bold txt-primary tracking-wide">PART 02 · DEPLOYMENT &amp; NETWORKING</div>
+        <h2 class="text-lg sm:text-xl font-bold ink">二、网络怎么连？服务器如何部署与扩展？</h2>
+        <p class="text-sm muted">解决物联网落地中最现实的三大问题：跨网连通性、部署成本与断网容错、以及从单机向企业集群的演进边界。</p>
+      </div>
+
+      <!-- 三模网络接入 -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs leading-6">
+        <div class="soft-box rounded-xl p-4 space-y-1">
+          <span class="tag-blue inline-block px-2 py-0.5 rounded font-semibold">模式 1 · 跨公网主力</span>
+          <div class="font-bold text-sm ink">SakuraFrp 双隧道穿透</div>
+          <p class="muted">将本机 <code>:3000</code> 映射为公网自动 HTTPS（<code>yd.frp-cat.com:51694</code>），将 <code>:1883</code> 透传为公网 MQTT（<code>frp-cat.com:44315</code>）。平板连 5G、板子连任意 2.4GHz 热点即可跨城联调。</p>
+        </div>
+        <div class="soft-box rounded-xl p-4 space-y-1">
+          <span class="tag-green inline-block px-2 py-0.5 rounded font-semibold">模式 2 · 离线局域网兜底</span>
+          <div class="font-bold text-sm ink">2.4GHz 热点直连</div>
+          <p class="muted">若演示现场外网中断，电脑、平板与开发板接入同一 <strong>2.4GHz 热点</strong>（Hi3861 仅支持 2.4GHz Wi-Fi 4），App 切换至本机局域网 IP <code>:3000</code>，零外网依赖照常运行。</p>
+        </div>
+        <div class="soft-box rounded-xl p-4 space-y-1">
+          <span class="tag-amber inline-block px-2 py-0.5 rounded font-semibold">模式 3 · 校园网破隔离</span>
+          <div class="font-bold text-sm ink">USB hdc 反向端口转发</div>
+          <p class="muted">针对校园网开启 AP 隔离导致终端无法互访局域网 IP 的场景，通过数据线执行 <code>hdc rport tcp:3000 tcp:3000</code>，平板访问 <code>127.0.0.1:3000</code> 零延迟直连。</p>
+        </div>
+      </div>
+
+      <!-- 单机端口 vs 大厂集群 + 自建 vs 云平台 -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs leading-6">
+        <div class="soft-box rounded-xl p-4 space-y-1.5">
+          <div class="font-bold text-sm ink">单节点双端口容量 vs 企业级分布式集群</div>
+          <p class="muted">
+            TCP 端口天生支持全双工双向通信，并非“一口进、一口出”。本中台开放 <code>:3000</code>（HTTPS/HTTP 协议）与 <code>:1883</code>（MQTT 协议）两个入口，基于 Node.js 异步事件循环，单台普通笔记本即可轻松承载数百节点并发，满足高校实验室规模绰绰有余。<br />
+            <strong class="ink">大厂高并发演进方式：</strong>大型平台对外同样只暴露统一入口域名，但入口处部署<strong class="ink">负载均衡器（Nginx / LVS）</strong>，将流量动态分发至后端多台<strong class="ink">无状态应用服务器</strong>，共享底层的 Redis、MySQL 主从与 EMQX 集群。本系统已将 JWT 吊销状态持久化至 MySQL <code>revoked_tokens</code>，HTTP 服务层天然具备水平扩容基础。
+          </p>
+        </div>
+
+        <div class="soft-box rounded-xl p-4 space-y-1.5">
+          <div class="font-bold text-sm ink">架构选型权衡：为何自建中台而非直连公有云 IoTDA？</div>
+          <p class="muted">
+            公有云物联网平台（如华为云 IoTDA）主要托管海量设备连接与物模型，并不能替代业务后端与历史数据库：其北向订阅采用单向 AMQP 1.0，<strong>出于安全红线禁止将租户级 AccessKey 放入客户端 App 直连</strong>，设备影子仅缓存最新一帧而非长期历史，且免费测试单元通常存在每日消息额度限制（如约 1 万条/天，双节点高频上报难以长期覆盖）。<br />
+            借鉴开源工业平台 <strong>ThingsBoard</strong> 三通道思想自建轻量中台，实现零消息配额限制、全链路数据主权可控，并彻底消除现场演示对公有云的单点依赖。
+          </p>
+        </div>
+      </div>
+
+      <!-- 异机迁移部署指南 -->
+      <div class="callout-green rounded-xl p-4 text-xs leading-6 muted">
+        <strong class="ink">📦 异机无缝迁移部署说明：</strong>
+        本系统完全可移植至任意 Windows/Linux 主机部署。内网穿透的实名认证与隧道额度绑定于穿透账号而非单台电脑硬件；迁移新主机时仅需四步：① 拉取 Git 仓库并构建 <code>backend</code>；② 部署 MySQL 8.0 并导入 <code>init.sql</code>（或通过 <code>mysqldump</code> 迁移存量数据）；③ 离线拷贝未入库的本地 <code>.env</code> 与穿透客户端目录；④ <strong class="ink">先停止原主机上的隧道进程</strong>（同一隧道不可在多机同时在线以免冲突），再于新主机启动——公网域名、端口与 HTTPS 证书均保持不变，所有平板、手机与开发板<strong class="ink">零配置修改即可无缝重连</strong>。
+      </div>
+    </section>
+
+    <!-- ====================================================================== -->
+    <!-- 第三章：四大核心功能及其底层实现原理（功能紧贴原理 + 行业对标）            -->
+    <!-- ====================================================================== -->
+    <section class="space-y-6">
+      <div class="px-1 space-y-1">
+        <div class="text-xs font-bold txt-primary tracking-wide">PART 03 · CORE MECHANISMS &amp; PRINCIPLES</div>
+        <h2 class="text-lg sm:text-xl font-bold ink">三、核心功能与底层实现原理（附工业标准对标）</h2>
+        <p class="text-sm muted">从多租户权限、设备入网安全、实时通信闭环到冷热数据存储，逐一拆解系统“为什么这么做”以及“底层是怎么实现的”。</p>
+      </div>
+
+      <!-- ===== 3.1 多对多协作与线上安全防线 ===== -->
+      <article id="feat-1" class="surface-card rounded-2xl p-5 sm:p-7 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="tag-blue px-2 py-0.5 rounded text-xs font-bold">机制 3.1 · 资产模型与权限安全</span>
+            <h3 class="text-base sm:text-lg font-bold ink mt-1">多对多协作模型（仪器房间）与线上四道安全防线</h3>
+          </div>
+          <span class="text-xs muted font-mono">instruments · instrument_members · revoked_tokens</span>
+        </div>
+
+        <p class="text-xs sm:text-sm muted leading-7">
+          系统不将裸传感器直接暴露给全局用户，而是抽象出<strong class="ink">「高值仪器（<code>instruments</code>）」</strong>作为中间资产枢纽（可直观理解为每台机床专属的“监控房间”）。任意用户注册后均可创建、编辑、删除名下仪器，并按角色邀请协作成员，实现跨账号零数据越权的多租户协作。
+        </p>
+
+        <!-- 多对多关系 SVG 图 -->
+        <div class="w-full overflow-x-auto">
+          <svg viewBox="0 0 760 268" class="w-full min-w-[600px] h-auto block" role="img" aria-label="北向多对多与南向按槽绑定关系图">
+            <rect x="10" y="12" width="215" height="244" rx="12" class="svg-box-blue" />
+            <text x="24" y="36" font-size="13" class="svg-t-blue">北向：多账号 + 多终端</text>
+            <text x="24" y="54" font-size="12" class="svg-t-muted">多对多协作 (M:N)</text>
+            <rect x="22" y="68" width="191" height="44" rx="8" class="svg-item" />
+            <text x="32" y="88" font-size="12" class="svg-t-ink">账号A · 平板 &amp; 手机同登</text>
+            <text x="32" y="104" font-size="12" class="svg-t-muted">独立 jti · 单端登出互不踢线</text>
+            <rect x="22" y="124" width="191" height="44" rx="8" class="svg-item" />
+            <text x="32" y="144" font-size="12" class="svg-t-ink">账号B · 协作成员手机</text>
+            <text x="32" y="160" font-size="12" class="svg-t-muted">operator（可控 / 改阈值）</text>
+            <rect x="22" y="180" width="191" height="44" rx="8" class="svg-item" />
+            <text x="32" y="200" font-size="12" class="svg-t-ink">账号C · 指导教师平板</text>
+            <text x="32" y="216" font-size="12" class="svg-t-muted">viewer（仅只读与导出）</text>
+
+            <line x1="225" y1="90" x2="275" y2="95" class="svg-line-blue" />
+            <line x1="225" y1="90" x2="275" y2="195" class="svg-line-blue" />
+            <line x1="225" y1="146" x2="275" y2="95" class="svg-line-blue" />
+            <line x1="225" y1="202" x2="275" y2="95" class="svg-line-blue" />
+            <line x1="225" y1="202" x2="275" y2="195" class="svg-line-blue" stroke-dasharray="4 3" />
+
+            <rect x="275" y="12" width="210" height="244" rx="12" class="svg-box-green" />
+            <text x="289" y="36" font-size="13" class="svg-t-green">中枢：高值仪器资产</text>
+            <text x="289" y="54" font-size="12" class="svg-t-muted">MySQL instruments 表</text>
+            <rect x="287" y="68" width="186" height="78" rx="8" class="svg-item-green" />
+            <text x="298" y="90" font-size="12" class="svg-t-ink">仪器 1 · 1号精密机床</text>
+            <text x="298" y="109" font-size="12" class="svg-t-muted">拥有者：账号A (owner)</text>
+            <text x="298" y="128" font-size="12" class="svg-t-muted">成员：B操作 / C只读</text>
+            <rect x="287" y="162" width="186" height="78" rx="8" class="svg-item" />
+            <text x="298" y="184" font-size="12" class="svg-t-ink">仪器 2 · 2号高速离心机</text>
+            <text x="298" y="203" font-size="12" class="svg-t-muted">拥有者：账号A (owner)</text>
+            <text x="298" y="222" font-size="12" class="svg-t-muted">成员：C只读（B无权访问）</text>
+
+            <line x1="485" y1="95" x2="535" y2="85" class="svg-line-amber" />
+            <line x1="485" y1="115" x2="535" y2="128" class="svg-line-amber" />
+            <line x1="485" y1="190" x2="535" y2="180" class="svg-line-amber" />
+            <line x1="485" y1="210" x2="535" y2="222" class="svg-line-amber" />
+
+            <rect x="535" y="12" width="215" height="244" rx="12" class="svg-box-amber" />
+            <text x="549" y="36" font-size="13" class="svg-t-amber">南向：按槽位签发凭据</text>
+            <text x="549" y="54" font-size="12" class="svg-t-muted">每台仪器固定 2 槽 (1:N)</text>
+            <rect x="547" y="66" width="191" height="36" rx="7" class="svg-item" />
+            <text x="557" y="88" font-size="12" class="svg-t-ink">槽A: Hi3861 (hw-a1b2…)</text>
+            <rect x="547" y="108" width="191" height="36" rx="7" class="svg-item" />
+            <text x="557" y="130" font-size="12" class="svg-t-ink">槽B: 传感手机 (mob-c3d4…)</text>
+            <rect x="547" y="162" width="191" height="36" rx="7" class="svg-item" />
+            <text x="557" y="184" font-size="12" class="svg-t-ink">槽A: 另块板 (hw-e5f6…)</text>
+            <rect x="547" y="204" width="191" height="36" rx="7" class="svg-item" />
+            <text x="557" y="226" font-size="12" class="svg-t-ink">槽B: 另台机 (mob-g7h8…)</text>
+          </svg>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs leading-6">
+          <div class="soft-box rounded-xl p-4 space-y-1.5">
+            <div class="font-bold text-sm ink">底层实现：北向 M:N 关联 + 南向唯一槽位约束</div>
+            <p class="muted">
+              • <strong class="ink">北向多对多</strong>：通过关系中间表 <code>instrument_members(instrument_id, user_id, role)</code> 关联用户与仪器，支持一人监看多台仪器、一台仪器被多人同时监看；且同账号多端登录分别持有带唯一 <code>jti</code> 的 JWT，登出仅将当前 <code>jti</code> 写入 <code>revoked_tokens</code> 持久化吊销，服务重启不失效、也不误踢其他已登录终端。<br />
+              • <strong class="ink">南向槽位锁死</strong>：<code>devices</code> 表建立唯一索引 <code>UNIQUE(instrument_id, node_kind)</code>，严格限定每台仪器最多绑定 1 个 <code>hi3861</code> 槽位和 1 个 <code>phone</code> 槽位，杜绝同槽多设备上报冲突。
+            </p>
+          </div>
+
+          <div class="soft-box rounded-xl p-4 space-y-1.5">
+            <div class="font-bold text-sm ink">线上防越权与防误操作（对标 IEC 62443 四道防线）</div>
+            <p class="muted">
+              ① <strong class="ink">仪器分级 RBAC（✅已落地）</strong>：<code>viewer</code> 仅可查看与导出报表；<code>operator</code> 可改阈值、切换模式、下发控制与确认告警；唯有 <code>owner</code> 可生成配对码、解绑节点、管理成员（含告警横幅快捷共享）及删除仪器，越权请求全链路返回 <code>403 FORBIDDEN</code>。<br />
+              ② <strong class="ink">防误操作与逻辑联锁（✅已落地）</strong>：高危动作二次弹窗确认；同执行器存在在途指令时拦截并发冲突（<code>409</code>）；烟雾危急时板端硬件强制联锁拒关。<br />
+              ③ <strong class="ink">指令级操作审计（✅已落地）</strong>：<code>event_logs</code> 完整记录操作人、毫秒时间戳与 <code>trace_id</code>。<br />
+              ④ <strong class="ink">高危工控扩展边界</strong>：面向核电/化工级高危装置时，可在现有 RBAC 上继续叠加双人复核（四眼原则）与限时检修工单审批流。
+            </p>
+          </div>
+        </div>
+      </article>
+
+      <!-- ===== 3.2 自助入网、随时重配与强弱绑定 ===== -->
+      <article id="feat-2" class="surface-card rounded-2xl p-5 sm:p-7 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="tag-amber px-2 py-0.5 rounded text-xs font-bold">机制 3.2 · 预置入网与物理归属安全</span>
+            <h3 class="text-base sm:text-lg font-bold ink mt-1">双槽位免重烧配网、行业模式对标及「弱绑定 → 强绑定」安全演进</h3>
+          </div>
+          <span class="text-xs muted font-mono">SoftAP 192.168.5.1 · Enrollment Token · 强弱绑定</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs leading-6">
+          <div class="soft-box rounded-xl p-4 space-y-1.5">
+            <div class="font-bold text-sm ink">槽位 A（Hi3861 硬件盒）：SoftAP 动态配网与物理重配</div>
+            <p class="muted">
+              • <strong class="ink">首次绑定</strong>：拥有者在客户端点击「绑定环境盒」，后端预建设备记录 <code>hw-&lt;12hex&gt;</code> 并一次性下发 48 位随机 <code>deviceToken</code>（库内仅存 SHA-256）及公网 MQTT 入口。手机连接板卡热点 <code>SmartLab-001</code>（WPA2 密码 <code>12345678</code>）打开 <code>192.168.5.1</code>，依次填入 <strong class="ink">3 组 6 项配置</strong>：① 上网用 2.4GHz Wi-Fi 名称与密码；② MQTT 主机与端口；③ 刚刚签发的设备编号 <code>hw-xxx</code> 与设备令牌。保存后写入片上 Flash <code>KVStore</code>（带 <code>sl_valid</code> 原子标记防掉电写坏）自动重启上线。<br />
+              • <strong class="ink">随时重配机制</strong>：联网后更换 Wi-Fi 或改绑其他仪器无需重新烧录固件——既可亲手<strong>长按板载 <code>USER</code> 物理键 3 秒</strong>立刻重启热点（物理在场认证），也可在找不到旧 Wi-Fi 满 <strong>30 秒后自动回退配网模式</strong>防变砖。
+            </p>
+          </div>
+
+          <div class="soft-box rounded-xl p-4 space-y-1.5">
+            <div class="font-bold text-sm ink">槽位 B（安卓手机节点）：6 位一次性配对码 10 秒入网</div>
+            <p class="muted">
+              • <strong class="ink">免登录原子核销</strong>：拥有者在主控端点击「绑定手机节点」，后端向 <code>pairing_codes</code> 表写入 10 分钟有效的 6 位加密随机码（仅存 <code>BINARY(32)</code> SHA-256 摘要，且核销接口启用 429 滑动窗口防爆破限流）。备用机切入「边缘传感模式」免登录输入 6 位码，后端在事务内一次性核销并签发 <code>mob-&lt;12hex&gt;</code> 与 48 位随机 Token 及默认震动/噪音阈值，手机保存后<strong class="ink">立即自动启动采集上报</strong>。<br />
+              • <strong class="ink">槽位替换与防呆说明</strong>：仅仪器拥有者本人有权对所属槽位发起重绑，外部人员无法越权踢掉他人设备；拥有者重绑时系统在事务内自动吊销旧凭据并踢断旧会话，同时完整保留历史遥测数据（若追求更严格的防误操作规范，可配置为“槽位在线时须先显式解绑再允许新绑”）。
+            </p>
+          </div>
+        </div>
+
+        <!-- 行业标准对标 -->
+        <div class="callout-amber rounded-xl p-4 text-xs leading-6 space-y-1.5">
+          <div class="font-bold text-sm ink">🔍 行业技术对标：为何采用“主控端签发门票、设备认领入网”？</div>
+          <p class="muted">
+            消费级智能家居（如小米米家、涂鸦智能、Matter）表面上看似“手机扫设备二维码即可直连”，但底层安全闭环本质完全一致：<strong class="ink">均是由已认证的主控端先向云端申请临时授权令牌（Token），再通过近场通道（BLE 蓝牙或 SoftAP 热点）写入白板设备，最终由设备凭该令牌向云端换取“一机一密”的长效身份凭证（如米家 <code>DID/KEY</code>、涂鸦 <code>devid/secret_key</code>）</strong>。设备本体所印二维码（如 Matter 规范）并非用于确立归属权，而是用于近场防配错及建立初始加密信道（PASE）。<br />
+            本系统所用的通用安卓 APK 与无蓝牙、无产线预烧条件的 Hi3861 开发板，天然对应工业物联网标准的 <strong class="ink">Enrollment Token（受信任用户注册令牌，如 AWS IoT Trusted User / ThingsBoard Provisioning）</strong>。若后续商业化量产，只需选用含 BLE 模组的芯片（如 Hi3863）由鸿蒙 App 自动完成蓝牙近场下发，即可实现消费级无感配网体验。
+          </p>
+        </div>
+
+        <!-- 线下防抢绑三层安全演进 -->
+        <div class="soft-box rounded-xl p-4 text-xs leading-6 space-y-2">
+          <div class="font-bold text-sm ink">🛡️ 设备物理归属安全：从「弱绑定」向「硬件级强绑定」的三层演进</div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-1">
+            <div class="inner-card rounded-lg p-3 space-y-1">
+              <span class="tag-amber inline-block px-2 py-0.5 rounded font-semibold">第 1 层 · 弱绑定（当前原型）</span>
+              <p class="muted">后端校验软件签发的 <code>hw-xxx</code> 与密钥，尚未锁定板卡固有物理标识。物理接触板卡长按 3 秒键可将其重配至其他账号（但绝不会泄露原仪器历史数据），适用于普通环境传感器与教学实验套件。</p>
+            </div>
+            <div class="inner-card rounded-lg p-3 space-y-1">
+              <span class="tag-blue inline-block px-2 py-0.5 rounded font-semibold">第 2 层 · 软件级强绑定</span>
+              <p class="muted">采集并入库芯片固有唯一硬件指纹（如 Wi-Fi MAC 或 eFuse SN）：原拥有者未主动解绑前，云端拒绝同一硬件号绑定至新账号。可阻断绝大多数误绑与常规抢绑，但面对专业攻击仍存在“明文伪造号”和“物理重刷改号固件”两类边界风险。</p>
+            </div>
+            <div class="inner-card rounded-lg p-3 space-y-1">
+              <span class="tag-green inline-block px-2 py-0.5 rounded font-semibold">第 3 层 · 硬件级强绑定（商用安防）</span>
+              <p class="muted">在高安防设备（智能门锁、摄像头、工业网关）中，除唯一硬件 SN 外还叠加两把硬锁：① <strong>安全芯片（SE）不可导出私钥</strong>（云端挑战-应答签名，彻底防冒充）；② <strong>安全启动（Secure Boot）</strong>（拒启未签名盗版固件），实现原主未解绑则硬件不可复用的强防盗机制。</p>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- ===== 3.3 通信协议、采样节拍、断网自治与真闭环 ===== -->
+      <article id="feat-3" class="surface-card rounded-2xl p-5 sm:p-7 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="tag-green px-2 py-0.5 rounded text-xs font-bold">机制 3.3 · 通信协议与实时闭环</span>
+            <h3 class="text-base sm:text-lg font-bold ink mt-1">MQTT / HTTPS 协议机制、采样与刷新节拍、断网自治及五态真回执</h3>
+          </div>
+          <span class="text-xs muted font-mono">MQTT 3.1.1 · TLS Pinning · 4态状态机 · 10s WDT</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs leading-6">
+          <div class="soft-box rounded-xl p-4 space-y-1.5">
+            <div class="font-bold text-sm ink">① 硬件通信为何选用 MQTT？（对比 HTTP）</div>
+            <p class="muted">
+              HTTP 属于“请求-应答”短交互，服务端无法主动向单片机推送指令；而 <strong>MQTT 3.1.1</strong> 是专为嵌入式设计的超轻量发布/订阅长连接协议，最小报文头仅 <strong>2 字节</strong>。Hi3861 建立长连接后按频道（Topic）全双工交互，远程开关指令可毫秒级抵达。<br />
+              • <strong>LWT 遗嘱</strong>：断电失联时由 Broker 自动广播 <code>offline</code> 实现秒级离线感知；<br />
+              • <strong>主题白名单 ACL</strong>：默认拒绝策略，严格锁死设备仅能读写自身 <code>deviceId</code> 的精确主题，封禁 <code>+/#</code> 通配符防跨租户窃听；<br />
+              • <strong>非保留下行铁律</strong>：<code>/commands</code> 严禁设为 Retained（<code>retain=false</code>），避免硬件重启后重复执行历史控制命令。
+            </p>
+          </div>
+
+          <div class="soft-box rounded-xl p-4 space-y-1.5">
+            <div class="font-bold text-sm ink">② HTTPS 传输安全原理（加密 ≠ 编码）</div>
+            <p class="muted">
+              需明确区分<strong>编码（Encoding）</strong>与<strong>加密（Encryption）</strong>：编码仅改变公开表示形式（如 Base64/UTF-8），不具备保密性；而 <strong>HTTPS = HTTP + TLS 安全隧道</strong>，同时提供三大保障——公网传输加密（防窃听）、消息完整性校验（防半路篡改）与数字证书验身（防中间人假冒服务器）。<br />
+              本系统由 SakuraFrp 在公网 <code>:51694</code> 完成 TLS 终结，同时在鸿蒙端（<code>options.caPath</code>）与安卓端（<code>network_security_config.xml</code>）内置单域名公钥信任锚点（证书钉扎），在不放开全局证书校验的前提下确保跨公网安全通信。
+            </p>
+          </div>
+        </div>
+
+        <div class="soft-box rounded-xl p-4 text-xs leading-6 space-y-1.5">
+          <div class="font-bold text-sm ink">③ 采样频率与客户端刷新节拍的工程设计（5s 上报 vs 2.5s 刷新）</div>
+          <p class="muted">
+            Hi3861 固件内部以 <strong>1 秒（<code>SL_SAMPLE_MS = 1000</code>）</strong>周期采集传感器并执行滑动均值滤波与本地安全判定，以 <strong>5 秒（<code>SL_TELEMETRY_MS = 5000</code>）</strong>周期向中台发送遥测帧；而安卓手机 MEMS 节点针对变化更快的震动与噪音，以 <strong>2.5 秒</strong>周期上报。<br />
+            北向客户端默认采用 <strong>2.5 秒轮询（支持 1–60s 自定义调频）</strong>基于三点考量：① 精准匹配声振节点 2.5s 的高频刷新需求；② 对 5s 上报的环境节点形成 <strong>2 倍过采样观测窗口</strong>，将异步时钟错位导致的最坏上屏延迟从 4.9 秒压缩至 2.5 秒以内（平均延迟 1.25 秒）；③ 及时刷新告警跃迁、设备在线心跳与协作成员变更状态。
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs leading-6">
+          <div class="soft-box rounded-xl p-4 space-y-1.5">
+            <div class="font-bold text-sm ink">④ 边缘断网自治与缓存续传</div>
+            <p class="muted">
+              • <strong>Hi3861 本地自保</strong>：硬件任务独立于网络运行，内置 <strong>4 态防抖/回差烟雾安全机</strong>（<code>NORMAL → PENDING → ALARM → RECOVERY</code>，连超 3 次告警、低于阈值减去回差连 3 次消警防抖动）与 <strong>10 秒硬件看门狗</strong>防死机。当烟雾冲破危急线（阈值+100），无视断网与 60 秒手动静音窗口直接拉响蜂鸣器，远端误点关闭亦会被拒绝并返回 <code>LOCAL_ALARM_ACTIVE</code>。<br />
+              • <strong>手机节点断网续传</strong>：弱网或断网时自动将采样存入本地 <strong>50 条 FIFO 队列</strong>，网络恢复后携原 <code>sampleId</code> 幂等自动补传（遇 <code>401/403</code> 凭据吊销则停止缓存并提示重配）。
+            </p>
+          </div>
+
+          <div class="soft-box rounded-xl p-4 space-y-1.5">
+            <div class="font-bold text-sm ink">⑤ 五态真闭环远程控制</div>
+            <p class="muted">
+              杜绝“界面点亮即默认成功”的伪控制：每条指令分配全局 UUID <code>cmdId</code> 与有效期 <code>expiresAt</code>，历经 <code>queued → sent → succeeded / failed / expired</code> 全生命周期；板端维护 <strong>16 槽环形去重缓存</strong>避免网络重传反复触发执行器，待引脚真实驱动后上报硬件 <code>actualState</code>，客户端收到明确回执才更新状态。
+            </p>
+          </div>
+        </div>
+      </article>
+
+      <!-- ===== 3.4 数据库原理、冷热归档与北向呈现 ===== -->
+      <article id="feat-4" class="surface-card rounded-2xl p-5 sm:p-7 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="tag-blue px-2 py-0.5 rounded text-xs font-bold">机制 3.4 · 持久化存储与数据治理</span>
+            <h3 class="text-base sm:text-lg font-bold ink mt-1">MySQL 12 张表设计、热滚动冷聚合归档与巡检报表导出</h3>
+          </div>
+          <span class="text-xs muted font-mono">InnoDB B+Tree · daily_telemetry · UTF-8 BOM CSV</span>
+        </div>
+
+        <div class="soft-box rounded-xl p-4 text-xs leading-6 space-y-2">
+          <div class="font-bold text-sm ink">① 数据库底层保障与 12 张核心表全景</div>
+          <p class="muted">
+            依托 MySQL 8.0 InnoDB 存储引擎的 <strong class="ink">B+ 树联合索引</strong>（如 <code>(device_id, sensor_key, received_at)</code> 实现万级采样毫秒级范围查询）与 <strong class="ink">ACID 事务</strong>（确保多表写入或清理中途异常可完整回滚），配合全局 <strong class="ink">UTC 时间</strong>及四大追踪 ID（<code>instrumentId</code> / <code>deviceId</code> / <code>sampleId+(bootId,seq)</code> / <code>cmdId</code>）实现跨四端精准对账：
+          </p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-1">
+            <div class="inner-card rounded-lg p-2.5">
+              <div class="font-bold txt-primary">租户与资产 (5张)</div>
+              <div class="muted"><code>users</code> · <code>revoked_tokens</code> · <code>instruments</code> · <code>instrument_members</code> · <code>pairing_codes</code></div>
+            </div>
+            <div class="inner-card rounded-lg p-2.5">
+              <div class="font-bold txt-ok">节点与热明细 (2张)</div>
+              <div class="muted"><code>devices</code>（槽位唯一索引）· <code>telemetry</code>（复合主键防重）</div>
+            </div>
+            <div class="inner-card rounded-lg p-2.5">
+              <div class="font-bold txt-warn">规则与审计 (4张)</div>
+              <div class="muted"><code>thresholds</code> · <code>alarms</code> · <code>commands</code> · <code>event_logs</code></div>
+            </div>
+            <div class="inner-card rounded-lg p-2.5">
+              <div class="font-bold txt-err">长期冷归档 (1张)</div>
+              <div class="muted"><code>daily_telemetry</code>（日级最小/最大/加权均值与样本总数）</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs leading-6">
+          <div class="soft-box rounded-xl p-4 space-y-1.5">
+            <div class="font-bold text-sm ink">② 热滚动 + 原子加权冷聚合原理（防硬盘爆仓）</div>
+            <p class="muted">
+              高频采样持续追加写入热表 <code>telemetry</code>（不直接覆盖已有行）。后台守护任务 <code>retentionService</code> 每 <strong>60 秒</strong>检查双水位线——<strong>超 7 天</strong>或<strong>超 50,000 行</strong>。触发淘汰时，每批仅锁定最老 500 行（采用 <code>FOR UPDATE SKIP LOCKED</code> 避免阻塞实时写入），在<strong class="ink">同一数据库事务</strong>内按精确加权平均公式 <code>(旧均值×旧条数 + 新均值×新条数) ÷ 总条数</code> 折叠入冷表 <code>daily_telemetry</code>，确认落盘后再按主键删除该批热行。前端查询日趋势接口时自动单快照无缝合并冷归档与当日热数据（误差为 0），实现硬盘空间有界恒定而长期趋势永不丢失。
+            </p>
+          </div>
+
+          <div class="soft-box rounded-xl p-4 space-y-1.5">
+            <div class="font-bold text-sm ink">③ 巡检报表导出与北向桌面化体验</div>
+            <p class="muted">
+              • <strong>真实 CSV 巡检导出</strong>：接口 <code>GET /api/v1/instruments/:id/export</code> 汇总机床概况、冷热日统计、近期采样与历史告警，输出带 <strong>UTF-8 BOM</strong>（防止 Excel 中文乱码）并经 <strong>防公式注入清洗</strong> 的标准 CSV（鸿蒙端落盘沙箱 + 剪贴板复制，安卓端 Blob 下载 + 预览）。<br />
+              • <strong>桌面卡片与顺滑交互</strong>：鸿蒙原生 2×4 服务卡片直达桌面一览设备健康度；双端配备顶层缓存 0 闪白（SWR）、可点击告警阈值对比弹层、断网指数退避重连横幅（1s–30s），完整覆盖从“监测、告警、处置到留档”的实验室运维全流程。
+            </p>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- ====================================================================== -->
+    <!-- 第四章：三条端到端动态链路总览                                            -->
+    <!-- ====================================================================== -->
+    <section id="part-4" class="surface-card rounded-2xl p-5 sm:p-7 space-y-4">
+      <div class="space-y-1">
+        <div class="text-xs font-bold txt-primary tracking-wide">PART 04 · END-TO-END FLOWS</div>
+        <h2 class="text-lg sm:text-xl font-bold ink">四、端到端动态运转总览（三条核心生命线）</h2>
+        <p class="text-sm muted">将上述全部模块串联起来，系统的日常运行可高度凝练为三条端到端闭环：</p>
+      </div>
+
+      <div class="space-y-3 text-xs leading-6">
+        <div class="soft-box rounded-xl p-3.5">
+          <span class="tag-green px-2 py-0.5 rounded font-bold mr-2">链路 A · 数据上行</span>
+          <span class="muted">Hi3861（1s 滤波 / 5s 经 MQTT 上报）与手机节点（2.5s 计算震动/分贝 / 断网存 50 条队列 / 经 HTTPS 上报） → 汇入中台统一 <code>labService</code> 幂等写 MySQL 并驱动告警状态机 → 鸿蒙/安卓双端每 2.5s 刷新驾驶舱并推送 2×4 桌面卡片 → 后台每 60s 将超限老数据同事务压缩进 <code>daily_telemetry</code> 冷表。</span>
+        </div>
+        <div class="soft-box rounded-xl p-3.5">
+          <span class="tag-blue px-2 py-0.5 rounded font-bold mr-2">链路 B · 控制下行</span>
+          <span class="muted"><code>operator/owner</code> 在客户端确认下发 → 中台校验权限、在线态与防并发冲突后生成 <code>cmdId</code> 入库 → Hi3861 经 MQTT 非保留主题毫秒接收 / 手机每 1.5s 拉取 → 端侧 16 槽去重 + 安全联锁判定 + 驱动物理执行器并回传 <code>actualState</code> → 客户端收到 <code>succeeded</code> 回执方更新状态。</span>
+        </div>
+        <div class="soft-box rounded-xl p-3.5">
+          <span class="tag-amber px-2 py-0.5 rounded font-bold mr-2">链路 C · 自主入网</span>
+          <span class="muted">拥有者创建高值仪器资产 → 槽位 A 签发 <code>hw-xxx</code> 凭据，长按物理键 3 秒经 SoftAP <code>192.168.5.1</code> 写入 Flash 上线 → 槽位 B 生成 10 分钟一次性 6 位码，备用手机免登录核销领取 <code>mob-xxx</code> 自动开传 → 拥有者按需邀请 <code>operator/viewer</code> 协作成员共享监看。</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================== -->
+    <!-- 第五章：真机排雷实录与验证闭环                                            -->
+    <!-- ====================================================================== -->
+    <section id="part-5" class="surface-card rounded-2xl p-5 sm:p-7 space-y-5">
+      <div class="space-y-1">
+        <div class="text-xs font-bold txt-primary tracking-wide">PART 05 · FIELD ENGINEERING &amp; VERIFICATION</div>
+        <h2 class="text-lg sm:text-xl font-bold ink">五、真机实战排雷实录与全链路验证路径</h2>
+        <p class="text-sm muted">系统已在润和 Hi3861 真板、华为 MatePad 11.5 S 真机、Redmi K60 Pro 真机及真实 MySQL 8.0 / TCP MQTT 集成测试（10/10 全绿）下完成端到端实测，以下记录研发中根治的 5 项典型底层故障：</p>
+      </div>
+
+      <div class="space-y-2.5 text-xs leading-6">
+        <div class="soft-box rounded-xl p-3.5">
+          <strong class="ink">1. ArkUI <code>Path</code> 物理像素缩水问题：</strong>布局容器采用自适应虚拟像素 <code>vp</code>，而自定义 <code>Path</code> 命令坐标按物理像素 <code>px</code> 解释，导致在 MatePad 3x 高分屏上图标缩小至 1/3 偏居左上 → 全部重构为 HarmonyOS 原生矢量符号 <code>SymbolGlyph</code> 彻底根治。
+        </div>
+        <div class="soft-box rounded-xl p-3.5">
+          <strong class="ink">2. Hi3861 lwIP <code>struct netif</code> 偏移错位与 SoftAP DHCP 异常：</strong>头文件与预编译静态库 <code>liblwip.a</code> 结构体布局存在偏移差导致直接读字段异常，且修改 <code>ap0</code> IP 后未重启 DHCP → 改用线程安全接口 <code>netifapi_netif_get_addr()</code>，注册事件回调等待 <code>WIFI_HOTSPOT_ACTIVE</code> 就绪后严格执行“先停再启 DHCP”。
+        </div>
+        <div class="soft-box rounded-xl p-3.5">
+          <strong class="ink">3. 嵌入式 C 语言 <code>sizeof(指针)=4</code> 截断与主题匹配长度偏差：</strong>数组形参退化为 4 字节指针导致 MQTT 收包缓冲区被截断频发断连；另在独立代码审查中捕获 <code>/thresholds</code> 主题按 10 字节（实为 11 字节）比对导致的阈值静默丢弃漏洞 → 显式传入缓冲容量并修正精确长度比对。
+        </div>
+        <div class="soft-box rounded-xl p-3.5">
+          <strong class="ink">4. 本机代理劫持穿透与自签 HTTPS 证书信任问题：</strong>代理软件 Fake-IP 劫持 <code>frpc</code> DNS 导致穿透频繁掉线，且客户端系统根证书库默认不信任自签 HTTPS → <code>frpc</code> 启用 <code>--encrypt_dns --hosts</code> 锁定直连节点，双端客户端内置公钥证书实施单域名证书钉扎。
+        </div>
+        <div class="soft-box rounded-xl p-3.5">
+          <strong class="ink">5. 高并发清理锁表与解绑异步认证竞态（TOCTOU）：</strong>大表直删易阻塞实时写入，设备解绑瞬间若恰逢异步认证回调返回会导致已吊销设备重回在线集合 → 引入 500 行分批 <code>FOR UPDATE SKIP LOCKED</code> 同事务冷归档，并在 Broker 维护单调递增世代号 <code>revocationGen</code> 彻底封堵异步认证竞态。
+        </div>
+      </div>
+
+      <!-- 标准实机验证路径 -->
+      <div class="callout-green rounded-xl p-4 text-xs leading-6 space-y-1.5">
+        <div class="font-bold text-sm ink">✅ 端到端全链路演示与验收路径</div>
+        <p class="muted">
+          ① <strong>桌面一览与多机床接入</strong>：在 MatePad 桌面通过 2×4 原生服务卡片直接跳入多机床驾驶舱，实时查看 Hi3861 机箱温/湿/烟数据；<br />
+          ② <strong>异构节点 10 秒上岗</strong>：主控端生成 6 位一次性配对码，闲置安卓手机免登录输入后自动开启 MEMS 去重力震动与分贝采集，五维指标同屏融合；<br />
+          ③ <strong>多租户协作与权限隔离</strong>：新注册账号验证严格跨租户隔离，房主在告警横幅快捷邀请协作成员（<code>viewer / operator</code>）实时联动查看；<br />
+          ④ <strong>真闭环控制与本地自保</strong>：隔空操控蜂鸣器、OLED 显示与手机全屏声光爆闪获取真实 <code>cmdId</code> 回执，实测断网续传队列与烟雾危急硬件联锁；<br />
+          ⑤ <strong>数据沉淀与报表交付</strong>：切换冷热日趋势曲线，一键导出防公式注入的 UTF-8 CSV 巡检报表。
+        </p>
+      </div>
+    </section>
+
+    <footer class="text-center text-xs muted pb-6">
+      高值实验仪器运行状态监测与告警系统（v2.1 · commit <code>9140e2c</code>）· 扬州大学电子信息工程专业实习技术架构白皮书
+    </footer>
+  </main>
+</body>
+</html>
