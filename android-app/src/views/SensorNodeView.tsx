@@ -12,6 +12,7 @@ import {
 } from '../config';
 import {
   HttpClientError,
+  controlDeviceFacility,
   fetchDeviceFacilityTwin,
   fetchDeviceVoiceClip,
   postCommandResult,
@@ -118,6 +119,8 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
   const [lastCommand, setLastCommand] = useState('--');
   const [draft, setDraft] = useState(config);
   const [facilityTwin, setFacilityTwin] = useState<DeviceFacilityTwin | null>(null);
+  const [twinBusyKey, setTwinBusyKey] = useState('');
+  const [twinError, setTwinError] = useState('');
 
   const runningRef = useRef(false);
   const twinTimerRef = useRef<number | null>(null);
@@ -764,6 +767,23 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
     }
   }, []);
 
+  const handleDirectToggleFacility = async (key: FacilityKey) => {
+    const cfg = configRef.current;
+    if (!cfg.deviceId || !cfg.deviceToken || !facilityTwin || twinBusyKey) return;
+    const item = facilityTwin.facilities[key];
+    if (!item) return;
+    setTwinBusyKey(key);
+    setTwinError('');
+    try {
+      const res = await controlDeviceFacility(cfg.deviceId, cfg.deviceToken, key, { on: !item.on });
+      if (res.data) setFacilityTwin(res.data);
+    } catch (err) {
+      setTwinError(err instanceof HttpClientError ? err.apiError.message : `${item.label}现场切换失败`);
+    } finally {
+      setTwinBusyKey('');
+    }
+  };
+
   useEffect(() => {
     void pollFacilityTwin();
   }, [config.deviceId, config.deviceToken, pollFacilityTwin]);
@@ -1127,21 +1147,27 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
                   <span>{facilityTwin.activeDiagnosis.message}</span>
                 </div>
               )}
+              {twinError && <div className="gnode-notice is-err">{twinError}</div>}
               <div className="gnode-twin-grid">
                 {(['power_breaker', 'lighting', 'ac', 'exhaust_fan', 'dehumidifier'] as FacilityKey[]).map((key) => {
                   const f = facilityTwin.facilities[key];
                   if (!f) return null;
+                  const locked = f.locked || (key === 'power_breaker' && facilityTwin.virtualEstop);
+                  const busy = twinBusyKey === key;
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={key}
-                      className={`gnode-twin-tile ${f.locked ? 'is-locked' : f.on ? 'is-on' : 'is-off'}`}
+                      className={`gnode-twin-tile ${locked ? 'is-locked' : f.on ? 'is-on' : 'is-off'}`}
+                      disabled={busy}
+                      onClick={() => void handleDirectToggleFacility(key)}
                     >
                       <div className="gnode-twin-top">
                         <strong>{f.label}</strong>
-                        <span className="gnode-twin-state">{f.locked ? '联锁断开' : f.on ? '运行中' : '已关闭'}</span>
+                        <span className="gnode-twin-state">{busy ? '切换中' : locked ? '联锁断开' : f.on ? '运行中' : '已关闭'}</span>
                       </div>
-                      <span className="gnode-twin-mode">{f.mode}</span>
-                    </div>
+                      <span className="gnode-twin-mode">{f.mode} · 点此直控</span>
+                    </button>
                   );
                 })}
               </div>

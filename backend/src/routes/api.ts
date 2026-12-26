@@ -120,6 +120,12 @@ router.get('/devices/:deviceId/facility-twin', wrap(async req => {
   await deviceAuth(req);
   return automation.getDeviceFacilityTwin(req.params.deviceId);
 }));
+router.post('/devices/:deviceId/facilities/:facilityKey', wrap(async req => {
+  await deviceAuth(req);
+  const key = parse(z.enum(automation.facilityKeys), req.params.facilityKey);
+  const body = parse(z.object({ on: z.boolean(), mode: z.string().trim().min(1).max(100).optional() }).strict(), req.body);
+  return automation.controlFacilityByDevice(req.params.deviceId, key, body, req.traceId);
+}));
 
 // Enterprise Multi-Tenant Instruments & Self-Service Pairing
 router.get('/instruments', auth, wrap(req => instruments.listInstruments(req.user!.userId)));

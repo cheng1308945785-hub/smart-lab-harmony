@@ -236,6 +236,36 @@ export function DashboardView({
 
   const automation = detail?.automation;
   const FACILITY_KEYS: FacilityKey[] = ['power_breaker', 'lighting', 'ac', 'exhaust_fan', 'dehumidifier'];
+  const FACILITY_SHORT: Record<FacilityKey, string> = {
+    power_breaker: '主电闸',
+    lighting: '照明',
+    ac: '空调',
+    exhaust_fan: '排风',
+    dehumidifier: '除湿',
+  };
+
+  const confirmToggleFacility = (key: FacilityKey) => {
+    if (!selectedInstrumentId || !automation || !canControl || facilityBusyKey) return;
+    const item = automation.facilities[key];
+    if (!item) return;
+    if (key === 'power_breaker' && !item.on && (item.locked || automation.virtualEstop)) {
+      onToast('边缘安全联锁生效中：请先排查现场并复位软急停后再合闸', 'critical');
+      return;
+    }
+    const targetOn = !item.on;
+    onOpenModal(
+      {
+        title: `确认${targetOn ? '开启' : '关闭'}「${item.label}」？`,
+        message: `${currentSummary?.name ?? ''}\n当前状态：${item.on ? '已开启' : '已关闭'}（${item.mode}）\n将同步更新实验室数字孪生设施并投屏至传感手机。`,
+        confirmText: targetOn ? '确认开启' : '确认关闭',
+        cancelText: '取消',
+        tone: key === 'power_breaker' && !targetOn ? 'critical' : 'primary',
+      },
+      () => {
+        void handleToggleFacility(key);
+      },
+    );
+  };
 
   const handleToggleFacility = async (key: FacilityKey) => {
     if (!selectedInstrumentId || !automation || !canControl || facilityBusyKey) return;
@@ -1044,6 +1074,33 @@ export function DashboardView({
                   <UiIcon name="download" size={14} />
                 </button>
               </div>
+
+              {automation && (
+                <div className="facility-inline-bar">
+                  <span className="facility-inline-label">设施</span>
+                  <div className="facility-inline-pills">
+                    {FACILITY_KEYS.map((key) => {
+                      const f = automation.facilities[key];
+                      if (!f) return null;
+                      const locked = f.locked || (key === 'power_breaker' && automation.virtualEstop);
+                      const busy = facilityBusyKey === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          className={`facility-pill ${locked ? 'is-locked' : f.on ? 'is-on' : 'is-off'}`}
+                          disabled={!canControl || networkOffline || busy}
+                          onClick={() => confirmToggleFacility(key)}
+                        >
+                          <span className="facility-dot" />
+                          <span>{FACILITY_SHORT[key]}</span>
+                          <strong>{busy ? '…' : locked ? '锁断' : f.on ? '开' : '关'}</strong>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </section>
 
             {/* 1.5 Virtual E-Stop Interlock & Multi-Source Smart Diagnosis Banners */}
@@ -1091,52 +1148,6 @@ export function DashboardView({
                   </span>
                 </div>
                 <p className="diag-msg">{automation.activeDiagnosis.message}</p>
-              </section>
-            )}
-
-            {/* 1.8 Digital-Twin Lab Facility Appliances Panel (syncs live to Android Sensor Node!) */}
-            {automation && (
-              <section className="card facility-panel">
-                <div className="card-head">
-                  <div className="inline-head">
-                    <h2 className="card-title-sm">实验室数字孪生设施</h2>
-                    <HelpTip
-                      title="实验室电器设施状态与安全联锁"
-                      body={'• 实时展示主电闸、照明、空调、排风、除湿机运行状态，并同步投屏至备用安卓传感手机；\n• 拥有者/操作员可远程直接开关非锁止设施，只读成员仅可查看；\n• 触发 P0 火情软急停时，主电闸将被边缘安全联锁锁定断开，未复位前禁止强行合闸。'}
-                      onOpenModal={onOpenModal}
-                    />
-                  </div>
-                  <Chip tone={automation.autoLinkageEnabled ? 'safe' : 'muted'}>
-                    {automation.autoLinkageEnabled ? '自动联动已开启' : '仅手动控制'}
-                  </Chip>
-                </div>
-                <div className="facility-grid">
-                  {FACILITY_KEYS.map((key) => {
-                    const f = automation.facilities[key];
-                    if (!f) return null;
-                    const locked = f.locked || (key === 'power_breaker' && automation.virtualEstop);
-                    const busy = facilityBusyKey === key;
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        className={`facility-tile ${locked ? 'is-locked' : f.on ? 'is-on' : 'is-off'}`}
-                        disabled={!canControl || networkOffline || busy}
-                        onClick={() => void handleToggleFacility(key)}
-                      >
-                        <div className="facility-tile-top">
-                          <span className="facility-dot" />
-                          <strong className="truncate-line">{f.label}</strong>
-                        </div>
-                        <span className="facility-mode truncate-line">{busy ? '切换中…' : f.mode}</span>
-                        <div className="facility-foot">
-                          <span>{locked ? '联锁锁定' : f.on ? '已开启' : '已关闭'}</span>
-                          <span>{f.source === 'automation' ? '自动' : f.source === 'schedule' ? '定时' : '手动'}</span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
               </section>
             )}
 

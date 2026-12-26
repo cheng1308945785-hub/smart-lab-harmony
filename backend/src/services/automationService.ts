@@ -370,6 +370,34 @@ export async function runScheduledAutomationSweep(): Promise<void> {
     } catch (error) { console.error('Scheduled instrument automation failed', instrumentId, error); }
   }
 }
+export async function controlFacilityByDevice(deviceId: string, facilityKey: FacilityKey, input: { on: boolean; mode?: string }, traceId: string) {
+  if (!facilityKeys.includes(facilityKey)) throw new AppError(400, 'VALIDATION_ERROR', 'Unknown facility');
+  const [rows] = await pool.execute<mysql.RowDataPacket[]>(
+    'SELECT i.instrument_id, i.name FROM devices d JOIN instruments i ON i.instrument_id=d.instrument_id WHERE d.device_id=?', [deviceId]);
+  if (!rows[0]) throw new AppError(403, 'FORBIDDEN', 'Device is not bound to an instrument');
+  const instrumentId = Number(rows[0].instrument_id);
+  const result = await mutate(instrumentId, async (s, c) => {
+    if (facilityKey === 'power_breaker' && input.on && (s.virtualEstop || await hasSmoke(c, instrumentId, true))) interlock();
+    if (facilityKey === 'power_breaker' && s.virtualEstop) {
+      setFacility(s, facilityKey, false, s.facilities.power_breaker.mode, 'manual', true);
+      return;
+    }
+    const defaults = defaultFacilities();
+    const mode = input.mode ?? (input.on ? (facilityKey === 'power_breaker' ? '现场供电' : facilityKey === 'lighting' ? '现场照明' : '现场开启') : defaults[facilityKey].on ? '已关闭' : defaults[facilityKey].mode);
+    setFacility(s, facilityKey, input.on, mode, 'manual');
+  });
+  await lab.recordEvent('FACILITY_CONTROLLED', 'Facility twin updated directly from edge node', traceId, 'device', deviceId, deviceId, { instrumentId, facilityKey, ...input });
+  return {
+    instrumentId,
+    instrumentName: String(rows[0].name),
+    virtualEstop: result.virtualEstop,
+    estopReason: result.estopReason,
+    estopAt: result.estopAt,
+    facilities: result.facilities,
+    activeDiagnosis: result.activeDiagnosis,
+    updatedAt: result.updatedAt
+  };
+}
 export async function getDeviceFacilityTwin(deviceId: string) {
   const [rows] = await pool.execute<mysql.RowDataPacket[]>(
     'SELECT i.instrument_id,i.name FROM devices d JOIN instruments i ON i.instrument_id=d.instrument_id WHERE d.device_id=?', [deviceId]);

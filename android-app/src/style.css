@@ -2816,6 +2816,9 @@ input {
 .gnode-diag-pill.tone-urgent { background: #FFFBEB; color: var(--warn); }
 .gnode-twin-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .gnode-twin-tile {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
   padding: 9px 10px;
   border-radius: 12px;
   border: 1px solid #E2E8F0;
@@ -2823,7 +2826,62 @@ input {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  transition: transform 0.12s ease, border-color 0.14s ease;
 }
+.gnode-twin-tile:active:not(:disabled) { transform: scale(0.97); }
+.gnode-twin-tile:disabled { opacity: 0.6; }
+
+/* Single-Row Compact Facility Pills fused inside unified-status-bar */
+.facility-inline-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.facility-inline-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--quiet);
+  flex: none;
+}
+.facility-inline-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: 1;
+  min-width: 0;
+}
+.facility-inline-pills::-webkit-scrollbar { display: none; }
+.facility-pill {
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.12s ease, background-color 0.14s ease, border-color 0.14s ease;
+}
+.facility-pill:active:not(:disabled) { transform: scale(0.96); }
+.facility-pill:disabled { opacity: 0.72; cursor: default; }
+.facility-pill strong { font-size: 11px; color: var(--quiet); }
+.facility-pill.is-on { background: #ECFDF5; border-color: #A7F3D0; }
+.facility-pill.is-on .facility-dot { background: var(--safe); }
+.facility-pill.is-on strong { color: var(--safe); }
+.facility-pill.is-locked { background: #FFF1F2; border-color: #FDA4AF; }
+.facility-pill.is-locked .facility-dot { background: var(--critical); }
+.facility-pill.is-locked strong { color: var(--critical); }
 .gnode-twin-tile.is-on { background: #ECFDF5; border-color: #A7F3D0; }
 .gnode-twin-tile.is-locked { background: #FFF1F2; border-color: #FDA4AF; }
 .gnode-twin-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; }

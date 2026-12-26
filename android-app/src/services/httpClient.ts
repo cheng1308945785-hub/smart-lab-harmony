@@ -298,6 +298,18 @@ export const fetchDeviceFacilityTwin = (deviceId: string, deviceToken: string) =
     'GET',
     deviceToken,
   );
+export const controlDeviceFacility = (
+  deviceId: string,
+  deviceToken: string,
+  facilityKey: FacilityKey,
+  payload: { on: boolean; mode?: string },
+) =>
+  deviceRequest<DeviceFacilityTwin>(
+    `/api/v1/devices/${encodeURIComponent(deviceId)}/facilities/${encodeURIComponent(facilityKey)}`,
+    'POST',
+    deviceToken,
+    payload,
+  );
 
 function buildQuery(params: Record<string, string | number | undefined>): string {
   const pairs: string[] = [];

@@ -161,7 +161,7 @@
 - **`POST /api/v1/instruments/:instrumentId/facilities/:facilityKey`**（需 `operator`+）：远程控制实验室 5 类数字孪生设施（`power_breaker` 仪器主电闸、`lighting` 实验室照明、`ac` 精密空调、`exhaust_fan` 强力排风机、`dehumidifier` 工业除湿机），Body `{ on: boolean, mode?: string }`；当 `virtualEstop === true` 或存在活跃烟雾告警时强行合闸返回 **`409 SAFETY_INTERLOCK_ACTIVE`**。
 - **`POST /api/v1/instruments/:instrumentId/estop/reset`**（需 `operator`+）：现场排查并处理未确认烟雾告警后复位软急停锁止，解锁 `power_breaker`（遵循 LOTO 安全规程保持断开态，由操作员显式确认后再合闸）。
 - **`POST /api/v1/instruments/:instrumentId/automation/simulate`**（需 `owner`）：触发答辩演示剧本（`fire_estop` | `temp_cooling` | `impact_collision` | `night_intrusion` | `clear_demo`），全链路下发真实指令并在诊断结果与日志中显式标注 `simulated: true`。
-- **`GET /api/v1/devices/:deviceId/facility-twin`**（设备 `X-Device-Token` 鉴权）：供备用安卓传感手机同步展示实验室 5 大设施实时开关态、软急停锁定态与当前多源故障诊断。
+- **`GET /api/v1/devices/:deviceId/facility-twin`** & **`POST /api/v1/devices/:deviceId/facilities/:facilityKey`**（设备 `X-Device-Token` 鉴权）：供备用安卓传感手机同步展示实验室 5 大设施实时开关态、软急停锁定态与当前多源故障诊断，并支持现场一键直控开关（仍受软急停 `409 SAFETY_INTERLOCK_ACTIVE` 安全联锁保护）。
 
 ---
 

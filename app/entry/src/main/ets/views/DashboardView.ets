@@ -495,6 +495,32 @@ export struct DashboardView {
     return $r('sys.symbol.drop');
   }
 
+  private facilityShortName(key: string): string {
+    if (key === 'power_breaker') return '主电闸';
+    if (key === 'lighting') return '照明';
+    if (key === 'ac') return '空调';
+    if (key === 'exhaust_fan') return '排风';
+    return '除湿';
+  }
+
+  private confirmToggleFacility(key: string): void {
+    const auto: AutomationState | undefined = this.automationState();
+    if (this.selectedInstrumentId <= 0 || auto === undefined || !this.canOperate() || this.facilityBusyKey.length > 0) return;
+    const item: FacilityItem = this.facilityItem(auto, key);
+    if (key === 'power_breaker' && !item.on && (item.locked || auto.virtualEstop)) {
+      this.actionFeedback = '边缘安全联锁生效中：请先排查现场并复位软急停后再合闸';
+      return;
+    }
+    const targetOn: boolean = !item.on;
+    this.onOpenModal({
+      title: `确认${targetOn ? '开启' : '关闭'}「${item.label}」？`,
+      message: `${this.currentSummary()?.name ?? ''}\n当前状态：${item.on ? '已开启' : '已关闭'}（${item.mode}）\n将同步更新实验室数字孪生设施并投屏至传感手机。`,
+      confirmText: targetOn ? '确认开启' : '确认关闭',
+      cancelText: '取消',
+      tone: key === 'power_breaker' && !targetOn ? 'critical' : 'primary'
+    }, () => { this.toggleFacility(key); });
+  }
+
   private async toggleFacility(key: string): Promise<void> {
     const auto: AutomationState | undefined = this.automationState();
     if (this.selectedInstrumentId <= 0 || auto === undefined || !this.canOperate() || this.facilityBusyKey.length > 0) return;
@@ -544,124 +570,51 @@ export struct DashboardView {
 
   @Builder
   digitalTwinFacilitiesCard(auto: AutomationState) {
-    Column({ space: 10 }) {
-      if (auto.virtualEstop) {
-        Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Center }) {
-          Column({ space: 4 }) {
-            Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
-              Row() { Chip('边缘软急停锁定', THEME.critical, THEME.criticalTint) }.margin({ right: 8, bottom: 2 })
-              Text('仪器主电闸已自动切断并锁定').fontSize(14).fontWeight(FontWeight.Bold).fontColor(THEME.critical)
-            }
-            Text(auto.estopReason || '检测到高危火情/烟雾异常，禁止远程强行合闸，请现场排查后再复位')
-              .fontSize(12).fontColor(THEME.secondary)
-          }.alignItems(HorizontalAlign.Start).margin({ right: 10, bottom: 4 })
-
-          if (this.canOperate()) {
-            Button(this.estopBusy ? '复位中…' : '排查后复位软急停')
-              .height(34).fontSize(12).fontWeight(FontWeight.Medium).padding({ left: 14, right: 14 })
-              .borderRadius(THEME.pill).backgroundColor(THEME.critical).fontColor(THEME.surface)
-              .enabled(!this.estopBusy && !this.networkOffline)
-              .onClick(() => { this.confirmResetEstop(); })
-          }
-        }
-        .width('100%').padding(14).backgroundColor('#FFF1F2')
-        .border({ width: 1.5, color: '#FDA4AF' }).borderRadius(THEME.card)
-      }
-
-      if (auto.activeDiagnosis !== null) {
-        Column({ space: 6 }) {
-          Row({ space: 8 }) {
-            Chip(
-              `${auto.activeDiagnosis.simulated === true ? '模拟演练 · ' : '多源智能诊断 · '}${auto.activeDiagnosis.code}`,
-              auto.activeDiagnosis.severity === 'critical' ? THEME.critical : (auto.activeDiagnosis.severity === 'urgent' ? THEME.warn : THEME.primary),
-              auto.activeDiagnosis.severity === 'critical' ? THEME.criticalTint : (auto.activeDiagnosis.severity === 'urgent' ? THEME.warnTint : THEME.tint)
-            )
-            Blank()
-            Text(formatBeijingTime(auto.activeDiagnosis.detectedAt).slice(-8)).fontSize(11).fontColor(THEME.secondary)
-          }.width('100%').alignItems(VerticalAlign.Center)
-          Text(auto.activeDiagnosis.message).fontSize(13).fontColor(THEME.ink).lineHeight(19)
-        }
-        .width('100%').padding(14)
-        .backgroundColor(auto.activeDiagnosis.severity === 'critical' ? '#FFF5F6' : (auto.activeDiagnosis.severity === 'urgent' ? '#FFFBEB' : '#F0F7FF'))
-        .border({ width: 1, color: auto.activeDiagnosis.severity === 'critical' ? '#FECDD3' : (auto.activeDiagnosis.severity === 'urgent' ? '#FDE68A' : '#BFDBFE') })
-        .borderRadius(THEME.card).alignItems(HorizontalAlign.Start)
-      }
-
+    if (auto.virtualEstop || auto.activeDiagnosis !== null) {
       Column({ space: 10 }) {
-        Row({ space: 8 }) {
-          Text('实验室数字孪生设施').fontSize(15).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
-          HelpTip({
-            title: '实验室电器设施状态与安全联锁',
-            body: '• 实时展示主电闸、照明、空调、排风、除湿机状态，并同步投屏至备用安卓传感手机；\n• 拥有者/操作员可远程点击开关非锁止设施，只读成员仅查看；\n• 触发 P0 火情软急停时，主电闸将被边缘安全联锁锁定断开，未复位前禁止强行合闸。',
-            onOpenModal: this.onOpenModal
-          })
-          Blank()
-          Chip(auto.autoLinkageEnabled ? '自动联动已开启' : '仅手动控制',
-            auto.autoLinkageEnabled ? THEME.safe : THEME.secondary,
-            auto.autoLinkageEnabled ? THEME.safeTint : THEME.muted)
-        }.width('100%').alignItems(VerticalAlign.Center)
-
-        GridRow({ columns: { sm: 2, md: 3, lg: 5 }, gutter: 10,
-          breakpoints: { value: ['0vp', '520vp', '880vp'], reference: BreakpointsReference.ComponentSize } }) {
-          ForEach(['power_breaker', 'lighting', 'ac', 'exhaust_fan', 'dehumidifier'], (key: string) => {
-            GridCol() {
-              Column({ space: 6 }) {
-                Row({ space: 6 }) {
-                  SymbolGlyph(this.facilityIcon(key))
-                    .fontSize(14)
-                    .fontColor([
-                      (this.facilityItem(auto, key).locked || (key === 'power_breaker' && auto.virtualEstop))
-                        ? THEME.critical
-                        : (this.facilityItem(auto, key).on ? THEME.safe : THEME.secondary)
-                    ])
-                  Text(this.facilityItem(auto, key).label)
-                    .fontSize(13).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
-                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-                }.width('100%').alignItems(VerticalAlign.Center)
-
-                Text(this.facilityBusyKey === key ? '切换中…' : this.facilityItem(auto, key).mode)
-                  .fontSize(11).fontColor(THEME.secondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-
-                Row() {
-                  Text(
-                    (this.facilityItem(auto, key).locked || (key === 'power_breaker' && auto.virtualEstop))
-                      ? '联锁锁定'
-                      : (this.facilityItem(auto, key).on ? '已开启' : '已关闭')
-                  )
-                    .fontSize(11).fontWeight(FontWeight.Medium)
-                    .fontColor(
-                      (this.facilityItem(auto, key).locked || (key === 'power_breaker' && auto.virtualEstop))
-                        ? THEME.critical
-                        : (this.facilityItem(auto, key).on ? THEME.safe : THEME.secondary)
-                    )
-                  Blank()
-                  Text(this.facilityItem(auto, key).source === 'automation' ? '自动' : (this.facilityItem(auto, key).source === 'schedule' ? '定时' : '手动'))
-                    .fontSize(10).fontColor(THEME.quiet)
-                }.width('100%')
+        if (auto.virtualEstop) {
+          Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Center }) {
+            Column({ space: 4 }) {
+              Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+                Row() { Chip('边缘软急停锁定', THEME.critical, THEME.criticalTint) }.margin({ right: 8, bottom: 2 })
+                Text('仪器主电闸已自动切断并锁定').fontSize(14).fontWeight(FontWeight.Bold).fontColor(THEME.critical)
               }
-              .width('100%').padding(12).borderRadius(14).alignItems(HorizontalAlign.Start)
-              .backgroundColor(
-                (this.facilityItem(auto, key).locked || (key === 'power_breaker' && auto.virtualEstop))
-                  ? '#FFF1F2'
-                  : (this.facilityItem(auto, key).on ? '#F0FDF4' : THEME.canvas)
-              )
-              .border({
-                width: 1,
-                color: (this.facilityItem(auto, key).locked || (key === 'power_breaker' && auto.virtualEstop))
-                  ? '#FDA4AF'
-                  : (this.facilityItem(auto, key).on ? '#A7F3D0' : THEME.line)
-              })
-              .opacity(!this.canOperate() || this.networkOffline ? 0.78 : 1)
-              .onClick(() => {
-                if (this.canOperate() && !this.networkOffline) this.toggleFacility(key);
-              })
+              Text(auto.estopReason || '检测到高危火情/烟雾异常，禁止远程强行合闸，请现场排查后再复位')
+                .fontSize(12).fontColor(THEME.secondary)
+            }.alignItems(HorizontalAlign.Start).margin({ right: 10, bottom: 4 })
+
+            if (this.canOperate()) {
+              Button(this.estopBusy ? '复位中…' : '排查后复位软急停')
+                .height(34).fontSize(12).fontWeight(FontWeight.Medium).padding({ left: 14, right: 14 })
+                .borderRadius(THEME.pill).backgroundColor(THEME.critical).fontColor(THEME.surface)
+                .enabled(!this.estopBusy && !this.networkOffline)
+                .onClick(() => { this.confirmResetEstop(); })
             }
-          }, (key: string) => `${this.selectedInstrumentId}:${key}:${this.facilityItem(auto, key).on}:${this.facilityItem(auto, key).locked}:${this.facilityItem(auto, key).mode}`)
-        }.width('100%')
-      }
-      .width('100%').padding(16).backgroundColor(THEME.surface)
-      .border({ width: 1, color: THEME.line }).borderRadius(THEME.card).shadow(THEME.shadow)
-    }.width('100%')
+          }
+          .width('100%').padding(12).backgroundColor('#FFF1F2')
+          .border({ width: 1.5, color: '#FDA4AF' }).borderRadius(THEME.card)
+        }
+
+        if (auto.activeDiagnosis !== null) {
+          Column({ space: 5 }) {
+            Row({ space: 8 }) {
+              Chip(
+                `${auto.activeDiagnosis.simulated === true ? '模拟演练 · ' : '多源智能诊断 · '}${auto.activeDiagnosis.code}`,
+                auto.activeDiagnosis.severity === 'critical' ? THEME.critical : (auto.activeDiagnosis.severity === 'urgent' ? THEME.warn : THEME.primary),
+                auto.activeDiagnosis.severity === 'critical' ? THEME.criticalTint : (auto.activeDiagnosis.severity === 'urgent' ? THEME.warnTint : THEME.tint)
+              )
+              Blank()
+              Text(formatBeijingTime(auto.activeDiagnosis.detectedAt).slice(-8)).fontSize(11).fontColor(THEME.secondary)
+            }.width('100%').alignItems(VerticalAlign.Center)
+            Text(auto.activeDiagnosis.message).fontSize(13).fontColor(THEME.ink).lineHeight(19)
+          }
+          .width('100%').padding(12)
+          .backgroundColor(auto.activeDiagnosis.severity === 'critical' ? '#FFF5F6' : (auto.activeDiagnosis.severity === 'urgent' ? '#FFFBEB' : '#F0F7FF'))
+          .border({ width: 1, color: auto.activeDiagnosis.severity === 'critical' ? '#FECDD3' : (auto.activeDiagnosis.severity === 'urgent' ? '#FDE68A' : '#BFDBFE') })
+          .borderRadius(THEME.card).alignItems(HorizontalAlign.Start)
+        }
+      }.width('100%')
+    }
   }
 
   private unackedAlarms(): Alarm[] {
@@ -1000,100 +953,157 @@ export struct DashboardView {
     .borderColor(THEME.line)
   }
 
-  // Unified Compact Status + Hardware Nodes Strip (merges bulky hero + hardware strip into one sleek bar!)
+  // Unified Compact Status + Hardware Nodes + Single-Row Digital-Twin Facilities Strip
   @Builder
   unifiedStatusBar() {
-    Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Center }) {
-      // Left: health dot + instrument name + concise status
-      Row({ space: 10 }) {
-        Row().width(4).height(34).borderRadius(2)
-          .backgroundColor(this.openAlarmCount() > 0 ? THEME.critical :
-            (this.healthLevel() === 'safe' ? THEME.safe : (this.healthLevel() === 'degraded' ? THEME.warn : THEME.quiet)))
-        Column({ space: 2 }) {
-          Row({ space: 8 }) {
-            Text(this.currentSummary()?.name ?? '').fontSize(16).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
-            if (this.openAlarmCount() > 0) {
-              Text(`${this.openAlarmCount()} 条告警`)
-                .fontSize(11).fontWeight(FontWeight.Bold).fontColor(THEME.critical)
-                .padding({ left: 8, right: 8, top: 2, bottom: 2 }).backgroundColor(THEME.criticalTint).borderRadius(THEME.pill)
-            } else {
-              Text(this.healthLevel() === 'safe' ? '在线平稳' : (this.healthLevel() === 'degraded' ? '部分掉线' : '节点离线'))
-                .fontSize(11).fontWeight(FontWeight.Medium)
-                .fontColor(this.healthLevel() === 'safe' ? THEME.safe : (this.healthLevel() === 'degraded' ? THEME.warn : THEME.secondary))
-                .padding({ left: 8, right: 8, top: 2, bottom: 2 })
-                .backgroundColor(this.healthLevel() === 'safe' ? THEME.safeTint : (this.healthLevel() === 'degraded' ? THEME.warnTint : THEME.muted))
-                .borderRadius(THEME.pill)
-              if (this.ackedAlarmCount() > 0) {
-                Text(`已确认 · ${this.ackedAlarmCount()} 项观察中`)
-                  .fontSize(11).fontWeight(FontWeight.Medium).fontColor(THEME.warn)
-                  .padding({ left: 8, right: 8, top: 2, bottom: 2 }).backgroundColor(THEME.warnTint).borderRadius(THEME.pill)
-                  .onClick(() => { this.onNavigateTab('alarms'); })
+    Column({ space: 10 }) {
+      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Center }) {
+        // Left: health dot + instrument name + concise status
+        Row({ space: 10 }) {
+          Row().width(4).height(34).borderRadius(2)
+            .backgroundColor(this.openAlarmCount() > 0 ? THEME.critical :
+              (this.healthLevel() === 'safe' ? THEME.safe : (this.healthLevel() === 'degraded' ? THEME.warn : THEME.quiet)))
+          Column({ space: 2 }) {
+            Row({ space: 8 }) {
+              Text(this.currentSummary()?.name ?? '').fontSize(16).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+              if (this.openAlarmCount() > 0) {
+                Text(`${this.openAlarmCount()} 条告警`)
+                  .fontSize(11).fontWeight(FontWeight.Bold).fontColor(THEME.critical)
+                  .padding({ left: 8, right: 8, top: 2, bottom: 2 }).backgroundColor(THEME.criticalTint).borderRadius(THEME.pill)
+              } else {
+                Text(this.healthLevel() === 'safe' ? '在线平稳' : (this.healthLevel() === 'degraded' ? '部分掉线' : '节点离线'))
+                  .fontSize(11).fontWeight(FontWeight.Medium)
+                  .fontColor(this.healthLevel() === 'safe' ? THEME.safe : (this.healthLevel() === 'degraded' ? THEME.warn : THEME.secondary))
+                  .padding({ left: 8, right: 8, top: 2, bottom: 2 })
+                  .backgroundColor(this.healthLevel() === 'safe' ? THEME.safeTint : (this.healthLevel() === 'degraded' ? THEME.warnTint : THEME.muted))
+                  .borderRadius(THEME.pill)
+                if (this.ackedAlarmCount() > 0) {
+                  Text(`已确认 · ${this.ackedAlarmCount()} 项观察中`)
+                    .fontSize(11).fontWeight(FontWeight.Medium).fontColor(THEME.warn)
+                    .padding({ left: 8, right: 8, top: 2, bottom: 2 }).backgroundColor(THEME.warnTint).borderRadius(THEME.pill)
+                    .onClick(() => { this.onNavigateTab('alarms'); })
+                }
               }
-            }
-          }.alignItems(VerticalAlign.Center)
-          Text(this.openAlarmCount() > 0
-            ? `[${this.unackedAlarms()[0]?.deviceId ?? ''}] ${this.unackedAlarms()[0]?.message ?? ''}`
-            : ((this.currentSummary()?.location.length ?? 0) > 0 ? `${this.currentSummary()?.location} · ${roleLabel(this.myRole())}` : roleLabel(this.myRole())))
-            .fontSize(12).fontColor(this.openAlarmCount() > 0 ? THEME.critical : THEME.secondary)
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        }.alignItems(HorizontalAlign.Start)
-      }.alignItems(VerticalAlign.Center).margin({ right: 12, top: 2, bottom: 2 })
+            }.alignItems(VerticalAlign.Center)
+            Text(this.openAlarmCount() > 0
+              ? `[${this.unackedAlarms()[0]?.deviceId ?? ''}] ${this.unackedAlarms()[0]?.message ?? ''}`
+              : ((this.currentSummary()?.location.length ?? 0) > 0 ? `${this.currentSummary()?.location} · ${roleLabel(this.myRole())}` : roleLabel(this.myRole())))
+              .fontSize(12).fontColor(this.openAlarmCount() > 0 ? THEME.critical : THEME.secondary)
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          }.alignItems(HorizontalAlign.Start)
+        }.alignItems(VerticalAlign.Center).margin({ right: 12, top: 2, bottom: 2 })
 
-      // Right: Live node pills + clean vector action buttons
-      Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
-        Row({ space: 5 }) {
-          Row().width(7).height(7).borderRadius(4)
-            .backgroundColor(this.nodeByKind('hi3861')?.status === 'online' ? THEME.safe : (this.nodeByKind('hi3861') !== undefined ? THEME.quiet : THEME.warn))
-          Text(`环境盒 ${this.nodeByKind('hi3861') !== undefined ? (this.nodeByKind('hi3861')?.status === 'online' ? this.formatAge(this.ageSec(this.nodeByKind('hi3861')?.lastSeenAt)) : '离线') : '未绑'}`)
-            .fontSize(12).fontWeight(FontWeight.Medium).fontColor(THEME.ink)
-        }.padding({ left: 10, right: 10, top: 6, bottom: 6 }).margin({ right: 6, top: 3, bottom: 3 }).backgroundColor(THEME.canvas)
-          .border({ width: 1, color: THEME.line }).borderRadius(THEME.pill)
-          .onClick(() => { this.hardwareOpen = true; })
+        // Right: Live node pills + clean vector action buttons
+        Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+          Row({ space: 5 }) {
+            Row().width(7).height(7).borderRadius(4)
+              .backgroundColor(this.nodeByKind('hi3861')?.status === 'online' ? THEME.safe : (this.nodeByKind('hi3861') !== undefined ? THEME.quiet : THEME.warn))
+            Text(`环境盒 ${this.nodeByKind('hi3861') !== undefined ? (this.nodeByKind('hi3861')?.status === 'online' ? this.formatAge(this.ageSec(this.nodeByKind('hi3861')?.lastSeenAt)) : '离线') : '未绑'}`)
+              .fontSize(12).fontWeight(FontWeight.Medium).fontColor(THEME.ink)
+          }.padding({ left: 10, right: 10, top: 6, bottom: 6 }).margin({ right: 6, top: 3, bottom: 3 }).backgroundColor(THEME.canvas)
+            .border({ width: 1, color: THEME.line }).borderRadius(THEME.pill)
+            .onClick(() => { this.hardwareOpen = true; })
 
-        Row({ space: 5 }) {
-          Row().width(7).height(7).borderRadius(4)
-            .backgroundColor(this.nodeByKind('phone')?.status === 'online' ? THEME.safe : (this.nodeByKind('phone') !== undefined ? THEME.quiet : THEME.warn))
-          Text(`手机 ${this.nodeByKind('phone') !== undefined ? (this.nodeByKind('phone')?.status === 'online' ? this.formatAge(this.ageSec(this.nodeByKind('phone')?.lastSeenAt)) : '离线') : '未绑'}`)
-            .fontSize(12).fontWeight(FontWeight.Medium).fontColor(THEME.ink)
-        }.padding({ left: 10, right: 10, top: 6, bottom: 6 }).margin({ right: 6, top: 3, bottom: 3 }).backgroundColor(THEME.canvas)
-          .border({ width: 1, color: THEME.line }).borderRadius(THEME.pill)
-          .onClick(() => { this.hardwareOpen = true; })
+          Row({ space: 5 }) {
+            Row().width(7).height(7).borderRadius(4)
+              .backgroundColor(this.nodeByKind('phone')?.status === 'online' ? THEME.safe : (this.nodeByKind('phone') !== undefined ? THEME.quiet : THEME.warn))
+            Text(`手机 ${this.nodeByKind('phone') !== undefined ? (this.nodeByKind('phone')?.status === 'online' ? this.formatAge(this.ageSec(this.nodeByKind('phone')?.lastSeenAt)) : '离线') : '未绑'}`)
+              .fontSize(12).fontWeight(FontWeight.Medium).fontColor(THEME.ink)
+          }.padding({ left: 10, right: 10, top: 6, bottom: 6 }).margin({ right: 6, top: 3, bottom: 3 }).backgroundColor(THEME.canvas)
+            .border({ width: 1, color: THEME.line }).borderRadius(THEME.pill)
+            .onClick(() => { this.hardwareOpen = true; })
 
-        if (this.openAlarmCount() > 0) {
-          Button('处理告警').height(32).fontSize(12).fontWeight(FontWeight.Medium).padding({ left: 12, right: 12 })
-            .margin({ right: 6, top: 3, bottom: 3 })
-            .backgroundColor(THEME.critical).fontColor(THEME.surface).borderRadius(THEME.pill)
-            .onClick(() => { this.onNavigateTab('alarms'); })
-        }
+          if (this.openAlarmCount() > 0) {
+            Button('处理告警').height(32).fontSize(12).fontWeight(FontWeight.Medium).padding({ left: 12, right: 12 })
+              .margin({ right: 6, top: 3, bottom: 3 })
+              .backgroundColor(THEME.critical).fontColor(THEME.surface).borderRadius(THEME.pill)
+              .onClick(() => { this.onNavigateTab('alarms'); })
+          }
 
-        Button() {
-          Row({ space: 4 }) {
-            SymbolGlyph($r('sys.symbol.gearshape')).fontSize(14).fontColor([THEME.primary])
-            Text('硬件').fontSize(12).fontWeight(FontWeight.Medium).fontColor(THEME.primary)
-          }.alignItems(VerticalAlign.Center)
-        }.height(32).padding({ left: 10, right: 11 }).margin({ right: 6, top: 3, bottom: 3 }).backgroundColor(THEME.tint).borderRadius(THEME.pill)
-          .onClick(() => { this.hardwareOpen = true; })
-
-        if (this.isOwner()) {
           Button() {
             Row({ space: 4 }) {
-              SymbolGlyph($r('sys.symbol.person_2')).fontSize(14).fontColor([THEME.ink])
-              Text(`共享(${this.currentDetail()?.members.length ?? 0})`).fontSize(12).fontColor(THEME.ink)
+              SymbolGlyph($r('sys.symbol.gearshape')).fontSize(14).fontColor([THEME.primary])
+              Text('硬件').fontSize(12).fontWeight(FontWeight.Medium).fontColor(THEME.primary)
             }.alignItems(VerticalAlign.Center)
-          }.height(32).padding({ left: 10, right: 11 }).margin({ right: 6, top: 3, bottom: 3 }).backgroundColor(THEME.muted).borderRadius(THEME.pill)
-            .onClick(() => { this.memberErr = ''; this.membersOpen = true; })
+          }.height(32).padding({ left: 10, right: 11 }).margin({ right: 6, top: 3, bottom: 3 }).backgroundColor(THEME.tint).borderRadius(THEME.pill)
+            .onClick(() => { this.hardwareOpen = true; })
+
+          if (this.isOwner()) {
+            Button() {
+              Row({ space: 4 }) {
+                SymbolGlyph($r('sys.symbol.person_2')).fontSize(14).fontColor([THEME.ink])
+                Text(`共享(${this.currentDetail()?.members.length ?? 0})`).fontSize(12).fontColor(THEME.ink)
+              }.alignItems(VerticalAlign.Center)
+            }.height(32).padding({ left: 10, right: 11 }).margin({ right: 6, top: 3, bottom: 3 }).backgroundColor(THEME.muted).borderRadius(THEME.pill)
+              .onClick(() => { this.memberErr = ''; this.membersOpen = true; })
+
+            Button({ type: ButtonType.Circle }) {
+              SymbolGlyph($r('sys.symbol.square_and_pencil')).fontSize(15).fontColor([THEME.secondary])
+            }.width(32).height(32).margin({ right: 6, top: 3, bottom: 3 }).backgroundColor(THEME.muted)
+              .onClick(() => { this.openEdit(); })
+          }
 
           Button({ type: ButtonType.Circle }) {
-            SymbolGlyph($r('sys.symbol.square_and_pencil')).fontSize(15).fontColor([THEME.secondary])
-          }.width(32).height(32).margin({ right: 6, top: 3, bottom: 3 }).backgroundColor(THEME.muted)
-            .onClick(() => { this.openEdit(); })
+            SymbolGlyph($r('sys.symbol.circle_and_arrow_down')).fontSize(15).fontColor([THEME.primary])
+          }.width(32).height(32).margin({ top: 3, bottom: 3 }).backgroundColor(THEME.tint)
+            .enabled(!this.exportBusy && !this.networkOffline)
+            .onClick(() => { this.exportCsv(); })
         }
+      }.width('100%')
 
-        Button({ type: ButtonType.Circle }) {
-          SymbolGlyph($r('sys.symbol.circle_and_arrow_down')).fontSize(15).fontColor([THEME.primary])
-        }.width(32).height(32).margin({ top: 3, bottom: 3 }).backgroundColor(THEME.tint)
-          .enabled(!this.exportBusy && !this.networkOffline)
-          .onClick(() => { this.exportCsv(); })
+      // Compact Single-Row Lab Facilities Pill Bar (tightly attached to instrument header!)
+      if (this.automationState() !== undefined) {
+        Row({ space: 8 }) {
+          Text('设施').fontSize(11).fontWeight(FontWeight.Medium).fontColor(THEME.quiet)
+          Scroll() {
+            Row({ space: 8 }) {
+              ForEach(['power_breaker', 'lighting', 'ac', 'exhaust_fan', 'dehumidifier'], (key: string) => {
+                Row({ space: 5 }) {
+                  SymbolGlyph(this.facilityIcon(key))
+                    .fontSize(12)
+                    .fontColor([
+                      (this.facilityItem(this.automationState()!, key).locked || (key === 'power_breaker' && this.automationState()!.virtualEstop))
+                        ? THEME.critical
+                        : (this.facilityItem(this.automationState()!, key).on ? THEME.safe : THEME.secondary)
+                    ])
+                  Text(this.facilityShortName(key))
+                    .fontSize(12).fontWeight(FontWeight.Medium).fontColor(THEME.ink)
+                  Text(
+                    this.facilityBusyKey === key
+                      ? '…'
+                      : ((this.facilityItem(this.automationState()!, key).locked || (key === 'power_breaker' && this.automationState()!.virtualEstop))
+                        ? '锁断'
+                        : (this.facilityItem(this.automationState()!, key).on ? '开' : '关'))
+                  )
+                    .fontSize(11).fontWeight(FontWeight.Bold)
+                    .fontColor(
+                      (this.facilityItem(this.automationState()!, key).locked || (key === 'power_breaker' && this.automationState()!.virtualEstop))
+                        ? THEME.critical
+                        : (this.facilityItem(this.automationState()!, key).on ? THEME.safe : THEME.quiet)
+                    )
+                }
+                .height(30).padding({ left: 10, right: 10 }).borderRadius(THEME.pill)
+                .backgroundColor(
+                  (this.facilityItem(this.automationState()!, key).locked || (key === 'power_breaker' && this.automationState()!.virtualEstop))
+                    ? '#FFF1F2'
+                    : (this.facilityItem(this.automationState()!, key).on ? '#ECFDF5' : THEME.canvas)
+                )
+                .border({
+                  width: 1,
+                  color: (this.facilityItem(this.automationState()!, key).locked || (key === 'power_breaker' && this.automationState()!.virtualEstop))
+                    ? '#FDA4AF'
+                    : (this.facilityItem(this.automationState()!, key).on ? '#A7F3D0' : THEME.line)
+                })
+                .opacity(!this.canOperate() || this.networkOffline ? 0.78 : 1)
+                .onClick(() => {
+                  if (this.canOperate() && !this.networkOffline) this.confirmToggleFacility(key);
+                })
+              }, (key: string) => `f:${this.selectedInstrumentId}:${key}:${this.facilityItem(this.automationState()!, key).on}:${this.facilityItem(this.automationState()!, key).locked}`)
+            }
+          }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).layoutWeight(1).align(Alignment.Start)
+        }
+        .width('100%').padding({ top: 8 }).borderWidth({ top: 1 }).borderColor(THEME.line)
+        .alignItems(VerticalAlign.Center)
       }
     }
     .width('100%')
