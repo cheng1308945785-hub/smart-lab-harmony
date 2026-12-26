@@ -267,7 +267,7 @@ struct ActuatorTile {
               }, (preset: string) => preset)
             }
           }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').align(Alignment.Start)
-        }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
+        }.width('100%').padding({ top: 4, bottom: 4 })
       } else {
         Column({ space: 10 }) {
           Row({ space: 10 }) {
@@ -325,7 +325,7 @@ struct ActuatorTile {
                   })
                 }, (m: MelodyOption) => m.id)
               }.width('100%')
-            }.width('100%').padding({ top: 6 }).borderWidth({ top: 1 }).borderColor(THEME.line)
+            }.width('100%').padding({ top: 10 }).borderWidth({ top: 1 }).borderColor(THEME.line)
           }
 
           // Minimal 3-dot progress line
@@ -333,8 +333,8 @@ struct ActuatorTile {
             Row().height(3).layoutWeight(1).borderRadius(2).backgroundColor(THEME.primary)
             Row().height(3).layoutWeight(1).borderRadius(2).backgroundColor(this.phase !== 'idle' ? THEME.primary : THEME.line)
             Row().height(3).layoutWeight(1).borderRadius(2).backgroundColor(this.phase !== 'idle' && this.phase !== 'pending' ? this.statusColor() : THEME.line)
-          }.width('100%')
-        }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
+          }.width('100%').margin({ top: 2 })
+        }.width('100%').padding({ top: 4, bottom: 2 })
       }
 
       // Clean compact footer receipt bar (cmdId collapsed by default)
@@ -362,6 +362,7 @@ struct ActuatorTile {
     }
     .width('100%')
     .constraintSize({ minHeight: 192 })
+    .justifyContent(FlexAlign.SpaceBetween)
     .padding(18)
     .backgroundColor(THEME.surface)
     .border({ width: 1, color: THEME.line })
