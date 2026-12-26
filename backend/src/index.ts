@@ -1,3 +1,4 @@
+import { runScheduledAutomationSweep } from './services/automationService.js';
 import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { ensureEnterpriseSchema, ensureSeedAdmin, pool } from './db/pool.js';
@@ -22,6 +23,11 @@ const retentionTimer = setInterval(() => {
 }, env.retentionSweepIntervalSec * 1000);
 retentionTimer.unref();
 
+const automationTimer = setInterval(() => {
+  void runScheduledAutomationSweep().catch(error => console.error('Automation sweep failed', error));
+}, 30_000);
+automationTimer.unref();
+
 const server = createApp().listen(env.port, env.host, () =>
   console.log(`Smart Lab backend listening on ${env.host}:${env.port}`)
 );
@@ -31,6 +37,7 @@ async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
   clearInterval(timer);
+  clearInterval(automationTimer);
   clearInterval(retentionTimer);
   try {
     await mqttBroker?.close();

@@ -1,5 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { createCommand, fetchCommand, HttpClientError, updateControlMode } from '../services/httpClient';
+import {
+  createCommand,
+  fetchCommand,
+  HttpClientError,
+  triggerSimulatedScenario,
+  updateAutomationConfig,
+  updateControlMode,
+} from '../services/httpClient';
 import { nodeKindLabel, roleLabel } from '../config';
 import { Chip, UiIcon, type UiIconName } from '../components/Icons';
 import { HelpTip } from '../components/HelpTip';
@@ -373,12 +380,65 @@ export function ControlView({
 }) {
   const [busyDevice, setBusyDevice] = useState('');
   const [modeError, setModeError] = useState('');
+  const [autoBusy, setAutoBusy] = useState(false);
+  const [autoNotice, setAutoNotice] = useState('');
 
   const nodes = detail?.nodes ?? instrument?.nodes ?? [];
   const envNode = nodes.find((n) => n.nodeKind === 'hi3861');
   const phoneNode = nodes.find((n) => n.nodeKind === 'phone');
   const myRole = detail?.myRole ?? instrument?.myRole ?? 'viewer';
+  const isOwner = myRole === 'owner';
   const readOnly = myRole === 'viewer';
+  const automation = detail?.automation;
+
+  const patchAutomation = async (
+    patch: Parameters<typeof updateAutomationConfig>[1],
+    okText: string,
+  ) => {
+    if (!instrument || !isOwner || autoBusy) return;
+    setAutoBusy(true);
+    setAutoNotice('');
+    try {
+      await updateAutomationConfig(instrument.instrumentId, patch);
+      setAutoNotice(okText);
+      onRefreshInstrument();
+    } catch (err) {
+      setModeError(err instanceof HttpClientError ? err.apiError.message : '更新智能联动策略失败');
+    } finally {
+      setAutoBusy(false);
+    }
+  };
+
+  const runDemoScenario = (
+    scenario: 'fire_estop' | 'temp_cooling' | 'impact_collision' | 'night_intrusion' | 'clear_demo',
+    label: string,
+  ) => {
+    if (!instrument || !isOwner || autoBusy) return;
+    onRequestModal(
+      {
+        title: `执行模拟演练：${label}？`,
+        message: '该操作将走真实后端规则引擎并向在线硬件下发联动指令（含蜂鸣器/语音/抓拍/数字孪生设施变更），诊断卡片与审计日志均会显式标注「模拟演练」。',
+        confirmText: '立即演练',
+        cancelText: '取消',
+        tone: scenario === 'fire_estop' ? 'critical' : 'primary',
+      },
+      () => {
+        void (async () => {
+          setAutoBusy(true);
+          setAutoNotice('');
+          try {
+            await triggerSimulatedScenario(instrument.instrumentId, scenario);
+            setAutoNotice(`演练已触发：${label}`);
+            onRefreshInstrument();
+          } catch (err) {
+            setModeError(err instanceof HttpClientError ? err.apiError.message : '演练触发失败');
+          } finally {
+            setAutoBusy(false);
+          }
+        })();
+      },
+    );
+  };
 
   const confirmMode = (node: InstrumentNode, target: 'auto' | 'manual') => {
     if (readOnly || busyDevice || node.controlMode === target) return;
@@ -548,6 +608,168 @@ export function ControlView({
                     onRequestModal={onRequestModal}
                   />
                 </div>
+              </section>
+            )}
+
+            {automation && (
+              <section className="card auto-panel stack-12">
+                <div className="card-head">
+                  <div className="inline-head">
+                    <h2 className="card-title-sm">智能故障联动 · 定时作息 · 演练剧本</h2>
+                    <HelpTip
+                      title="多源自动联动与作息调度"
+                      body={'• 仅拥有者 (Owner) 可修改自动化策略与发起演练，操作员/只读成员可查看；\n• P0 烟雾火情永远最高优先级并自动锁止主电闸；\n• 夜间安防开启后（22:00-07:00）静默日常音乐并对异常震动/声响自动抓拍威慑。'}
+                      onOpenModal={onRequestModal}
+                    />
+                  </div>
+                  <Chip tone={isOwner ? 'primary' : 'muted'}>{isOwner ? 'Owner 可配置' : '策略只读'}</Chip>
+                </div>
+
+                {autoNotice && <div className="gnode-notice is-ok">{autoNotice}</div>}
+
+                <div className="auto-toggle-grid">
+                  <button
+                    type="button"
+                    className={`auto-toggle-pill ${automation.autoLinkageEnabled ? 'is-on' : ''}`}
+                    disabled={!isOwner || autoBusy || networkOffline}
+                    onClick={() =>
+                      void patchAutomation(
+                        { autoLinkageEnabled: !automation.autoLinkageEnabled },
+                        `多源自动联动已${automation.autoLinkageEnabled ? '关闭' : '开启'}`,
+                      )
+                    }
+                  >
+                    <strong>多源自动联动</strong>
+                    <span>{automation.autoLinkageEnabled ? '已开启' : '已暂停'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`auto-toggle-pill ${automation.nightGuardEnabled ? 'is-on' : ''}`}
+                    disabled={!isOwner || autoBusy || networkOffline}
+                    onClick={() =>
+                      void patchAutomation(
+                        { nightGuardEnabled: !automation.nightGuardEnabled },
+                        `夜间安防已${automation.nightGuardEnabled ? '关闭' : '开启'}`,
+                      )
+                    }
+                  >
+                    <strong>夜间安防 (22-07点)</strong>
+                    <span>{automation.nightGuardEnabled ? '已开启' : '已关闭'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`auto-toggle-pill ${automation.scheduleEnabled ? 'is-on' : ''}`}
+                    disabled={!isOwner || autoBusy || networkOffline}
+                    onClick={() =>
+                      void patchAutomation(
+                        { scheduleEnabled: !automation.scheduleEnabled },
+                        `定时曲库作息已${automation.scheduleEnabled ? '关闭' : '开启'}`,
+                      )
+                    }
+                  >
+                    <strong>定时曲库作息</strong>
+                    <span>{automation.scheduleEnabled ? '已开启' : '已关闭'}</span>
+                  </button>
+                </div>
+
+                <div className="sched-list">
+                  {automation.schedules.map((sch) => (
+                    <div key={sch.id} className="sched-row">
+                      <div className="sched-meta">
+                        <strong>
+                          {sch.time} · {sch.name}
+                        </strong>
+                        <span className="hint-text">
+                          曲目：{(BUZZER_MELODIES.find((m) => m.id === sch.melody)?.label ?? sch.melody)}
+                          {sch.lightingOn === true ? ' · 开照明' : sch.lightingOn === false ? ' · 关照明' : ''}
+                        </span>
+                      </div>
+                      <div className="sched-controls">
+                        {isOwner && (
+                          <select
+                            className="sched-select"
+                            aria-label={`${sch.name} 曲目`}
+                            value={sch.melody}
+                            disabled={autoBusy || networkOffline}
+                            onChange={(e) => {
+                              const next = automation.schedules.map((item) =>
+                                item.id === sch.id ? { ...item, melody: e.target.value } : item,
+                              );
+                              void patchAutomation({ schedules: next }, `已更新「${sch.name}」曲目`);
+                            }}
+                          >
+                            {BUZZER_MELODIES.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.label}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <button
+                          type="button"
+                          className={`btn btn-xs btn-pill ${sch.enabled ? 'btn-tint' : 'btn-muted'}`}
+                          disabled={!isOwner || autoBusy || networkOffline}
+                          onClick={() => {
+                            const next = automation.schedules.map((item) =>
+                              item.id === sch.id ? { ...item, enabled: !item.enabled } : item,
+                            );
+                            void patchAutomation({ schedules: next }, `「${sch.name}」已${sch.enabled ? '停用' : '启用'}`);
+                          }}
+                        >
+                          {sch.enabled ? '启用中' : '已停用'}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {isOwner && (
+                  <div className="demo-box stack-8">
+                    <span className="melody-deck-label">答辩一键演练剧本（走真实硬件联动，日志标注 [模拟演练]）</span>
+                    <div className="demo-strip">
+                      <button
+                        type="button"
+                        className="btn btn-critical-soft btn-xs btn-pill"
+                        disabled={autoBusy || networkOffline}
+                        onClick={() => runDemoScenario('fire_estop', '火情烟雾软急停')}
+                      >
+                        火情软急停
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-tint btn-xs btn-pill"
+                        disabled={autoBusy || networkOffline}
+                        onClick={() => runDemoScenario('temp_cooling', '高温自动开空调')}
+                      >
+                        高温自动制冷
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-warn-soft btn-xs btn-pill"
+                        disabled={autoBusy || networkOffline}
+                        onClick={() => runDemoScenario('impact_collision', '剧烈碰撞抓拍取证')}
+                      >
+                        碰撞抓拍取证
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-muted btn-xs btn-pill"
+                        disabled={autoBusy || networkOffline}
+                        onClick={() => runDemoScenario('night_intrusion', '夜间安防强光威慑')}
+                      >
+                        夜间安防威慑
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-safe-soft btn-xs btn-pill"
+                        disabled={autoBusy || networkOffline}
+                        onClick={() => runDemoScenario('clear_demo', '清除演练恢复正常')}
+                      >
+                        一键恢复正常
+                      </button>
+                    </div>
+                  </div>
+                )}
               </section>
             )}
           </>

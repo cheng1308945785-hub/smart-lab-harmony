@@ -4,13 +4,16 @@ import type {
   Alarm,
   ApiEnvelope,
   ApiError,
+  AutomationState,
   CommandCreate,
   CommandDetail,
   CommandReceipt,
   DailyTelemetry,
   Device,
   DeviceDetail,
+  DeviceFacilityTwin,
   EventLog,
+  FacilityKey,
   HealthData,
   Hi3861ProvisionResponse,
   InstrumentDetail,
@@ -289,6 +292,12 @@ export const fetchDeviceVoiceClip = (deviceId: string, deviceToken: string, clip
     { 'X-Device-Token': deviceToken },
     fallbackMime,
   );
+export const fetchDeviceFacilityTwin = (deviceId: string, deviceToken: string) =>
+  deviceRequest<DeviceFacilityTwin>(
+    `/api/v1/devices/${encodeURIComponent(deviceId)}/facility-twin`,
+    'GET',
+    deviceToken,
+  );
 
 function buildQuery(params: Record<string, string | number | undefined>): string {
   const pairs: string[] = [];
@@ -385,6 +394,21 @@ export const fetchAlarms = (deviceId?: string, state?: string) =>
   request<Alarm[]>(`/api/v1/alarms${buildQuery({ deviceId, state })}`, 'GET');
 export const ackAlarm = (alarmId: number) => request<AckResult>(`/api/v1/alarms/${alarmId}/ack`, 'POST');
 export const resolveAlarm = (alarmId: number) => request<AckResult>(`/api/v1/alarms/${alarmId}/resolve`, 'POST');
+export const updateAutomationConfig = (
+  instrumentId: number,
+  payload: Partial<Pick<AutomationState, 'autoLinkageEnabled' | 'nightGuardEnabled' | 'scheduleEnabled' | 'schedules'>>,
+) => request<AutomationState>(`/api/v1/instruments/${instrumentId}/automation`, 'PATCH', payload);
+export const controlFacility = (
+  instrumentId: number,
+  facilityKey: FacilityKey,
+  payload: { on: boolean; mode?: string },
+) => request<AutomationState>(`/api/v1/instruments/${instrumentId}/facilities/${encodeURIComponent(facilityKey)}`, 'POST', payload);
+export const resetVirtualEstop = (instrumentId: number) =>
+  request<AutomationState>(`/api/v1/instruments/${instrumentId}/estop/reset`, 'POST');
+export const triggerSimulatedScenario = (
+  instrumentId: number,
+  scenario: 'fire_estop' | 'temp_cooling' | 'impact_collision' | 'night_intrusion' | 'clear_demo',
+) => request<AutomationState>(`/api/v1/instruments/${instrumentId}/automation/simulate`, 'POST', { scenario });
 export const createCommand = (deviceId: string, payload: CommandCreate) =>
   request<CommandReceipt>(`/api/v1/devices/${encodeURIComponent(deviceId)}/commands`, 'POST', payload);
 export const fetchCommand = (cmdId: string) =>

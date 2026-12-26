@@ -61,6 +61,7 @@
 | `DEVICE_NOT_FOUND` | 404 | 指定 `deviceId` 不存在或该槽位未绑定节点 |
 | `DUPLICATE_SAMPLE` | 409 | 重复提交相同 `sampleId` 或 `(deviceId, bootId, seq)` |
 | `DEVICE_OFFLINE` | 409 | 节点离线，拒绝下发远程控制指令 |
+| `SAFETY_INTERLOCK_ACTIVE` | 409 | 边缘安全联锁（软急停或活跃烟雾告警）生效中，禁止远程强行合闸或未排查前直接复位 |
 | `COMMAND_EXPIRED` | 410 | 控制指令已超过 `expiresAt` 失效 |
 | `COMMAND_CONFLICT` | 409 | 同一节点的同一执行器存在未结束的在途指令 |
 | `RATE_LIMITED` | 429 | 登录、注册或配对码核销触发滑动窗口限流，响应头含 `Retry-After`（秒） |
@@ -153,6 +154,14 @@
 ### 2.7 告警引擎与热表保留口径（v2.2 加固）
 - **告警判定**：自动忽略 `quality` 为 `invalid` / `warming` 的读数；严格校验最近**连续** `debounceSamples` 条有效读数全部超限才触发；支持 `cooldownSeconds` 恢复后冷却防刷屏。
 - **热表与冷归档**：默认 `TELEMETRY_MAX_ROWS = 200000`（双节点 5s+2.5s 满载约保留 ~40 小时全量原始明细，单节点约 160 小时；超 7 天或超行上限分批 500 行原子加权归档至 `daily_telemetry`），`EVENT_LOG_MAX_ROWS = 50000`。
+
+### 2.8 多源故障诊断、数字孪生电器设施、软急停与定时作息（v2.5）
+- **`GET /api/v1/instruments/:instrumentId`**（已扩展）：额外返回 `automation` 字段（`autoLinkageEnabled`, `nightGuardEnabled`, `scheduleEnabled`, `virtualEstop`, `estopReason`, `estopAt`, `facilities`, `schedules`, `activeDiagnosis`）。
+- **`PATCH /api/v1/instruments/:instrumentId/automation`**（需 `owner`）：配置自动联动总开关、夜间安防开关（22:00–07:00）、定时作息开关及早/午/晚定时曲库与播报规则。
+- **`POST /api/v1/instruments/:instrumentId/facilities/:facilityKey`**（需 `operator`+）：远程控制实验室 5 类数字孪生设施（`power_breaker` 仪器主电闸、`lighting` 实验室照明、`ac` 精密空调、`exhaust_fan` 强力排风机、`dehumidifier` 工业除湿机），Body `{ on: boolean, mode?: string }`；当 `virtualEstop === true` 或存在活跃烟雾告警时强行合闸返回 **`409 SAFETY_INTERLOCK_ACTIVE`**。
+- **`POST /api/v1/instruments/:instrumentId/estop/reset`**（需 `operator`+）：现场排查并处理未确认烟雾告警后复位软急停锁止，解锁 `power_breaker`（遵循 LOTO 安全规程保持断开态，由操作员显式确认后再合闸）。
+- **`POST /api/v1/instruments/:instrumentId/automation/simulate`**（需 `owner`）：触发答辩演示剧本（`fire_estop` | `temp_cooling` | `impact_collision` | `night_intrusion` | `clear_demo`），全链路下发真实指令并在诊断结果与日志中显式标注 `simulated: true`。
+- **`GET /api/v1/devices/:deviceId/facility-twin`**（设备 `X-Device-Token` 鉴权）：供备用安卓传感手机同步展示实验室 5 大设施实时开关态、软急停锁定态与当前多源故障诊断。
 
 ---
 

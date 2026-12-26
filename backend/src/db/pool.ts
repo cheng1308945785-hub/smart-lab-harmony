@@ -69,6 +69,23 @@ export async function ensureEnterpriseSchema(): Promise<void> {
   if (!(await schemaExists('INDEX', 'uq_devices_instrument_node', 'devices'))) await pool.query(`ALTER TABLE devices ADD UNIQUE KEY uq_devices_instrument_node (instrument_id,node_kind)`);
   if (!(await schemaExists('CONSTRAINT', 'fk_devices_instrument', 'devices'))) await pool.query(`ALTER TABLE devices ADD CONSTRAINT fk_devices_instrument FOREIGN KEY (instrument_id) REFERENCES instruments(instrument_id) ON DELETE SET NULL`);
 
+  await pool.query(`CREATE TABLE IF NOT EXISTS instrument_automation (
+    instrument_id BIGINT NOT NULL PRIMARY KEY,
+    auto_linkage_enabled TINYINT(1) NOT NULL DEFAULT 1,
+    night_guard_enabled TINYINT(1) NOT NULL DEFAULT 1,
+    schedule_enabled TINYINT(1) NOT NULL DEFAULT 1,
+    schedules_json JSON NOT NULL,
+    facilities_json JSON NOT NULL,
+    virtual_estop TINYINT(1) NOT NULL DEFAULT 0,
+    estop_reason VARCHAR(255) NULL,
+    estop_at DATETIME(3) NULL,
+    active_diagnosis_json JSON NULL,
+    cooldowns_json JSON NOT NULL,
+    schedule_runs_json JSON NOT NULL,
+    updated_at DATETIME(3) NOT NULL,
+    CONSTRAINT fk_inst_auto FOREIGN KEY (instrument_id) REFERENCES instruments(instrument_id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+
   const [instCountRows] = await pool.query<mysql.RowDataPacket[]>('SELECT COUNT(*) AS cnt FROM instruments');
   if (Number(instCountRows[0]?.cnt ?? 0) > 0) return;
   const [adminRows] = await pool.query<mysql.RowDataPacket[]>('SELECT user_id FROM users WHERE username=? LIMIT 1', ['admin']);

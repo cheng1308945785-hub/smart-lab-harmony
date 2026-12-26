@@ -12,6 +12,7 @@ import {
 } from '../config';
 import {
   HttpClientError,
+  fetchDeviceFacilityTwin,
   fetchDeviceVoiceClip,
   postCommandResult,
   postDeviceSnapshot,
@@ -22,6 +23,7 @@ import {
   type DeviceTelemetryPayload,
   type DeviceTelemetryReading,
 } from '../services/httpClient';
+import type { DeviceFacilityTwin, FacilityKey } from '../types';
 import { Chip, UiIcon } from '../components/Icons';
 import { ServerPanel } from './LoginView';
 
@@ -115,8 +117,10 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
   const [lastUpload, setLastUpload] = useState('--');
   const [lastCommand, setLastCommand] = useState('--');
   const [draft, setDraft] = useState(config);
+  const [facilityTwin, setFacilityTwin] = useState<DeviceFacilityTwin | null>(null);
 
   const runningRef = useRef(false);
+  const twinTimerRef = useRef<number | null>(null);
   const configRef = useRef(config);
   const flushingRef = useRef(false);
   const uploadInFlightRef = useRef(false);
@@ -749,6 +753,21 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
     return () => window.clearInterval(timer);
   }, [running, triggerAnomalyActions]);
 
+  const pollFacilityTwin = useCallback(async () => {
+    const cfg = configRef.current;
+    if (!cfg.deviceId || !cfg.deviceToken) return;
+    try {
+      const res = await fetchDeviceFacilityTwin(cfg.deviceId, cfg.deviceToken);
+      if (res.data) setFacilityTwin(res.data);
+    } catch {
+      // ignore transient twin sync error
+    }
+  }, []);
+
+  useEffect(() => {
+    void pollFacilityTwin();
+  }, [config.deviceId, config.deviceToken, pollFacilityTwin]);
+
   const stop = useCallback(() => {
     runningRef.current = false;
     micGenRef.current += 1;
@@ -758,8 +777,10 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
     window.removeEventListener('devicemotion', onMotion);
     if (uploadTimerRef.current !== null) window.clearInterval(uploadTimerRef.current);
     if (commandTimerRef.current !== null) window.clearInterval(commandTimerRef.current);
+    if (twinTimerRef.current !== null) window.clearInterval(twinTimerRef.current);
     uploadTimerRef.current = null;
     commandTimerRef.current = null;
+    twinTimerRef.current = null;
     audioStreamRef.current?.getTracks().forEach((track) => track.stop());
     audioStreamRef.current = null;
     analyserRef.current = null;
@@ -778,9 +799,11 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
     window.addEventListener('devicemotion', onMotion);
     uploadTimerRef.current = window.setInterval(() => void uploadWindow(), configRef.current.intervalMs);
     commandTimerRef.current = window.setInterval(() => void pollCommands(), 1500);
+    twinTimerRef.current = window.setInterval(() => void pollFacilityTwin(), 3000);
     void acquireMic();
     void uploadWindow();
-  }, [acquireMic, onMotion, pollCommands, uploadWindow]);
+    void pollFacilityTwin();
+  }, [acquireMic, onMotion, pollCommands, pollFacilityTwin, uploadWindow]);
 
   useEffect(
     () => () => {
@@ -1079,6 +1102,51 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
               </div>
             </article>
           </div>
+
+          {/* Digital Twin Lab Facility & Safety Interlock Display */}
+          {facilityTwin && (
+            <section className={`gnode-card gnode-twin-card ${facilityTwin.virtualEstop ? 'is-estop' : ''}`}>
+              <div className="gnode-eyebrow-row">
+                <span className="gnode-eyebrow">实验室数字孪生设施屏 · {facilityTwin.instrumentName}</span>
+                <Chip tone={facilityTwin.virtualEstop ? 'critical' : facilityTwin.activeDiagnosis ? 'warn' : 'safe'}>
+                  {facilityTwin.virtualEstop ? '软急停联锁断电' : facilityTwin.activeDiagnosis ? '联动处置中' : '设施正常'}
+                </Chip>
+              </div>
+              {facilityTwin.virtualEstop && (
+                <div className="gnode-estop-alert">
+                  <strong>边缘安全联锁已触发（模拟主电闸锁定断开）</strong>
+                  <span>{facilityTwin.estopReason || '检测到高危烟雾/火情，需排查现场后在主控端复位'}</span>
+                </div>
+              )}
+              {facilityTwin.activeDiagnosis && (
+                <div className={`gnode-diag-pill tone-${facilityTwin.activeDiagnosis.severity}`}>
+                  <strong>
+                    {facilityTwin.activeDiagnosis.simulated ? '[模拟演练] ' : ''}
+                    {facilityTwin.activeDiagnosis.code}
+                  </strong>
+                  <span>{facilityTwin.activeDiagnosis.message}</span>
+                </div>
+              )}
+              <div className="gnode-twin-grid">
+                {(['power_breaker', 'lighting', 'ac', 'exhaust_fan', 'dehumidifier'] as FacilityKey[]).map((key) => {
+                  const f = facilityTwin.facilities[key];
+                  if (!f) return null;
+                  return (
+                    <div
+                      key={key}
+                      className={`gnode-twin-tile ${f.locked ? 'is-locked' : f.on ? 'is-on' : 'is-off'}`}
+                    >
+                      <div className="gnode-twin-top">
+                        <strong>{f.label}</strong>
+                        <span className="gnode-twin-state">{f.locked ? '联锁断开' : f.on ? '运行中' : '已关闭'}</span>
+                      </div>
+                      <span className="gnode-twin-mode">{f.mode}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
           {/* Field Signboard & Manual Snapshot */}
           <section className="gnode-card gnode-sign-card">

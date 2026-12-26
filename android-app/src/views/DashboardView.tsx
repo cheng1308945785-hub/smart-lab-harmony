@@ -11,6 +11,7 @@ import {
 
 const REFRESH_PRESET_MS: number[] = [1000, 2500, 5000, 10000];
 import {
+  controlFacility,
   createCommand,
   createInstrument,
   createPhonePairingCode,
@@ -21,6 +22,7 @@ import {
   HttpClientError,
   provisionHi3861Node,
   removeInstrumentMember,
+  resetVirtualEstop,
   sendVoiceBroadcast,
   unbindInstrumentNode,
   updateInstrument,
@@ -30,6 +32,7 @@ import { Chip, UiIcon, type UiIconName } from '../components/Icons';
 import { HelpTip } from '../components/HelpTip';
 import { TrendChart } from '../components/TrendChart';
 import type {
+  FacilityKey,
   Hi3861ProvisionResponse,
   InstrumentExportReport,
   InstrumentNode,
@@ -227,6 +230,60 @@ export function DashboardView({
         : missingOrOfflineNodes.length > 0 || staleReadings.length > 0 || latestReadings.length === 0
           ? 'degraded'
           : 'safe';
+
+  const [facilityBusyKey, setFacilityBusyKey] = useState('');
+  const [estopBusy, setEstopBusy] = useState(false);
+
+  const automation = detail?.automation;
+  const FACILITY_KEYS: FacilityKey[] = ['power_breaker', 'lighting', 'ac', 'exhaust_fan', 'dehumidifier'];
+
+  const handleToggleFacility = async (key: FacilityKey) => {
+    if (!selectedInstrumentId || !automation || !canControl || facilityBusyKey) return;
+    const item = automation.facilities[key];
+    if (!item) return;
+    if (key === 'power_breaker' && !item.on && (item.locked || automation.virtualEstop)) {
+      onToast('边缘安全联锁生效中：请先排查现场并复位软急停后再合闸', 'critical');
+      return;
+    }
+    const targetOn = !item.on;
+    setFacilityBusyKey(key);
+    try {
+      await controlFacility(selectedInstrumentId, key, { on: targetOn });
+      onToast(`${item.label}已${targetOn ? '开启' : '关闭'}`, 'safe');
+      onRefresh();
+    } catch (err) {
+      onToast(err instanceof HttpClientError ? err.apiError.message : `${item.label}操作失败`, 'critical');
+    } finally {
+      setFacilityBusyKey('');
+    }
+  };
+
+  const confirmResetEstop = () => {
+    if (!selectedInstrumentId || !canControl || estopBusy) return;
+    onOpenModal(
+      {
+        title: '确认现场排查完成并复位软急停？',
+        message: '复位后将解除「仪器主电闸」安全锁止（遵循 LOTO 安全规程，电闸将保持断开态，需您手动确认后再合闸），并尝试停止现场警灯与蜂鸣器。',
+        confirmText: '确认复位',
+        cancelText: '取消',
+        tone: 'primary',
+      },
+      () => {
+        void (async () => {
+          setEstopBusy(true);
+          try {
+            await resetVirtualEstop(selectedInstrumentId);
+            onToast('软急停已复位，主电闸已解锁（待手动合闸）', 'safe');
+            onRefresh();
+          } catch (err) {
+            onToast(err instanceof HttpClientError ? err.apiError.message : '复位失败，请确认烟雾告警已处置', 'critical');
+          } finally {
+            setEstopBusy(false);
+          }
+        })();
+      },
+    );
+  };
 
   // Auto-load latest snapshot thumbnail whenever a newer snapshotId appears
   useEffect(() => {
@@ -988,6 +1045,100 @@ export function DashboardView({
                 </button>
               </div>
             </section>
+
+            {/* 1.5 Virtual E-Stop Interlock & Multi-Source Smart Diagnosis Banners */}
+            {automation?.virtualEstop && (
+              <section className="card estop-banner">
+                <div className="estop-banner-copy">
+                  <div className="inline-head">
+                    <Chip tone="critical">边缘软急停锁定</Chip>
+                    <strong>仪器主电闸已自动切断并锁定</strong>
+                  </div>
+                  <p className="hint-text">
+                    {automation.estopReason || '检测到高危火情/烟雾异常，禁止远程强行合闸，请现场排查后再复位'}
+                  </p>
+                </div>
+                {canControl && (
+                  <button
+                    type="button"
+                    className="btn btn-critical btn-sm btn-pill"
+                    disabled={estopBusy || networkOffline}
+                    onClick={confirmResetEstop}
+                  >
+                    {estopBusy ? '复位中…' : '排查后复位软急停'}
+                  </button>
+                )}
+              </section>
+            )}
+
+            {automation?.activeDiagnosis && (
+              <section className={`card diag-banner tone-${automation.activeDiagnosis.severity}`}>
+                <div className="diag-head">
+                  <Chip
+                    tone={
+                      automation.activeDiagnosis.severity === 'critical'
+                        ? 'critical'
+                        : automation.activeDiagnosis.severity === 'urgent'
+                          ? 'warn'
+                          : 'primary'
+                    }
+                  >
+                    {automation.activeDiagnosis.simulated ? '模拟演练 · ' : '多源智能诊断 · '}
+                    {automation.activeDiagnosis.code}
+                  </Chip>
+                  <span className="hint-text tabular-nums">
+                    {formatBeijingTime(automation.activeDiagnosis.detectedAt).slice(-8)}
+                  </span>
+                </div>
+                <p className="diag-msg">{automation.activeDiagnosis.message}</p>
+              </section>
+            )}
+
+            {/* 1.8 Digital-Twin Lab Facility Appliances Panel (syncs live to Android Sensor Node!) */}
+            {automation && (
+              <section className="card facility-panel">
+                <div className="card-head">
+                  <div className="inline-head">
+                    <h2 className="card-title-sm">实验室数字孪生设施</h2>
+                    <HelpTip
+                      title="实验室电器设施状态与安全联锁"
+                      body={'• 实时展示主电闸、照明、空调、排风、除湿机运行状态，并同步投屏至备用安卓传感手机；\n• 拥有者/操作员可远程直接开关非锁止设施，只读成员仅可查看；\n• 触发 P0 火情软急停时，主电闸将被边缘安全联锁锁定断开，未复位前禁止强行合闸。'}
+                      onOpenModal={onOpenModal}
+                    />
+                  </div>
+                  <Chip tone={automation.autoLinkageEnabled ? 'safe' : 'muted'}>
+                    {automation.autoLinkageEnabled ? '自动联动已开启' : '仅手动控制'}
+                  </Chip>
+                </div>
+                <div className="facility-grid">
+                  {FACILITY_KEYS.map((key) => {
+                    const f = automation.facilities[key];
+                    if (!f) return null;
+                    const locked = f.locked || (key === 'power_breaker' && automation.virtualEstop);
+                    const busy = facilityBusyKey === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`facility-tile ${locked ? 'is-locked' : f.on ? 'is-on' : 'is-off'}`}
+                        disabled={!canControl || networkOffline || busy}
+                        onClick={() => void handleToggleFacility(key)}
+                      >
+                        <div className="facility-tile-top">
+                          <span className="facility-dot" />
+                          <strong className="truncate-line">{f.label}</strong>
+                        </div>
+                        <span className="facility-mode truncate-line">{busy ? '切换中…' : f.mode}</span>
+                        <div className="facility-foot">
+                          <span>{locked ? '联锁锁定' : f.on ? '已开启' : '已关闭'}</span>
+                          <span>{f.source === 'automation' ? '自动' : f.source === 'schedule' ? '定时' : '手动'}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
 
             {/* 2. Five-Dimension Live Sensor Grid (tap opens in-place interactive trend sheet!) */}
             <div className="sensor-grid-5">

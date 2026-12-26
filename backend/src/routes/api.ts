@@ -1,3 +1,4 @@
+import * as automation from '../services/automationService.js';
 import { Router, type Request, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { AppError, sendOk } from '../middleware/envelope.js';
@@ -82,6 +83,43 @@ router.post('/auth/logout', auth, wrap(async (req) => {
 }));
 
 router.get('/auth/me', auth, wrap(req => lab.getUserById(req.user!.userId)));
+
+// Instrument automation and device facility twins
+const scheduleSchema = z.object({
+  id: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/), name: z.string().trim().min(1).max(100),
+  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), enabled: z.boolean(),
+  melody: z.enum(automation.melodies), tts: z.string().trim().min(1).max(160), lightingOn: z.boolean().nullable()
+}).strict();
+router.patch('/instruments/:instrumentId/automation', auth, wrap(async req => {
+  const instrumentId = parse(posInt, req.params.instrumentId);
+  await instruments.assertInstrumentRole(req.user!.userId, instrumentId, 'owner');
+  const patch = parse(z.object({
+    autoLinkageEnabled: z.boolean().optional(), nightGuardEnabled: z.boolean().optional(), scheduleEnabled: z.boolean().optional(),
+    schedules: z.array(scheduleSchema).max(32).refine(items => new Set(items.map(item => item.id)).size === items.length, 'Duplicate schedule IDs').optional()
+  }).strict().refine(value => Object.keys(value).length > 0), req.body);
+  return automation.updateAutomationConfig(instrumentId, req.user!.userId, patch, req.traceId);
+}));
+router.post('/instruments/:instrumentId/facilities/:facilityKey', auth, wrap(async req => {
+  const instrumentId = parse(posInt, req.params.instrumentId);
+  await instruments.assertInstrumentRole(req.user!.userId, instrumentId, 'operator');
+  const key = parse(z.enum(automation.facilityKeys), req.params.facilityKey);
+  const body = parse(z.object({ on: z.boolean(), mode: z.string().trim().min(1).max(100).optional() }).strict(), req.body);
+  return automation.controlFacility(instrumentId, key, body, req.user!.userId, req.traceId);
+}));
+router.post('/instruments/:instrumentId/estop/reset', auth, wrap(async req => {
+  const instrumentId = parse(posInt, req.params.instrumentId);
+  return automation.resetVirtualEstop(instrumentId, req.user!.userId, req.traceId);
+}));
+router.post('/instruments/:instrumentId/automation/simulate', auth, wrap(async req => {
+  const instrumentId = parse(posInt, req.params.instrumentId);
+  await instruments.assertInstrumentRole(req.user!.userId, instrumentId, 'owner');
+  const body = parse(z.object({ scenario: z.enum(['fire_estop','temp_cooling','impact_collision','night_intrusion','clear_demo']) }).strict(), req.body);
+  return automation.triggerSimulatedScenario(instrumentId, body.scenario, req.user!.userId, req.traceId);
+}));
+router.get('/devices/:deviceId/facility-twin', wrap(async req => {
+  await deviceAuth(req);
+  return automation.getDeviceFacilityTwin(req.params.deviceId);
+}));
 
 // Enterprise Multi-Tenant Instruments & Self-Service Pairing
 router.get('/instruments', auth, wrap(req => instruments.listInstruments(req.user!.userId)));
@@ -282,7 +320,11 @@ router.post('/alarms/:alarmId/resolve', auth, wrap(async req => {
 router.post('/devices/:deviceId/commands', auth, wrap(async req => {
   const deviceId = parse(id, req.params.deviceId);
   await instruments.assertDeviceRole(req.user!.userId, deviceId, 'operator');
-  const base = z.object({ actuatorKey: z.string().min(1).max(32), desiredState: obj, ttlSec: z.number().int().min(1).max(3600) });
+  const base = z.object({
+    actuatorKey: z.enum(['buzzer', 'oled_msg', 'rgb', 'alarm_strobe', 'camera_snap', 'voice_tts', 'voice_play']),
+    desiredState: obj,
+    ttlSec: z.number().int().min(1).max(3600)
+  });
   const body = parse(base.superRefine((v, ctx) => {
     const s=v.desiredState;
     if(v.actuatorKey==='buzzer') {

@@ -1,3 +1,4 @@
+import { evaluateInstrumentAutomation } from './automationService.js';
 import { randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import type mysql from 'mysql2/promise';
@@ -316,6 +317,7 @@ export async function ingestTelemetry(id: string, body: TelemetryInput, traceId:
     }
     await c.commit();
     await event('TELEMETRY_INGESTED', 'Telemetry received', traceId, 'device', id, id, { sampleId: body.sampleId });
+    void evaluateInstrumentAutomation(id, traceId).catch(error => console.error('Automation evaluation failed', error));
     return {
       sampleId: body.sampleId,
       receivedAt: new Date(received.replace(' ', 'T') + 'Z').toISOString()

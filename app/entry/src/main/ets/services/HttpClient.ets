@@ -35,7 +35,11 @@ import {
   CommandReceipt,
   CommandDetail,
   EventLog,
-  SnapshotListResponse
+  SnapshotListResponse,
+  AutomationState,
+  AutomationConfigPatch,
+  FacilityControlRequest,
+  SimulateScenarioRequest
 } from '../models/types';
 
 export class HttpClientError extends Error {
@@ -190,6 +194,18 @@ export async function updateThreshold(deviceId: string, sensor: string, payload:
 export async function fetchAlarms(deviceId?: string, state?: string): Promise<ApiEnvelope<Alarm[]>> { return request<Alarm[]>(`/api/v1/alarms${query({ deviceId, state })}`, http.RequestMethod.GET); }
 export async function ackAlarm(alarmId: number): Promise<ApiEnvelope<AckResult>> { return request<AckResult>(`/api/v1/alarms/${alarmId}/ack`, http.RequestMethod.POST); }
 export async function resolveAlarm(alarmId: number): Promise<ApiEnvelope<AckResult>> { return request<AckResult>(`/api/v1/alarms/${alarmId}/resolve`, http.RequestMethod.POST); }
+export async function updateAutomationConfig(instrumentId: number, payload: AutomationConfigPatch): Promise<ApiEnvelope<AutomationState>> {
+  return request<AutomationState>(`/api/v1/instruments/${instrumentId}/automation`, http.RequestMethod.PATCH, payload as Object);
+}
+export async function controlFacility(instrumentId: number, facilityKey: string, payload: FacilityControlRequest): Promise<ApiEnvelope<AutomationState>> {
+  return request<AutomationState>(`/api/v1/instruments/${instrumentId}/facilities/${encodeURIComponent(facilityKey)}`, http.RequestMethod.POST, payload as Object);
+}
+export async function resetVirtualEstop(instrumentId: number): Promise<ApiEnvelope<AutomationState>> {
+  return request<AutomationState>(`/api/v1/instruments/${instrumentId}/estop/reset`, http.RequestMethod.POST);
+}
+export async function triggerSimulatedScenario(instrumentId: number, payload: SimulateScenarioRequest): Promise<ApiEnvelope<AutomationState>> {
+  return request<AutomationState>(`/api/v1/instruments/${instrumentId}/automation/simulate`, http.RequestMethod.POST, payload as Object);
+}
 export async function createCommand(deviceId: string, payload: CommandCreate): Promise<ApiEnvelope<CommandReceipt>> { return request<CommandReceipt>(`/api/v1/devices/${encodeURIComponent(deviceId)}/commands`, http.RequestMethod.POST, payload as Object); }
 export async function fetchCommand(cmdId: string): Promise<ApiEnvelope<CommandDetail>> { return request<CommandDetail>(`/api/v1/commands/${encodeURIComponent(cmdId)}`, http.RequestMethod.GET); }
 export async function fetchEvents(deviceId?: string, limit: number = 50): Promise<ApiEnvelope<EventLog[]>> { return request<EventLog[]>(`/api/v1/events${query({ deviceId, limit })}`, http.RequestMethod.GET); }

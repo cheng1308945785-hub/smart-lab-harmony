@@ -30,6 +30,23 @@ CREATE TABLE IF NOT EXISTS instruments (
   CONSTRAINT fk_instruments_owner FOREIGN KEY (owner_user_id) REFERENCES users(user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS instrument_automation (
+    instrument_id BIGINT NOT NULL PRIMARY KEY,
+    auto_linkage_enabled TINYINT(1) NOT NULL DEFAULT 1,
+    night_guard_enabled TINYINT(1) NOT NULL DEFAULT 1,
+    schedule_enabled TINYINT(1) NOT NULL DEFAULT 1,
+    schedules_json JSON NOT NULL,
+    facilities_json JSON NOT NULL,
+    virtual_estop TINYINT(1) NOT NULL DEFAULT 0,
+    estop_reason VARCHAR(255) NULL,
+    estop_at DATETIME(3) NULL,
+    active_diagnosis_json JSON NULL,
+    cooldowns_json JSON NOT NULL,
+    schedule_runs_json JSON NOT NULL,
+    updated_at DATETIME(3) NOT NULL,
+    CONSTRAINT fk_inst_auto FOREIGN KEY (instrument_id) REFERENCES instruments(instrument_id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS instrument_members (
   instrument_id BIGINT NOT NULL,
   user_id BIGINT NOT NULL,

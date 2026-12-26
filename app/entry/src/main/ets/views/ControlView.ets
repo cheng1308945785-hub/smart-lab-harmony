@@ -1,8 +1,8 @@
 import { ModalRequest } from '../components/SmartModal';
 import { HelpTip } from '../components/HelpTip';
 import { FAST_ANIM, pressScale, touchKey, tabPageTransition } from '../common/motion';
-import { CommandUiState, DesiredState, CommandCreate, InstrumentDetail, InstrumentNode } from '../models/types';
-import { createCommand, fetchCommand, updateControlMode, HttpClientError } from '../services/HttpClient';
+import { CommandUiState, DesiredState, CommandCreate, InstrumentDetail, InstrumentNode, AutomationState, AutomationConfigPatch, ScheduleRule } from '../models/types';
+import { createCommand, fetchCommand, updateControlMode, updateAutomationConfig, triggerSimulatedScenario, HttpClientError } from '../services/HttpClient';
 import { THEME, Chip, nodeKindLabel, roleLabel } from '../common/theme';
 
 interface MelodyOption {
@@ -379,8 +379,234 @@ export struct ControlView {
   @StorageProp('networkOffline') networkOffline: boolean = false;
   @State busyDevice: string = '';
   @State modeError: string = '';
+  @State autoBusy: boolean = false;
+  @State autoNotice: string = '';
   onRequestModal: ModalRequest = () => {};
   onRefreshInstrument: () => void = () => {};
+
+  private isOwner(): boolean {
+    return (this.detail?.myRole ?? 'viewer') === 'owner';
+  }
+
+  private automationState(): AutomationState | undefined {
+    return this.detail?.automation;
+  }
+
+  private melodyLabel(id: string): string {
+    const found = BUZZER_MELODIES.find((m: MelodyOption) => m.id === id);
+    return found !== undefined ? found.label : id;
+  }
+
+  private nextMelodyId(current: string): string {
+    const idx: number = BUZZER_MELODIES.findIndex((m: MelodyOption) => m.id === current);
+    const nextIdx: number = idx < 0 ? 0 : (idx + 1) % BUZZER_MELODIES.length;
+    return BUZZER_MELODIES[nextIdx].id;
+  }
+
+  private async patchAuto(patch: AutomationConfigPatch, okText: string): Promise<void> {
+    if (this.detail === null || !this.isOwner() || this.autoBusy) return;
+    this.autoBusy = true;
+    this.autoNotice = '';
+    this.modeError = '';
+    try {
+      await updateAutomationConfig(this.detail.instrumentId, patch);
+      this.autoNotice = okText;
+      this.onRefreshInstrument();
+    } catch (error) {
+      this.modeError = error instanceof HttpClientError ? error.apiError.message : '更新智能联动策略失败';
+    } finally {
+      this.autoBusy = false;
+    }
+  }
+
+  private toggleSchedule(auto: AutomationState, targetId: string): void {
+    const next: ScheduleRule[] = auto.schedules.map((s: ScheduleRule): ScheduleRule => ({
+      id: s.id,
+      name: s.name,
+      time: s.time,
+      enabled: s.id === targetId ? !s.enabled : s.enabled,
+      melody: s.melody,
+      tts: s.tts,
+      lightingOn: s.lightingOn
+    }));
+    const hit = auto.schedules.find((s: ScheduleRule) => s.id === targetId);
+    this.patchAuto({ schedules: next }, `「${hit?.name ?? targetId}」已${hit?.enabled ? '停用' : '启用'}`);
+  }
+
+  private cycleScheduleMelody(auto: AutomationState, targetId: string): void {
+    const next: ScheduleRule[] = auto.schedules.map((s: ScheduleRule): ScheduleRule => ({
+      id: s.id,
+      name: s.name,
+      time: s.time,
+      enabled: s.enabled,
+      melody: s.id === targetId ? this.nextMelodyId(s.melody) : s.melody,
+      tts: s.tts,
+      lightingOn: s.lightingOn
+    }));
+    const updated = next.find((s: ScheduleRule) => s.id === targetId);
+    this.patchAuto({ schedules: next }, `已切换曲目为「${this.melodyLabel(updated?.melody ?? '')}」`);
+  }
+
+  private confirmSimulate(scenario: string, label: string): void {
+    if (this.detail === null || !this.isOwner() || this.autoBusy) return;
+    const instId: number = this.detail.instrumentId;
+    this.onRequestModal({
+      title: `执行模拟演练：${label}？`,
+      message: '将走真实后端规则引擎并向在线硬件下发联动指令（蜂鸣器/语音/抓拍/数字孪生设施变更），诊断卡片与日志均显式标注「模拟演练」。',
+      confirmText: '立即演练',
+      cancelText: '取消',
+      tone: scenario === 'fire_estop' ? 'critical' : 'primary'
+    }, () => { this.doSimulate(instId, scenario, label); });
+  }
+
+  private async doSimulate(instId: number, scenario: string, label: string): Promise<void> {
+    this.autoBusy = true;
+    this.autoNotice = '';
+    this.modeError = '';
+    try {
+      await triggerSimulatedScenario(instId, { scenario });
+      this.autoNotice = `演练已触发：${label}`;
+      this.onRefreshInstrument();
+    } catch (error) {
+      this.modeError = error instanceof HttpClientError ? error.apiError.message : '演练触发失败';
+    } finally {
+      this.autoBusy = false;
+    }
+  }
+
+  @Builder
+  automationPanel(auto: AutomationState) {
+    Column({ space: 12 }) {
+      Row({ space: 8 }) {
+        Text('智能故障联动 · 定时作息 · 演练剧本').fontSize(16).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+        HelpTip({
+          title: '多源自动联动与作息调度',
+          body: '• 仅拥有者 (Owner) 可修改自动化策略与发起演练，操作员/只读成员可查看；\n• P0 烟雾火情永远最高优先级并自动锁止主电闸；\n• 夜间安防（22:00-07:00）自动静默日常音乐并对异常扰动抓拍威慑。',
+          onOpenModal: this.onRequestModal
+        })
+        Blank()
+        Chip(this.isOwner() ? 'Owner 可配置' : '策略只读',
+          this.isOwner() ? THEME.primary : THEME.secondary,
+          this.isOwner() ? THEME.tint : THEME.muted)
+      }.width('100%').alignItems(VerticalAlign.Center)
+
+      if (this.autoNotice.length > 0) {
+        Chip(this.autoNotice, THEME.safe, THEME.safeTint)
+      }
+
+      GridRow({ columns: { sm: 1, md: 3, lg: 3 }, gutter: 10,
+        breakpoints: { value: ['0vp', '560vp', '820vp'], reference: BreakpointsReference.ComponentSize } }) {
+        GridCol() {
+          Row() {
+            Text('多源自动联动').fontSize(13).fontWeight(FontWeight.Medium).fontColor(THEME.ink).layoutWeight(1)
+            Text(auto.autoLinkageEnabled ? '已开启' : '已暂停')
+              .fontSize(12).fontWeight(FontWeight.Medium)
+              .fontColor(auto.autoLinkageEnabled ? THEME.primary : THEME.secondary)
+          }
+          .width('100%').padding(12).borderRadius(13)
+          .backgroundColor(auto.autoLinkageEnabled ? THEME.tint : THEME.canvas)
+          .border({ width: 1, color: auto.autoLinkageEnabled ? '#93C5FD' : THEME.line })
+          .onClick(() => {
+            if (this.isOwner() && !this.autoBusy && !this.networkOffline) {
+              this.patchAuto({ autoLinkageEnabled: !auto.autoLinkageEnabled },
+                `多源自动联动已${auto.autoLinkageEnabled ? '关闭' : '开启'}`);
+            }
+          })
+        }
+        GridCol() {
+          Row() {
+            Text('夜间安防 (22-07点)').fontSize(13).fontWeight(FontWeight.Medium).fontColor(THEME.ink).layoutWeight(1)
+            Text(auto.nightGuardEnabled ? '已开启' : '已关闭')
+              .fontSize(12).fontWeight(FontWeight.Medium)
+              .fontColor(auto.nightGuardEnabled ? THEME.primary : THEME.secondary)
+          }
+          .width('100%').padding(12).borderRadius(13)
+          .backgroundColor(auto.nightGuardEnabled ? THEME.tint : THEME.canvas)
+          .border({ width: 1, color: auto.nightGuardEnabled ? '#93C5FD' : THEME.line })
+          .onClick(() => {
+            if (this.isOwner() && !this.autoBusy && !this.networkOffline) {
+              this.patchAuto({ nightGuardEnabled: !auto.nightGuardEnabled },
+                `夜间安防已${auto.nightGuardEnabled ? '关闭' : '开启'}`);
+            }
+          })
+        }
+        GridCol() {
+          Row() {
+            Text('定时曲库作息').fontSize(13).fontWeight(FontWeight.Medium).fontColor(THEME.ink).layoutWeight(1)
+            Text(auto.scheduleEnabled ? '已开启' : '已关闭')
+              .fontSize(12).fontWeight(FontWeight.Medium)
+              .fontColor(auto.scheduleEnabled ? THEME.primary : THEME.secondary)
+          }
+          .width('100%').padding(12).borderRadius(13)
+          .backgroundColor(auto.scheduleEnabled ? THEME.tint : THEME.canvas)
+          .border({ width: 1, color: auto.scheduleEnabled ? '#93C5FD' : THEME.line })
+          .onClick(() => {
+            if (this.isOwner() && !this.autoBusy && !this.networkOffline) {
+              this.patchAuto({ scheduleEnabled: !auto.scheduleEnabled },
+                `定时曲库作息已${auto.scheduleEnabled ? '关闭' : '开启'}`);
+            }
+          })
+        }
+      }.width('100%')
+
+      Column({ space: 8 }) {
+        ForEach(auto.schedules, (sch: ScheduleRule) => {
+          Row({ space: 8 }) {
+            Column({ space: 2 }) {
+              Text(`${sch.time} · ${sch.name}`).fontSize(13).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+              Text(`曲目：${this.melodyLabel(sch.melody)}${sch.lightingOn === true ? ' · 开照明' : (sch.lightingOn === false ? ' · 关照明' : '')}`)
+                .fontSize(11).fontColor(THEME.secondary)
+            }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+
+            if (this.isOwner()) {
+              Button(`换歌 · ${this.melodyLabel(sch.melody)}`)
+                .height(30).fontSize(11).padding({ left: 10, right: 10 }).borderRadius(THEME.pill)
+                .backgroundColor(THEME.surface).fontColor(THEME.ink).border({ width: 1, color: THEME.line })
+                .enabled(!this.autoBusy && !this.networkOffline)
+                .onClick(() => { this.cycleScheduleMelody(auto, sch.id); })
+            }
+            Button(sch.enabled ? '启用中' : '已停用')
+              .height(30).fontSize(11).padding({ left: 10, right: 10 }).borderRadius(THEME.pill)
+              .backgroundColor(sch.enabled ? THEME.tint : THEME.muted)
+              .fontColor(sch.enabled ? THEME.primary : THEME.secondary)
+              .enabled(this.isOwner() && !this.autoBusy && !this.networkOffline)
+              .onClick(() => { this.toggleSchedule(auto, sch.id); })
+          }.width('100%').padding(11).backgroundColor(THEME.canvas).borderRadius(13).alignItems(VerticalAlign.Center)
+        }, (sch: ScheduleRule) => `${sch.id}:${sch.enabled}:${sch.melody}`)
+      }.width('100%')
+
+      if (this.isOwner()) {
+        Column({ space: 8 }) {
+          Text('答辩一键演练剧本（走真实硬件联动，日志标注 [模拟演练]）').fontSize(11).fontWeight(FontWeight.Medium).fontColor(THEME.secondary)
+          Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+            Button('火情软急停').height(32).fontSize(12).padding({ left: 12, right: 12 }).borderRadius(THEME.pill)
+              .margin({ right: 8, bottom: 6 }).backgroundColor(THEME.criticalTint).fontColor(THEME.critical)
+              .enabled(!this.autoBusy && !this.networkOffline)
+              .onClick(() => { this.confirmSimulate('fire_estop', '火情烟雾软急停'); })
+            Button('高温自动制冷').height(32).fontSize(12).padding({ left: 12, right: 12 }).borderRadius(THEME.pill)
+              .margin({ right: 8, bottom: 6 }).backgroundColor(THEME.tint).fontColor(THEME.primary)
+              .enabled(!this.autoBusy && !this.networkOffline)
+              .onClick(() => { this.confirmSimulate('temp_cooling', '高温自动开空调'); })
+            Button('碰撞抓拍取证').height(32).fontSize(12).padding({ left: 12, right: 12 }).borderRadius(THEME.pill)
+              .margin({ right: 8, bottom: 6 }).backgroundColor(THEME.warnTint).fontColor(THEME.warn)
+              .enabled(!this.autoBusy && !this.networkOffline)
+              .onClick(() => { this.confirmSimulate('impact_collision', '剧烈碰撞抓拍取证'); })
+            Button('夜间安防威慑').height(32).fontSize(12).padding({ left: 12, right: 12 }).borderRadius(THEME.pill)
+              .margin({ right: 8, bottom: 6 }).backgroundColor(THEME.muted).fontColor(THEME.ink)
+              .enabled(!this.autoBusy && !this.networkOffline)
+              .onClick(() => { this.confirmSimulate('night_intrusion', '夜间安防强光威慑'); })
+            Button('一键恢复正常').height(32).fontSize(12).padding({ left: 12, right: 12 }).borderRadius(THEME.pill)
+              .margin({ right: 8, bottom: 6 }).backgroundColor(THEME.safeTint).fontColor(THEME.safe)
+              .enabled(!this.autoBusy && !this.networkOffline)
+              .onClick(() => { this.confirmSimulate('clear_demo', '清除演练恢复正常'); })
+          }.width('100%')
+        }.width('100%').padding({ top: 10 }).borderWidth({ top: 1 }).borderColor(THEME.line).alignItems(HorizontalAlign.Start)
+      }
+    }
+    .width('100%').padding(18).backgroundColor(THEME.surface)
+    .border({ width: 1, color: THEME.line }).borderRadius(THEME.card).shadow(THEME.shadow)
+    .alignItems(HorizontalAlign.Start)
+  }
 
   private nodes(): InstrumentNode[] {
     return this.detail !== null ? this.detail.nodes : [];
@@ -602,6 +828,10 @@ export struct ControlView {
                   }.transition(tabPageTransition())
                 }.width('100%')
               }.width('100%')
+            }
+
+            if (this.automationState() !== undefined) {
+              this.automationPanel(this.automationState()!)
             }
           }
         }.width('100%').alignItems(HorizontalAlign.Start).padding(20)

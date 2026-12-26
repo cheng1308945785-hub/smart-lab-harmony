@@ -32,7 +32,15 @@ export interface SnapshotListResponse {
   previewAvailable: boolean;
   previewCapturedAt: string | null;
 }
-export interface InstrumentDetail { instrumentId: number; name: string; location: string; ownerUserId: number; myRole: string; createdAt: string; updatedAt: string; overallStatus: string; openAlarmCount: number; ackedAlarmCount?: number; nodes: InstrumentNode[]; latestReadings: InstrumentReading[]; openAlarms: Alarm[]; members: InstrumentMember[]; latestSnapshots?: InstrumentSnapshotMeta[]; }
+export interface FacilityItem { on: boolean; label: string; mode: string; locked: boolean; source: string; updatedAt: string; }
+export interface FacilityMap { power_breaker: FacilityItem; lighting: FacilityItem; ac: FacilityItem; exhaust_fan: FacilityItem; dehumidifier: FacilityItem; }
+export interface ScheduleRule { id: string; name: string; time: string; enabled: boolean; melody: string; tts: string; lightingOn: boolean | null; }
+export interface DiagnosisItem { code: string; severity: string; message: string; detectedAt: string; simulated?: boolean; }
+export interface AutomationState { autoLinkageEnabled: boolean; nightGuardEnabled: boolean; scheduleEnabled: boolean; virtualEstop: boolean; estopReason: string | null; estopAt: string | null; facilities: FacilityMap; schedules: ScheduleRule[]; activeDiagnosis: DiagnosisItem | null; updatedAt: string; }
+export interface AutomationConfigPatch { autoLinkageEnabled?: boolean; nightGuardEnabled?: boolean; scheduleEnabled?: boolean; schedules?: ScheduleRule[]; }
+export interface FacilityControlRequest { on: boolean; mode?: string; }
+export interface SimulateScenarioRequest { scenario: string; }
+export interface InstrumentDetail { instrumentId: number; name: string; location: string; ownerUserId: number; myRole: string; createdAt: string; updatedAt: string; overallStatus: string; openAlarmCount: number; ackedAlarmCount?: number; nodes: InstrumentNode[]; latestReadings: InstrumentReading[]; openAlarms: Alarm[]; members: InstrumentMember[]; latestSnapshots?: InstrumentSnapshotMeta[]; automation?: AutomationState; }
 export interface InstrumentCreateRequest { name: string; location?: string; }
 export interface InstrumentUpdateRequest { name?: string; location?: string; }
 export interface InstrumentExportStats { telemetryCount: number; dailyCount: number; alarmCount: number; }

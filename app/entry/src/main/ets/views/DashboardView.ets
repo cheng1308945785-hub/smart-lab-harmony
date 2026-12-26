@@ -17,7 +17,9 @@ import {
   Hi3861ProvisionResponse,
   CommandCreate,
   TelemetryPoint,
-  Alarm
+  Alarm,
+  AutomationState,
+  FacilityItem
 } from '../models/types';
 import {
   PUBLIC_MQTT_ENDPOINT,
@@ -39,7 +41,9 @@ import {
   createCommand,
   fetchHistory,
   fetchSnapshotImageDataUrl,
-  fetchPreviewImageDataUrl
+  fetchPreviewImageDataUrl,
+  controlFacility,
+  resetVirtualEstop
 } from '../services/HttpClient';
 import { THEME, Chip, sensorName, qualityLabel, roleLabel, nodeKindLabel } from '../common/theme';
 import { HelpTip } from '../components/HelpTip';
@@ -148,6 +152,8 @@ export struct DashboardView {
   @State trendModalPoints: TelemetryPoint[] = [];
   @State trendModalLoading: boolean = false;
   @State trendModalErr: string = '';
+  @State facilityBusyKey: string = '';
+  @State estopBusy: boolean = false;
   private trendLoadSeq: number = 0;
 
   private lastLoadedSnapId: number = 0;
@@ -462,6 +468,200 @@ export struct DashboardView {
 
   private onlineNodeCount(): number {
     return this.currentNodes().filter((n: InstrumentNode) => n.status === 'online').length;
+  }
+
+  private canOperate(): boolean {
+    const r: string = this.myRole();
+    return r === 'owner' || r === 'operator';
+  }
+
+  private automationState(): AutomationState | undefined {
+    return this.currentDetail()?.automation;
+  }
+
+  private facilityItem(auto: AutomationState, key: string): FacilityItem {
+    if (key === 'power_breaker') return auto.facilities.power_breaker;
+    if (key === 'lighting') return auto.facilities.lighting;
+    if (key === 'ac') return auto.facilities.ac;
+    if (key === 'exhaust_fan') return auto.facilities.exhaust_fan;
+    return auto.facilities.dehumidifier;
+  }
+
+  private facilityIcon(key: string): Resource {
+    if (key === 'power_breaker') return $r('sys.symbol.exclamationmark_shield_fill');
+    if (key === 'lighting') return $r('sys.symbol.flashlight_on_fill');
+    if (key === 'ac') return $r('sys.symbol.thermometer_medium');
+    if (key === 'exhaust_fan') return $r('sys.symbol.dot_radiowaves_left_and_right');
+    return $r('sys.symbol.drop');
+  }
+
+  private async toggleFacility(key: string): Promise<void> {
+    const auto: AutomationState | undefined = this.automationState();
+    if (this.selectedInstrumentId <= 0 || auto === undefined || !this.canOperate() || this.facilityBusyKey.length > 0) return;
+    const item: FacilityItem = this.facilityItem(auto, key);
+    if (key === 'power_breaker' && !item.on && (item.locked || auto.virtualEstop)) {
+      this.actionFeedback = '边缘安全联锁生效中：请先排查现场并复位软急停后再合闸';
+      return;
+    }
+    this.facilityBusyKey = key;
+    this.actionFeedback = '';
+    const targetOn: boolean = !item.on;
+    try {
+      await controlFacility(this.selectedInstrumentId, key, { on: targetOn });
+      this.actionFeedback = `${item.label}已${targetOn ? '开启' : '关闭'}`;
+      this.onRefresh();
+    } catch (error) {
+      this.actionFeedback = error instanceof HttpClientError ? error.apiError.message : `${item.label}操作失败`;
+    } finally {
+      this.facilityBusyKey = '';
+    }
+  }
+
+  private confirmResetEstop(): void {
+    if (this.selectedInstrumentId <= 0 || !this.canOperate() || this.estopBusy) return;
+    this.onOpenModal({
+      title: '确认现场排查完成并复位软急停？',
+      message: '复位后将解除「仪器主电闸」安全锁止（遵循 LOTO 安全规程，电闸将保持断开态，需您手动确认后再合闸），并尝试停止现场警灯与蜂鸣器。',
+      confirmText: '确认复位',
+      cancelText: '取消',
+      tone: 'primary'
+    }, () => { this.doResetEstop(); });
+  }
+
+  private async doResetEstop(): Promise<void> {
+    this.estopBusy = true;
+    this.actionFeedback = '';
+    try {
+      await resetVirtualEstop(this.selectedInstrumentId);
+      this.actionFeedback = '软急停已复位，主电闸已解锁（待手动合闸）';
+      this.onRefresh();
+    } catch (error) {
+      this.actionFeedback = error instanceof HttpClientError ? error.apiError.message : '复位失败，请确认烟雾告警已处置';
+    } finally {
+      this.estopBusy = false;
+    }
+  }
+
+  @Builder
+  digitalTwinFacilitiesCard(auto: AutomationState) {
+    Column({ space: 10 }) {
+      if (auto.virtualEstop) {
+        Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Center }) {
+          Column({ space: 4 }) {
+            Row({ space: 8 }) {
+              Chip('边缘软急停锁定', THEME.critical, THEME.criticalTint)
+              Text('仪器主电闸已自动切断并锁定').fontSize(14).fontWeight(FontWeight.Bold).fontColor(THEME.critical)
+            }.alignItems(VerticalAlign.Center)
+            Text(auto.estopReason || '检测到高危火情/烟雾异常，禁止远程强行合闸，请现场排查后再复位')
+              .fontSize(12).fontColor(THEME.secondary)
+          }.alignItems(HorizontalAlign.Start).margin({ right: 10, bottom: 4 })
+
+          if (this.canOperate()) {
+            Button(this.estopBusy ? '复位中…' : '排查后复位软急停')
+              .height(34).fontSize(12).fontWeight(FontWeight.Medium).padding({ left: 14, right: 14 })
+              .borderRadius(THEME.pill).backgroundColor(THEME.critical).fontColor(THEME.surface)
+              .enabled(!this.estopBusy && !this.networkOffline)
+              .onClick(() => { this.confirmResetEstop(); })
+          }
+        }
+        .width('100%').padding(14).backgroundColor('#FFF1F2')
+        .border({ width: 1.5, color: '#FDA4AF' }).borderRadius(THEME.card)
+      }
+
+      if (auto.activeDiagnosis !== null) {
+        Column({ space: 6 }) {
+          Row({ space: 8 }) {
+            Chip(
+              `${auto.activeDiagnosis.simulated === true ? '模拟演练 · ' : '多源智能诊断 · '}${auto.activeDiagnosis.code}`,
+              auto.activeDiagnosis.severity === 'critical' ? THEME.critical : (auto.activeDiagnosis.severity === 'urgent' ? THEME.warn : THEME.primary),
+              auto.activeDiagnosis.severity === 'critical' ? THEME.criticalTint : (auto.activeDiagnosis.severity === 'urgent' ? THEME.warnTint : THEME.tint)
+            )
+            Blank()
+            Text(formatBeijingTime(auto.activeDiagnosis.detectedAt).slice(-8)).fontSize(11).fontColor(THEME.secondary)
+          }.width('100%').alignItems(VerticalAlign.Center)
+          Text(auto.activeDiagnosis.message).fontSize(13).fontColor(THEME.ink).lineHeight(19)
+        }
+        .width('100%').padding(14)
+        .backgroundColor(auto.activeDiagnosis.severity === 'critical' ? '#FFF5F6' : (auto.activeDiagnosis.severity === 'urgent' ? '#FFFBEB' : '#F0F7FF'))
+        .border({ width: 1, color: auto.activeDiagnosis.severity === 'critical' ? '#FECDD3' : (auto.activeDiagnosis.severity === 'urgent' ? '#FDE68A' : '#BFDBFE') })
+        .borderRadius(THEME.card).alignItems(HorizontalAlign.Start)
+      }
+
+      Column({ space: 10 }) {
+        Row({ space: 8 }) {
+          Text('实验室数字孪生设施').fontSize(15).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+          HelpTip({
+            title: '实验室电器设施状态与安全联锁',
+            body: '• 实时展示主电闸、照明、空调、排风、除湿机状态，并同步投屏至备用安卓传感手机；\n• 拥有者/操作员可远程点击开关非锁止设施，只读成员仅查看；\n• 触发 P0 火情软急停时，主电闸将被边缘安全联锁锁定断开，未复位前禁止强行合闸。',
+            onOpenModal: this.onOpenModal
+          })
+          Blank()
+          Chip(auto.autoLinkageEnabled ? '自动联动已开启' : '仅手动控制',
+            auto.autoLinkageEnabled ? THEME.safe : THEME.secondary,
+            auto.autoLinkageEnabled ? THEME.safeTint : THEME.muted)
+        }.width('100%').alignItems(VerticalAlign.Center)
+
+        GridRow({ columns: { sm: 2, md: 3, lg: 5 }, gutter: 10,
+          breakpoints: { value: ['0vp', '520vp', '880vp'], reference: BreakpointsReference.ComponentSize } }) {
+          ForEach(['power_breaker', 'lighting', 'ac', 'exhaust_fan', 'dehumidifier'], (key: string) => {
+            GridCol() {
+              Column({ space: 6 }) {
+                Row({ space: 6 }) {
+                  SymbolGlyph(this.facilityIcon(key))
+                    .fontSize(14)
+                    .fontColor([
+                      (this.facilityItem(auto, key).locked || (key === 'power_breaker' && auto.virtualEstop))
+                        ? THEME.critical
+                        : (this.facilityItem(auto, key).on ? THEME.safe : THEME.secondary)
+                    ])
+                  Text(this.facilityItem(auto, key).label)
+                    .fontSize(13).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+                }.width('100%').alignItems(VerticalAlign.Center)
+
+                Text(this.facilityBusyKey === key ? '切换中…' : this.facilityItem(auto, key).mode)
+                  .fontSize(11).fontColor(THEME.secondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+
+                Row() {
+                  Text(
+                    (this.facilityItem(auto, key).locked || (key === 'power_breaker' && auto.virtualEstop))
+                      ? '联锁锁定'
+                      : (this.facilityItem(auto, key).on ? '已开启' : '已关闭')
+                  )
+                    .fontSize(11).fontWeight(FontWeight.Medium)
+                    .fontColor(
+                      (this.facilityItem(auto, key).locked || (key === 'power_breaker' && auto.virtualEstop))
+                        ? THEME.critical
+                        : (this.facilityItem(auto, key).on ? THEME.safe : THEME.secondary)
+                    )
+                  Blank()
+                  Text(this.facilityItem(auto, key).source === 'automation' ? '自动' : (this.facilityItem(auto, key).source === 'schedule' ? '定时' : '手动'))
+                    .fontSize(10).fontColor(THEME.quiet)
+                }.width('100%')
+              }
+              .width('100%').padding(12).borderRadius(14).alignItems(HorizontalAlign.Start)
+              .backgroundColor(
+                (this.facilityItem(auto, key).locked || (key === 'power_breaker' && auto.virtualEstop))
+                  ? '#FFF1F2'
+                  : (this.facilityItem(auto, key).on ? '#F0FDF4' : THEME.canvas)
+              )
+              .border({
+                width: 1,
+                color: (this.facilityItem(auto, key).locked || (key === 'power_breaker' && auto.virtualEstop))
+                  ? '#FDA4AF'
+                  : (this.facilityItem(auto, key).on ? '#A7F3D0' : THEME.line)
+              })
+              .opacity(!this.canOperate() || this.networkOffline ? 0.78 : 1)
+              .onClick(() => {
+                if (this.canOperate() && !this.networkOffline) this.toggleFacility(key);
+              })
+            }
+          }, (key: string) => `${this.selectedInstrumentId}:${key}:${this.facilityItem(auto, key).on}:${this.facilityItem(auto, key).locked}:${this.facilityItem(auto, key).mode}`)
+        }.width('100%')
+      }
+      .width('100%').padding(16).backgroundColor(THEME.surface)
+      .border({ width: 1, color: THEME.line }).borderRadius(THEME.card).shadow(THEME.shadow)
+    }.width('100%')
   }
 
   private unackedAlarms(): Alarm[] {
@@ -1592,6 +1792,11 @@ export struct DashboardView {
             } else if (this.currentSummary() !== undefined) {
               // 1. Unified Compact Status + Live Hardware Nodes Bar
               this.unifiedStatusBar()
+
+              // 1.5 Digital-Twin Lab Facilities, Virtual E-Stop Interlock & Smart Diagnosis
+              if (this.automationState() !== undefined) {
+                this.digitalTwinFacilitiesCard(this.automationState()!)
+              }
 
               // 2. Five-Dimension Live Sensor Grid (tap opens in-place interactive trend sheet!)
               GridRow({ columns: { sm: 2, md: 3, lg: 5 }, gutter: 12,

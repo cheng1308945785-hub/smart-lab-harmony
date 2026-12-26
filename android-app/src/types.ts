@@ -154,6 +154,59 @@ export interface VoiceBroadcastResponse {
   command: CommandReceipt;
 }
 
+export type FacilityKey = 'power_breaker' | 'lighting' | 'ac' | 'exhaust_fan' | 'dehumidifier';
+
+export interface FacilityItem {
+  on: boolean;
+  label: string;
+  mode: string;
+  locked: boolean;
+  source: 'manual' | 'automation' | 'schedule';
+  updatedAt: string;
+}
+
+export interface ScheduleRule {
+  id: string;
+  name: string;
+  time: string;
+  enabled: boolean;
+  melody: string;
+  tts: string;
+  lightingOn: boolean | null;
+}
+
+export interface DiagnosisItem {
+  code: string;
+  severity: 'critical' | 'urgent' | 'warn';
+  message: string;
+  detectedAt: string;
+  simulated?: boolean;
+}
+
+export interface AutomationState {
+  autoLinkageEnabled: boolean;
+  nightGuardEnabled: boolean;
+  scheduleEnabled: boolean;
+  virtualEstop: boolean;
+  estopReason: string | null;
+  estopAt: string | null;
+  facilities: Record<FacilityKey, FacilityItem>;
+  schedules: ScheduleRule[];
+  activeDiagnosis: DiagnosisItem | null;
+  updatedAt: string;
+}
+
+export interface DeviceFacilityTwin {
+  instrumentId: number;
+  instrumentName: string;
+  virtualEstop: boolean;
+  estopReason: string | null;
+  estopAt: string | null;
+  facilities: Record<FacilityKey, FacilityItem>;
+  activeDiagnosis: DiagnosisItem | null;
+  updatedAt: string;
+}
+
 export interface InstrumentDetail {
   instrumentId: number;
   name: string;
@@ -170,6 +223,7 @@ export interface InstrumentDetail {
   openAlarms: Alarm[];
   members: InstrumentMember[];
   latestSnapshots?: InstrumentSnapshotMeta[];
+  automation?: AutomationState;
 }
 
 export interface InstrumentSnapshot {

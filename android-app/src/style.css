@@ -2671,3 +2671,163 @@ input {
   background: var(--safe);
   color: #FFFFFF;
 }
+
+/* ==========================================================================
+   v2.5 Digital-Twin Lab Facilities, Virtual E-Stop, Smart Diagnosis & Schedules
+   ========================================================================== */
+.estop-banner {
+  background: #FFF1F2;
+  border: 1.5px solid #FDA4AF;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+}
+.estop-banner-copy { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 4px; }
+.estop-banner-copy strong { font-size: 14px; color: var(--critical); }
+
+.diag-banner {
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.diag-banner.tone-critical { background: #FFF5F6; border-color: #FECDD3; }
+.diag-banner.tone-urgent { background: #FFFBEB; border-color: #FDE68A; }
+.diag-banner.tone-warn { background: #F0F7FF; border-color: #BFDBFE; }
+.diag-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.diag-msg { margin: 0; font-size: 13px; color: var(--ink); line-height: 1.45; }
+
+.facility-panel {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.facility-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (min-width: 680px) { .facility-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1020px) { .facility-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.facility-tile {
+  padding: 11px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  transition: transform 0.14s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+.facility-tile:active:not(:disabled) { transform: scale(0.97); }
+.facility-tile:disabled { cursor: default; opacity: 0.72; }
+.facility-tile.is-on { background: #F0FDF4; border-color: #A7F3D0; }
+.facility-tile.is-locked { background: #FFF1F2; border-color: #FDA4AF; }
+.facility-tile-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.facility-tile-top strong { font-size: 13px; color: var(--ink); }
+.facility-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--quiet); }
+.facility-tile.is-on .facility-dot { background: var(--safe); }
+.facility-tile.is-locked .facility-dot { background: var(--critical); }
+.facility-mode { font-size: 11px; color: var(--secondary); }
+.facility-foot { display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 600; color: var(--secondary); }
+.facility-tile.is-on .facility-foot span:first-child { color: var(--safe); }
+.facility-tile.is-locked .facility-foot span:first-child { color: var(--critical); }
+
+/* Automation & Schedule Panel */
+.auto-panel { padding: 16px; border: 1px solid var(--line); }
+.auto-toggle-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 520px) { .auto-toggle-grid { grid-template-columns: minmax(0, 1fr); } }
+.auto-toggle-pill {
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--ink);
+  font-size: 13px;
+}
+.auto-toggle-pill.is-on { background: var(--tint); border-color: #93C5FD; }
+.auto-toggle-pill span { font-size: 11px; font-weight: 600; color: var(--secondary); }
+.auto-toggle-pill.is-on span { color: var(--primary); }
+.sched-list { display: flex; flex-direction: column; gap: 8px; }
+.sched-row {
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: var(--canvas);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sched-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sched-meta strong { font-size: 13px; color: var(--ink); }
+.sched-controls { display: flex; align-items: center; gap: 6px; }
+.sched-select {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+}
+.demo-box { padding-top: 10px; border-top: 1px dashed var(--line); }
+.demo-strip { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* SensorNodeView Digital Twin Panel */
+.gnode-twin-card { display: flex; flex-direction: column; gap: 10px; }
+.gnode-twin-card.is-estop { border-color: #FDA4AF; background: #FFF8F8; }
+.gnode-estop-alert {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #FFF1F2;
+  border: 1px solid #FECDD3;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.gnode-estop-alert strong { font-size: 13px; color: var(--critical); }
+.gnode-estop-alert span { font-size: 12px; color: var(--secondary); }
+.gnode-diag-pill {
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: #F0F7FF;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+}
+.gnode-diag-pill.tone-critical { background: #FFF1F2; color: var(--critical); }
+.gnode-diag-pill.tone-urgent { background: #FFFBEB; color: var(--warn); }
+.gnode-twin-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.gnode-twin-tile {
+  padding: 9px 10px;
+  border-radius: 12px;
+  border: 1px solid #E2E8F0;
+  background: #F8FAFC;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.gnode-twin-tile.is-on { background: #ECFDF5; border-color: #A7F3D0; }
+.gnode-twin-tile.is-locked { background: #FFF1F2; border-color: #FDA4AF; }
+.gnode-twin-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; }
+.gnode-twin-state { font-size: 11px; font-weight: 700; color: var(--secondary); }
+.gnode-twin-tile.is-on .gnode-twin-state { color: var(--safe); }
+.gnode-twin-tile.is-locked .gnode-twin-state { color: var(--critical); }
+.gnode-twin-mode { font-size: 11px; color: var(--secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

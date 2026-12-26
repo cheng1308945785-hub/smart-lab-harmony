@@ -1,4 +1,5 @@
-﻿import { createHash, randomBytes, randomInt } from 'node:crypto';
+import * as automationService from './automationService.js';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import type mysql from 'mysql2/promise';
 import { pool, toUtcMysqlDateTime } from '../db/pool.js';
 import { AppError } from '../middleware/envelope.js';
@@ -466,6 +467,7 @@ export async function getInstrumentDetail(userId: number, instrumentId: number) 
     ackedAlarmCount,
     nodes,
     latestReadings,
+    automation: await automationService.getAutomationState(instrumentId),
     latestSnapshots: (await mediaService.listSnapshots(instrumentId, 5)).snapshots,
     openAlarms,
     members

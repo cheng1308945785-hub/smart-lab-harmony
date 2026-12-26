@@ -473,6 +473,8 @@ test('Enterprise Multi-Tenant Isolation, 6-Digit Pairing, Provisioning, Unbind &
     body: JSON.stringify({ username: `it${suffix}`, role: 'operator' })
   });
   assert.equal(upgrade.status, 201);
+  // Complete the cooling notification queued by the earlier overheat telemetry.
+  await pool.execute("UPDATE commands SET status='succeeded',completed_at=UTC_TIMESTAMP(3) WHERE device_id=? AND actuator_key='oled_msg' AND status IN ('queued','sent','acknowledged')", [deviceId]);
   assert.equal(
     (await request(`/api/v1/devices/${deviceId}/commands`, {
       method: 'POST',
@@ -714,4 +716,173 @@ test('MQTT accepts Hi3861 float rawValue telemetry and ignores warming_up alarm 
     client.end(true);
     await pool.execute('DELETE FROM telemetry WHERE sample_id=?', [sampleId]);
   }
+});
+
+test('v2.5 facility RBAC, E-stop interlock, diagnosis, schedules and device twin polling', async () => {
+  const { evaluateInstrumentAutomation, runScheduledAutomationSweep } = await import('../src/services/automationService.js');
+  const [version] = await pool.query<mysql.RowDataPacket[]>('SELECT VERSION() AS version');
+  assert.match(String(version[0].version), /^8\.0\.45/);
+  const login = await request('/api/v1/auth/login', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: `it${suffix}`, password: 'good-pass-123' })
+  });
+  assert.equal(login.status, 200);
+  const sharedToken = login.body.data.accessToken as string;
+  const created = await request('/api/v1/instruments', { method: 'POST', headers: headers(), body: JSON.stringify({ name: `Automation ${suffix}` }) });
+  assert.equal(created.status, 201);
+  const instrumentId = created.body.data.instrumentId as number;
+  createdInstrumentIds.push(instrumentId);
+  const path = `/api/v1/instruments/${instrumentId}`;
+  const post = (url: string, body: object, token = adminToken) => request(url, { method: 'POST', headers: headers(token), body: JSON.stringify(body) });
+  const config = (body: object, token = adminToken) => request(path + '/automation', { method: 'PATCH', headers: headers(token), body: JSON.stringify(body) });
+  const simulate = (scenario: string) => post(path + '/automation/simulate', { scenario });
+  const facility = (key: string, on: boolean, token = adminToken) => post(path + '/facilities/' + key, { on }, token);
+  const state = async () => (await request(path, { headers: headers() })).body.data.automation;
+  const hw = await post(path + '/pairing-codes', { nodeKind: 'hi3861' });
+  assert.equal(hw.status, 201);
+  const hwId = hw.body.data.deviceId as string;
+  createdDeviceIds.push(hwId);
+  const code = await post(path + '/pairing-codes', { nodeKind: 'phone' });
+  const phone = await post('/api/v1/pairing/redeem', { pairingCode: code.body.data.pairingCode });
+  assert.equal(phone.status, 201);
+  const phoneId = phone.body.data.deviceId as string;
+  createdDeviceIds.push(phoneId);
+  const ids = [hwId, phoneId];
+  const expireCommands = () => pool.execute("UPDATE commands SET status='expired' WHERE device_id IN (?,?) AND status IN ('queued','sent','acknowledged')", ids);
+  const baseline = await state();
+  assert.equal(Object.keys(baseline.facilities).length, 5);
+  assert.deepEqual(baseline.schedules.map((s: any) => s.time), ['08:30', '12:00', '21:00']);
+  assert.equal(baseline.facilities.power_breaker.on, true);
+  assert.equal((await facility('lighting', false, sharedToken)).status, 403);
+  assert.equal((await post(path + '/members', { username: `it${suffix}`, role: 'viewer' })).status, 201);
+  assert.equal((await facility('lighting', false, sharedToken)).status, 403);
+  assert.equal((await config({ scheduleEnabled: false }, sharedToken)).status, 403);
+  assert.equal((await post(path + '/estop/reset', {}, sharedToken)).status, 403);
+  assert.equal((await post(path + '/automation/simulate', { scenario: 'fire_estop' }, sharedToken)).status, 403);
+  await post(path + '/members', { username: `it${suffix}`, role: 'operator' });
+  assert.equal((await facility('lighting', false, sharedToken)).status, 200);
+  assert.equal((await state()).facilities.lighting.on, false);
+  assert.equal((await config({ autoLinkageEnabled: false }, sharedToken)).status, 403);
+  assert.equal((await config({ autoLinkageEnabled: false })).status, 200);
+  assert.equal((await config({ schedules: [{ ...baseline.schedules[0], melody: 'unknown' }] })).status, 400);
+  assert.equal((await facility('unknown', true)).status, 400);
+
+  const fire = await simulate('fire_estop');
+  assert.equal(fire.status, 200);
+  assert.equal(fire.body.data.virtualEstop, true);
+  assert.equal(fire.body.data.facilities.power_breaker.locked, true);
+  assert.equal(fire.body.data.facilities.power_breaker.on, false);
+  assert.equal(fire.body.data.facilities.exhaust_fan.on, true);
+  assert.equal(fire.body.data.activeDiagnosis.simulated, true);
+  const offWhileLocked = await facility('power_breaker', false);
+  assert.equal(offWhileLocked.status, 200);
+  assert.equal(offWhileLocked.body.data.facilities.power_breaker.locked, true);
+  const blocked = await facility('power_breaker', true);
+  assert.equal(blocked.status, 409);
+  assert.equal(blocked.body.error.code, 'SAFETY_INTERLOCK_ACTIVE');
+  const reset = await post(path + '/estop/reset', {}, sharedToken);
+  assert.equal(reset.status, 200);
+  assert.equal(reset.body.data.facilities.power_breaker.locked, false);
+  assert.equal(reset.body.data.facilities.power_breaker.on, false);
+  assert.equal(reset.body.data.activeDiagnosis, null);
+  assert.equal((await facility('power_breaker', true, sharedToken)).status, 200);
+  const cooling = await simulate('temp_cooling');
+  assert.equal(cooling.status, 200);
+  assert.equal(cooling.body.data.facilities.ac.on, true);
+  assert.equal(cooling.body.data.facilities.exhaust_fan.on, true);
+
+  const twinPath = `/api/v1/devices/${phoneId}/facility-twin`;
+  assert.equal((await request(twinPath)).status, 403);
+  assert.equal((await request(twinPath, { headers: { 'x-device-token': 'wrong' } })).status, 403);
+  const twin = await request(twinPath, { headers: { 'x-device-token': phone.body.data.deviceToken } });
+  assert.equal(twin.status, 200);
+  assert.equal(twin.body.data.instrumentId, instrumentId);
+  assert.equal(twin.body.data.facilities.ac.on, true);
+  assert.equal(twin.body.data.activeDiagnosis.code, 'TEMP_OVERHEAT');
+  const clearedDemo = await simulate('clear_demo');
+  assert.equal(clearedDemo.body.data.facilities.ac.on, false);
+  assert.equal(clearedDemo.body.data.facilities.lighting.on, true);
+  assert.equal(clearedDemo.body.data.facilities.power_breaker.on, true);
+  assert.equal(clearedDemo.body.data.facilities.power_breaker.locked, false);
+
+  // Live smoke alarms on either bound device independently prevent energization.
+  const [alarm] = await pool.execute<mysql.ResultSetHeader>(
+    "INSERT INTO alarms(device_id,sensor_key,threshold_version,severity,state,trigger_value,message,opened_at,last_seen_at) VALUES(?,'smoke',1,'critical','open',900,'test smoke',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))", [phoneId]);
+  assert.equal((await post(path + '/estop/reset', {})).status, 409);
+  assert.equal((await facility('power_breaker', true)).status, 409);
+  assert.equal((await simulate('clear_demo')).status, 409);
+  await pool.execute("UPDATE alarms SET state='acked' WHERE alarm_id=?", [alarm.insertId]);
+  assert.equal((await post(path + '/estop/reset', {})).status, 200);
+  assert.equal((await state()).facilities.power_breaker.on, false);
+  assert.equal((await facility('power_breaker', true)).status, 409);
+  await pool.execute("UPDATE alarms SET state='resolved' WHERE alarm_id=?", [alarm.insertId]);
+  assert.equal((await facility('power_breaker', true)).status, 200);
+
+  await pool.execute("UPDATE devices SET status='online',last_seen_at=UTC_TIMESTAMP(3) WHERE device_id IN (?,?)", ids);
+  const seed = async (values: Array<[string, string, number, string?]>, stale = false) => {
+    await pool.execute('DELETE FROM telemetry WHERE device_id IN (?,?)', ids);
+    for (const [device, sensor, value, quality = 'ok'] of values) {
+      await pool.execute("INSERT INTO telemetry(sample_id,device_id,boot_id,seq,sensor_key,`value`,unit,quality,received_at) VALUES(?,?,'automation',1,?,?,'x',?,?)", [randomUUID(), device, sensor, value, quality, new Date(Date.now() - (stale ? 61_000 : 0))]);
+    }
+    await evaluateInstrumentAutomation(hwId, suffix);
+  };
+  // P0 remains enabled when intelligent linkage is disabled and hardware is manual.
+  await pool.execute("UPDATE devices SET control_mode='manual' WHERE device_id=?", [hwId]);
+  await seed([[hwId, 'smoke', 900, 'warming_up']]);
+  assert.equal((await state()).virtualEstop, false);
+  await seed([[hwId, 'smoke', 900]], true);
+  assert.equal((await state()).virtualEstop, false);
+  await expireCommands();
+  await seed([[hwId, 'smoke', 900]]);
+  assert.equal((await state()).activeDiagnosis.code, 'FIRE_SMOKE_HAZARD');
+  assert.equal((await state()).virtualEstop, true);
+  const [commands] = await pool.execute<mysql.RowDataPacket[]>('SELECT actuator_key FROM commands WHERE device_id IN (?,?) AND status=\'queued\'', ids);
+  for (const key of ['buzzer', 'oled_msg', 'alarm_strobe', 'voice_tts', 'camera_snap']) assert.ok(commands.some(c => c.actuator_key === key), key);
+  const [beforeCooldown] = await pool.query<mysql.RowDataPacket[]>('SELECT COUNT(*) AS n FROM commands WHERE device_id IN (?,?)', ids);
+  await expireCommands();
+  await evaluateInstrumentAutomation(phoneId, suffix);
+  const [afterCooldown] = await pool.query<mysql.RowDataPacket[]>('SELECT COUNT(*) AS n FROM commands WHERE device_id IN (?,?)', ids);
+  assert.equal(afterCooldown[0].n, beforeCooldown[0].n);
+  assert.equal((await simulate('clear_demo')).status, 409);
+  await seed([[hwId, 'smoke', 0]]);
+  assert.equal((await state()).virtualEstop, true);
+  await post(path + '/estop/reset', {});
+  await config({ autoLinkageEnabled: true, nightGuardEnabled: false });
+  await pool.execute("UPDATE devices SET control_mode='auto' WHERE device_id=?", [hwId]);
+  for (const [values, expected] of [
+    [[[phoneId, 'vib', 8]], 'IMPACT_COLLISION'],
+    [[[phoneId, 'vib', 4], [phoneId, 'noise', 85]], 'MECH_ABNORMAL'],
+    [[[phoneId, 'vib', 4], [hwId, 'temp', 40]], 'OVERLOAD_FRICTION'],
+    [[[hwId, 'temp', 40]], 'TEMP_OVERHEAT'],
+    [[[hwId, 'humi', 90]], 'HUMI_CONDENSATION']
+  ] as Array<[Array<[string, string, number]>, string]>) {
+    await expireCommands();
+    await seed(values);
+    assert.equal((await state()).activeDiagnosis.code, expected);
+  }
+  assert.equal((await state()).facilities.dehumidifier.on, true);
+  await seed([[hwId, 'temp', 23]]);
+  assert.equal((await state()).activeDiagnosis, null);
+  await pool.execute("UPDATE devices SET control_mode='manual' WHERE device_id=?", [hwId]);
+  await seed([[hwId, 'temp', 40]]);
+  assert.equal((await state()).activeDiagnosis, null);
+
+  // Concurrent sweeps claim each Beijing-time routine only once per day.
+  await pool.execute("UPDATE devices SET control_mode='auto' WHERE device_id=?", [hwId]);
+  const nowBj = new Date(Date.now() + 8 * 3600_000).toISOString();
+  const routine = { ...baseline.schedules[0], id: 'integration', time: nowBj.slice(11, 16), lightingOn: true };
+  await config({ schedules: [routine], scheduleEnabled: true });
+  await facility('lighting', false);
+  await expireCommands();
+  await Promise.all([runScheduledAutomationSweep(), runScheduledAutomationSweep()]);
+  assert.equal((await state()).facilities.lighting.on, true);
+  const [runs] = await pool.execute<mysql.RowDataPacket[]>('SELECT schedule_runs_json FROM instrument_automation WHERE instrument_id=?', [instrumentId]);
+  const recorded = typeof runs[0].schedule_runs_json === 'string' ? JSON.parse(runs[0].schedule_runs_json) : runs[0].schedule_runs_json;
+  assert.equal(recorded.integration, nowBj.slice(0, 10));
+  const [events] = await pool.execute<mysql.RowDataPacket[]>("SELECT details FROM event_logs WHERE event_type='SCHEDULE_TRIGGERED' AND JSON_EXTRACT(details,'$.instrumentId')=?", [instrumentId]);
+  assert.equal(events.length, 1);
+  await facility('lighting', false);
+  await runScheduledAutomationSweep();
+  assert.equal((await state()).facilities.lighting.on, false);
+  await post(path + '/estop/reset', {});
 });
