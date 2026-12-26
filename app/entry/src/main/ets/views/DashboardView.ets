@@ -464,11 +464,28 @@ export struct DashboardView {
     return this.currentNodes().filter((n: InstrumentNode) => n.status === 'online').length;
   }
 
+  private unackedAlarms(): Alarm[] {
+    const d: InstrumentDetail | null = this.currentDetail();
+    return d !== null ? d.openAlarms.filter((a: Alarm) => a.state === 'open') : [];
+  }
+
+  private ackedAlarms(): Alarm[] {
+    const d: InstrumentDetail | null = this.currentDetail();
+    return d !== null ? d.openAlarms.filter((a: Alarm) => a.state === 'acked') : [];
+  }
+
   private openAlarmCount(): number {
     const d: InstrumentDetail | null = this.currentDetail();
-    if (d !== null) return d.openAlarms.length;
+    if (d !== null) return this.unackedAlarms().length;
     const s: InstrumentSummary | undefined = this.currentSummary();
     return s !== undefined ? s.openAlarmCount : 0;
+  }
+
+  private ackedAlarmCount(): number {
+    const d: InstrumentDetail | null = this.currentDetail();
+    if (d !== null) return this.ackedAlarms().length;
+    const s: InstrumentSummary | undefined = this.currentSummary();
+    return s?.ackedAlarmCount ?? 0;
   }
 
   private pinTop(targetId: number): void {
@@ -806,10 +823,16 @@ export struct DashboardView {
                 .padding({ left: 8, right: 8, top: 2, bottom: 2 })
                 .backgroundColor(this.healthLevel() === 'safe' ? THEME.safeTint : (this.healthLevel() === 'degraded' ? THEME.warnTint : THEME.muted))
                 .borderRadius(THEME.pill)
+              if (this.ackedAlarmCount() > 0) {
+                Text(`已确认 · ${this.ackedAlarmCount()} 项观察中`)
+                  .fontSize(11).fontWeight(FontWeight.Medium).fontColor(THEME.warn)
+                  .padding({ left: 8, right: 8, top: 2, bottom: 2 }).backgroundColor(THEME.warnTint).borderRadius(THEME.pill)
+                  .onClick(() => { this.onNavigateTab('alarms'); })
+              }
             }
           }.alignItems(VerticalAlign.Center)
           Text(this.openAlarmCount() > 0
-            ? `[${this.currentDetail()?.openAlarms[0]?.deviceId ?? ''}] ${this.currentDetail()?.openAlarms[0]?.message ?? ''}`
+            ? `[${this.unackedAlarms()[0]?.deviceId ?? ''}] ${this.unackedAlarms()[0]?.message ?? ''}`
             : ((this.currentSummary()?.location.length ?? 0) > 0 ? `${this.currentSummary()?.location} · ${roleLabel(this.myRole())}` : roleLabel(this.myRole())))
             .fontSize(12).fontColor(this.openAlarmCount() > 0 ? THEME.critical : THEME.secondary)
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -1116,9 +1139,9 @@ export struct DashboardView {
           .onClick(() => { this.onNavigateTab('alarms'); })
       }.width('100%')
 
-      if (this.openAlarmCount() > 0 && (this.currentDetail()?.openAlarms.length ?? 0) > 0) {
+      if (this.unackedAlarms().length > 0) {
         Column({ space: 8 }) {
-          ForEach((this.currentDetail()?.openAlarms ?? []).slice(0, 2), (a: Alarm) => {
+          ForEach(this.unackedAlarms().slice(0, 2), (a: Alarm) => {
             Row({ space: 8 }) {
               Row().width(4).height(28).borderRadius(2).backgroundColor(THEME.critical)
               Column({ space: 2 }) {
@@ -1128,6 +1151,19 @@ export struct DashboardView {
             }.width('100%').padding(10).backgroundColor(THEME.criticalTint).borderRadius(12)
               .onClick(() => { this.onNavigateTab('alarms'); })
           }, (a: Alarm) => String(a.alarmId))
+        }.width('100%')
+      } else if (this.ackedAlarms().length > 0) {
+        Column({ space: 8 }) {
+          ForEach(this.ackedAlarms().slice(0, 2), (a: Alarm) => {
+            Row({ space: 8 }) {
+              Row().width(4).height(28).borderRadius(2).backgroundColor(THEME.warn)
+              Column({ space: 2 }) {
+                Text(`已确认观察中 · ${sensorName(a.sensorKey)} (${a.triggerValue})`).fontSize(13).fontWeight(FontWeight.Bold).fontColor(THEME.warn)
+                Text('等待读数回落安全区，或点此前往手动解除').fontSize(11).fontColor(THEME.secondary).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+            }.width('100%').padding(10).backgroundColor(THEME.warnTint).borderRadius(12)
+              .onClick(() => { this.onNavigateTab('alarms'); })
+          }, (a: Alarm) => `ack:${a.alarmId}`)
         }.width('100%')
       } else {
         Row({ space: 10 }) {

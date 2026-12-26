@@ -414,7 +414,9 @@ export default function App() {
 
   const currentInstrument = instruments.find((i) => i.instrumentId === selectedInstrumentId);
   const currentSnapshot = selectedInstrumentId !== null ? snapshots[selectedInstrumentId] : undefined;
-  const openAlarmCount = currentSnapshot?.detail?.openAlarms.length ?? currentInstrument?.openAlarmCount ?? 0;
+  const openAlarmCount = currentSnapshot?.detail
+    ? currentSnapshot.detail.openAlarms.filter((a) => a.state === 'open').length
+    : (currentInstrument?.openAlarmCount ?? 0);
   const alarmBadgeText = openAlarmCount > 99 ? '99+' : String(openAlarmCount);
 
   return (

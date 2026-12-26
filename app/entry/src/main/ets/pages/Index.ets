@@ -9,7 +9,7 @@ import { getAccessToken, clearAuth, getUserProfile, formatBeijingTime,
 import { THEME, NAV_TABS, NavTabItem, BrandMark, Chip, roleLabel, nodeKindLabel } from '../common/theme';
 import { setUnauthorizedHandler, checkHealth, logout, fetchInstruments,
   fetchInstrumentDetail, deleteInstrument, exportInstrumentReport, fetchHistory, HttpClientError } from '../services/HttpClient';
-import { User, InstrumentSummary, InstrumentDetail, InstrumentNode, InstrumentReading,
+import { User, Alarm, InstrumentSummary, InstrumentDetail, InstrumentNode, InstrumentReading,
   TelemetryPoint, InstrumentSnapshot, WidgetSummaryData } from '../models/types';
 import { LoginView, ServerPanel } from '../views/LoginView';
 import { DashboardView } from '../views/DashboardView';
@@ -461,7 +461,7 @@ struct Index {
       humiText: h !== undefined ? `${h.value.toFixed(0)}%` : '--',
       vibText: v !== undefined ? `${v.value.toFixed(2)}` : '--',
       noiseText: n !== undefined ? `${Math.round(n.value)}dB` : '--',
-      openAlarmCount: detail.openAlarms.length,
+      openAlarmCount: detail.openAlarms.filter((a: Alarm) => a.state === 'open').length,
       updatedAt: updatedTime
     };
     saveWidgetSummary(summary);
@@ -505,7 +505,9 @@ struct Index {
           this.selectedInstrumentId = firstId;
           const cached: InstrumentSnapshot | undefined = this.snapshotCache.get(firstId);
           this.currentSnapshot = cached !== undefined ? cached : emptySnapshot();
-          this.openAlarmCount = cached?.detail?.openAlarms.length ?? ordered[0].openAlarmCount;
+          this.openAlarmCount = cached?.detail !== null && cached?.detail !== undefined
+            ? cached.detail.openAlarms.filter((a: Alarm) => a.state === 'open').length
+            : ordered[0].openAlarmCount;
         }
       }
     } catch (error) {
@@ -556,7 +558,7 @@ struct Index {
       this.snapshotCache.set(instrumentId, snap);
       if (!this.disposed && instrumentId === this.selectedInstrumentId) {
         this.currentSnapshot = snap;
-        this.openAlarmCount = detail.openAlarms.length;
+        this.openAlarmCount = detail.openAlarms.filter((a: Alarm) => a.state === 'open').length;
         this.pollingNow = false;
         this.pushWidgetSnapshot(detail, updatedTime);
       }
@@ -585,7 +587,9 @@ struct Index {
     const cached: InstrumentSnapshot | undefined = this.snapshotCache.get(id);
     this.currentSnapshot = cached !== undefined ? cached : emptySnapshot();
     const sum: InstrumentSummary | undefined = this.instruments.find((i: InstrumentSummary) => i.instrumentId === id);
-    this.openAlarmCount = cached?.detail?.openAlarms.length ?? (sum?.openAlarmCount ?? 0);
+    this.openAlarmCount = cached?.detail !== null && cached?.detail !== undefined
+      ? cached.detail.openAlarms.filter((a: Alarm) => a.state === 'open').length
+      : (sum?.openAlarmCount ?? 0);
     this.fetchDetail(id);
   }
 

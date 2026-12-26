@@ -493,6 +493,28 @@ export async function ackAlarm(id: number, traceId: string, userId: number) {
   return { alarmId: id, state: r[0].state === 'open' ? 'acked' : r[0].state };
 }
 
+export async function resolveAlarm(id: number, traceId: string, userId: number) {
+  const [r] = await pool.execute<mysql.RowDataPacket[]>('SELECT * FROM alarms WHERE alarm_id=?', [id]);
+  if (!r[0])
+    throw new AppError(404, 'VALIDATION_ERROR', 'Alarm not found');
+
+  const ts = now();
+  if (r[0].state !== 'resolved') {
+    await pool.execute('UPDATE alarms SET state=\'resolved\', closed_at=?, last_seen_at=? WHERE alarm_id=?', [ts, ts, id]);
+  }
+  await event('ALARM_RESOLVED', 'Alarm manually resolved', traceId, 'user', String(userId), r[0].device_id, {
+    alarmId: id,
+    manual: true
+  });
+  return {
+    alarmId: id,
+    state: 'resolved',
+    closedAt: r[0].state === 'resolved' && r[0].closed_at
+      ? new Date(r[0].closed_at).toISOString()
+      : new Date(`${ts.replace(' ', 'T')}Z`).toISOString()
+  };
+}
+
 export async function createCommand(id: string, b: CommandInput, userId: number, traceId: string) {
   const c = await pool.getConnection();
   try {

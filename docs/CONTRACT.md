@@ -94,7 +94,7 @@
 
 ### 2.3 高值仪器资产、自助配网与成员共享（App / 边缘手机节点）
 - **`GET /api/v1/instruments`**（需登录）  
-  返回当前账号可见（自建 + 受邀共享）的全部高值仪器列表，每项含 `instrumentId`, `name`, `location`, `ownerUserId`, `myRole`, `nodes[]`, `openAlarmCount`, `overallStatus` (`"alarm" | "online" | "offline"`)。
+  返回当前账号可见（自建 + 受邀共享）的全部高值仪器列表，每项含 `instrumentId`, `name`, `location`, `ownerUserId`, `myRole`, `nodes[]`, `openAlarmCount`（仅统计未确认 `open` 告警）, `ackedAlarmCount`（已确认待恢复 `acked` 告警数）, `overallStatus` (`"alarm" | "online" | "offline"`，仅 `openAlarmCount > 0` 标红)。
 - **`POST /api/v1/instruments`**（需登录，`201`）  
   Body `{ "name": "2号数控机床", "location": "工训楼 B202" }`，创建者自动成为 `owner`。
 - **`GET /api/v1/instruments/:instrumentId`**（需 `viewer`+）  
@@ -132,7 +132,8 @@
 - **`GET /api/v1/devices/:deviceId/thresholds`**（需 `viewer`+）
 - **`PUT /api/v1/devices/:deviceId/thresholds/:sensorKey`**（需 `operator`+）：更新规则并 `version++` 同步 MQTT Retained `/thresholds`。
 - **`GET /api/v1/alarms?deviceId=&state=&from=&to=`**（需登录）：若传 `deviceId` 则校验 `viewer`+（越权返 `403`）；否则仅聚合当前账号可见节点的告警。
-- **`POST /api/v1/alarms/:alarmId/ack`**（需 `operator`+）
+- **`POST /api/v1/alarms/:alarmId/ack`**（需 `operator`+）：将 `open` 告警确认为 `acked`（立即清空首页未处理红标，仍保留在观察状态直至读数回落自动恢复）。
+- **`POST /api/v1/alarms/:alarmId/resolve`**（需 `operator`+）：手动将 `open`/`acked` 告警解除为 `resolved` 并记录 `ALARM_RESOLVED` 审计事件（兜底节点离线卡死场景）。
 - **`POST /api/v1/devices/:deviceId/commands`**（需 `operator`+，`201`）：支持 `buzzer`（`{ on: boolean, duty?: 1..99, melody?: string }`，内置 15 种无源蜂鸣器非阻塞旋律/音效：`siren_dual` / `boot_ok` / `resolved` / `c4_bomb` / `mario` / `imperial` / `coffin` / `faded` / `megalovania` / `bad_apple` / `kanon_rock` / `guyongzhe` / `qifengle` / `qingtian` / `daoxiang`；Hi3861 上云首次连接自动播放 `boot_ok`，真实烟雾告警自动强制循环 `siren_dual` 并拒关 `LOCAL_ALARM_ACTIVE`，告警解除自动播放 `resolved`）、`oled_msg`、`alarm_strobe`（含可选 `torch: boolean` 后置闪光灯）、`rgb`、`camera_snap`（`reason: 'manual' | 'preview_on' | 'preview_off'`）、`voice_tts`（`text: 1..160字`）、`voice_play`（`clipId`）。
 - **`GET /api/v1/devices/:deviceId/commands/pending`** & **`POST /api/v1/devices/:deviceId/commands/:cmdId/result`**（设备 `X-Device-Token` 鉴权）：
   - `pending` 返回 `queued` 或超过 3 秒未回执且未过期的 `sent` 指令（防 HTTP 回包丢失卡死），并附带 `expiresAt`；

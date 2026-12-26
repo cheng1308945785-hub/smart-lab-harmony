@@ -384,6 +384,7 @@ export const updateThreshold = (deviceId: string, sensor: string, payload: Thres
 export const fetchAlarms = (deviceId?: string, state?: string) =>
   request<Alarm[]>(`/api/v1/alarms${buildQuery({ deviceId, state })}`, 'GET');
 export const ackAlarm = (alarmId: number) => request<AckResult>(`/api/v1/alarms/${alarmId}/ack`, 'POST');
+export const resolveAlarm = (alarmId: number) => request<AckResult>(`/api/v1/alarms/${alarmId}/resolve`, 'POST');
 export const createCommand = (deviceId: string, payload: CommandCreate) =>
   request<CommandReceipt>(`/api/v1/devices/${encodeURIComponent(deviceId)}/commands`, 'POST', payload);
 export const fetchCommand = (cmdId: string) =>

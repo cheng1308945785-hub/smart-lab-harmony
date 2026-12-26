@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { formatBeijingTime, nodeKindLabel, roleLabel, sensorName } from '../config';
-import { ackAlarm, fetchAlarms, fetchThresholds, HttpClientError, updateThreshold } from '../services/httpClient';
+import { ackAlarm, fetchAlarms, fetchThresholds, HttpClientError, resolveAlarm, updateThreshold } from '../services/httpClient';
 import { Chip, UiIcon } from '../components/Icons';
 import { HelpTip } from '../components/HelpTip';
 import type { Alarm, InstrumentDetail, InstrumentSummary, ModalRequest, Threshold } from '../types';
@@ -153,7 +153,7 @@ export function ThresholdsAlarmsView({
     setBusy(true);
     try {
       await ackAlarm(alarmId);
-      setMessage(`告警 #${alarmId} 已确认`);
+      setMessage(`告警 #${alarmId} 已确认，首页红标已清除`);
       setFailed(false);
       await load();
     } catch (err) {
@@ -162,6 +162,42 @@ export function ThresholdsAlarmsView({
     } finally {
       setBusy(false);
     }
+  };
+
+  const doResolve = async (alarmId: number) => {
+    setBusy(true);
+    try {
+      await resolveAlarm(alarmId);
+      setSelectedAlarm((prev) => (prev?.alarmId === alarmId ? null : prev));
+      setMessage(`告警 #${alarmId} 已手动解除`);
+      setFailed(false);
+      await load();
+    } catch (err) {
+      setMessage(err instanceof HttpClientError ? err.apiError.message : '解除失败，请刷新后重试');
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmResolve = (alarm: Alarm) => {
+    if (readOnly || busy) return;
+    if (!onOpenModal) {
+      void doResolve(alarm.alarmId);
+      return;
+    }
+    onOpenModal(
+      {
+        title: `手动解除告警 #${alarm.alarmId}？`,
+        message: `${sensorName(alarm.sensorKey)} (${alarm.deviceId})\n解除后告警立即归档为「已恢复」，若节点后续仍持续超限将重新触发。`,
+        confirmText: '确认解除',
+        cancelText: '取消',
+        tone: 'primary',
+      },
+      () => {
+        void doResolve(alarm.alarmId);
+      },
+    );
   };
 
   const stateLabel = (state: string) =>
@@ -342,19 +378,34 @@ export function ThresholdsAlarmsView({
           <hr className="divider" />
           <div className="alarm-foot">
             <span className="hint-text tabular-nums">最近 {formatBeijingTime(alarm.lastSeenAt)}</span>
-            {alarm.state === 'open' && !readOnly && (
-              <button
-                type="button"
-                className="btn btn-tint btn-sm"
-                disabled={busy}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void ack(alarm.alarmId);
-                }}
-              >
-                确认 Ack
-              </button>
-            )}
+            <div className="alarm-foot-actions">
+              {alarm.state === 'open' && !readOnly && (
+                <button
+                  type="button"
+                  className="btn btn-tint btn-sm"
+                  disabled={busy}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void ack(alarm.alarmId);
+                  }}
+                >
+                  确认 Ack
+                </button>
+              )}
+              {(alarm.state === 'open' || alarm.state === 'acked') && !readOnly && (
+                <button
+                  type="button"
+                  className="btn btn-safe-soft btn-sm"
+                  disabled={busy}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    confirmResolve(alarm);
+                  }}
+                >
+                  手动解除
+                </button>
+              )}
+            </div>
           </div>
         </article>
       ))}
@@ -511,7 +562,17 @@ export function ThresholdsAlarmsView({
                   disabled={busy}
                   onClick={() => void ack(selectedAlarm.alarmId)}
                 >
-                  {busy ? '处理中…' : '确认处置 Ack'}
+                  {busy ? '处理中…' : '确认 Ack'}
+                </button>
+              )}
+              {(selectedAlarm.state === 'open' || selectedAlarm.state === 'acked') && !readOnly && (
+                <button
+                  type="button"
+                  className="btn-modal-confirm tone-safe"
+                  disabled={busy}
+                  onClick={() => confirmResolve(selectedAlarm)}
+                >
+                  手动解除
                 </button>
               )}
             </div>

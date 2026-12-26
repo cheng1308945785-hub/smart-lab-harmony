@@ -1,5 +1,5 @@
 import { Threshold, ThresholdUpdate, Alarm, InstrumentDetail, InstrumentNode } from '../models/types';
-import { fetchThresholds, updateThreshold, fetchAlarms, ackAlarm, HttpClientError } from '../services/HttpClient';
+import { fetchThresholds, updateThreshold, fetchAlarms, ackAlarm, resolveAlarm, HttpClientError } from '../services/HttpClient';
 import { formatBeijingTime } from '../common/config';
 import { THEME, Chip, sensorName, nodeKindLabel, roleLabel } from '../common/theme';
 import { HelpTip } from '../components/HelpTip';
@@ -110,9 +110,36 @@ export struct ThresholdsAlarmsView {
     try {
       await ackAlarm(id);
       await this.load(true);
-      if (!this.failed) this.message = '告警 #' + id + ' 已确认';
+      if (!this.failed) this.message = '告警 #' + id + ' 已确认，首页红标已清除';
     } catch (error) {
       this.message = error instanceof HttpClientError ? error.apiError.message : '确认失败，请刷新后重试';
+      this.failed = true;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private confirmResolve(alarm: Alarm): void {
+    if (this.isReadOnly() || this.busy) return;
+    this.onOpenModal({
+      title: `手动解除告警 #${alarm.alarmId}？`,
+      message: `${sensorName(alarm.sensorKey)} (${alarm.deviceId})\n解除后告警立即归档为「已恢复」，若节点后续仍持续超限将重新触发。`,
+      confirmText: '确认解除',
+      cancelText: '取消',
+      tone: 'primary'
+    }, () => { this.doResolve(alarm.alarmId); });
+  }
+
+  private async doResolve(id: number): Promise<void> {
+    if (this.isReadOnly()) return;
+    this.busy = true;
+    try {
+      await resolveAlarm(id);
+      if (this.selectedAlarm?.alarmId === id) this.selectedAlarm = null;
+      await this.load(true);
+      if (!this.failed) this.message = '告警 #' + id + ' 已手动解除';
+    } catch (error) {
+      this.message = error instanceof HttpClientError ? error.apiError.message : '解除失败，请刷新后重试';
       this.failed = true;
     } finally {
       this.busy = false;
@@ -283,11 +310,15 @@ export struct ThresholdsAlarmsView {
           Text(`触发值 ${alarm.triggerValue}  ·  阈值 ${this.thresholdRangeText(alarm)}  ·  点击查看详情 ›`)
             .fontSize(13).fontColor(THEME.secondary)
           Divider().color(THEME.line)
-          Row() {
+          Row({ space: 8 }) {
             Text('最近  ' + formatBeijingTime(alarm.lastSeenAt)).fontSize(12).fontColor(THEME.secondary).layoutWeight(1)
             if (alarm.state === 'open' && !this.isReadOnly()) {
               Button('确认 Ack').height(34).fontSize(13).fontColor(THEME.primary).backgroundColor(THEME.tint)
                 .enabled(!this.busy).onClick(() => { this.ack(alarm.alarmId); })
+            }
+            if ((alarm.state === 'open' || alarm.state === 'acked') && !this.isReadOnly()) {
+              Button('手动解除').height(34).fontSize(13).fontColor(THEME.safe).backgroundColor(THEME.safeTint)
+                .enabled(!this.busy).onClick(() => { this.confirmResolve(alarm); })
             }
           }.width('100%')
         }.width('100%').padding(20).backgroundColor(THEME.surface).borderRadius(THEME.card)
@@ -341,10 +372,17 @@ export struct ThresholdsAlarmsView {
           Button('关闭').layoutWeight(1).height(44).borderRadius(THEME.pill)
             .backgroundColor(THEME.muted).fontColor(THEME.secondary).onClick(() => { this.selectedAlarm = null; })
           if (this.selectedAlarm?.state === 'open' && !this.isReadOnly()) {
-            Button(this.busy ? '处理中…' : '确认处置 Ack').layoutWeight(1).height(44).borderRadius(THEME.pill)
+            Button(this.busy ? '处理中…' : '确认 Ack').layoutWeight(1).height(44).borderRadius(THEME.pill)
               .backgroundColor(THEME.primary).fontColor(THEME.surface).enabled(!this.busy)
               .onClick(() => {
                 if (this.selectedAlarm !== null) this.ack(this.selectedAlarm.alarmId);
+              })
+          }
+          if ((this.selectedAlarm?.state === 'open' || this.selectedAlarm?.state === 'acked') && !this.isReadOnly()) {
+            Button('手动解除').layoutWeight(1).height(44).borderRadius(THEME.pill)
+              .backgroundColor(THEME.safeTint).fontColor(THEME.safe).enabled(!this.busy)
+              .onClick(() => {
+                if (this.selectedAlarm !== null) this.confirmResolve(this.selectedAlarm);
               })
           }
         }.width('100%')

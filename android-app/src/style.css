@@ -2635,3 +2635,39 @@ input {
   border-color: #FDA4AF;
   color: var(--critical);
 }
+
+/* Scheme A: ACKed Observation Pill & Manual Resolve Styles */
+.acked-obs-pill {
+  border: 0;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--warn-tint);
+  color: var(--warn);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pulse-acked-row {
+  background: var(--warn-tint);
+}
+.pulse-acked-row .pulse-alarm-bar {
+  background: var(--warn);
+}
+.pulse-acked-row .pulse-alarm-copy strong {
+  color: var(--warn);
+}
+.alarm-foot-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.btn-safe-soft {
+  background: var(--safe-tint);
+  color: var(--safe);
+}
+.btn-modal-confirm.tone-safe {
+  background: var(--safe);
+  color: #FFFFFF;
+}

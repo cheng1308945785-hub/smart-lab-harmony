@@ -14,7 +14,7 @@ export interface LoginData { accessToken: string; expiresInSec: number; tokenTyp
 export interface Device { deviceId: string; name: string; hardwareModel: string; firmwareVersion: string; boardProfile: string; capabilities: string[]; instrumentId?: number | null; nodeKind?: string | null; controlMode: string; status: string; lastSeenAt: string | null; }
 export interface DeviceDetail extends Device { actualState: Record<string, Record<string, Object>>; }
 export interface InstrumentNode { deviceId: string; name: string; hardwareModel: string; firmwareVersion: string; boardProfile: string; capabilities: string[]; instrumentId: number | null; nodeKind: string | null; controlMode: string; status: string; lastSeenAt: string | null; }
-export interface InstrumentSummary { instrumentId: number; name: string; location: string; ownerUserId: number; myRole: string; createdAt: string; updatedAt: string; nodes: InstrumentNode[]; openAlarmCount: number; overallStatus: string; }
+export interface InstrumentSummary { instrumentId: number; name: string; location: string; ownerUserId: number; myRole: string; createdAt: string; updatedAt: string; nodes: InstrumentNode[]; openAlarmCount: number; ackedAlarmCount?: number; overallStatus: string; }
 export interface LatestTelemetry { sensorKey: string; value: number; unit: string; rawValue: number | null; quality: string; sampledAt: string | null; receivedAt: string; }
 export interface InstrumentReading { sensorKey: string; value: number; unit: string; rawValue: number | null; quality: string; sampledAt: string | null; receivedAt: string; deviceId: string; nodeKind: string | null; }
 export interface InstrumentMember { userId: number; username: string; displayName: string; role: string; createdAt: string; }
@@ -32,7 +32,7 @@ export interface SnapshotListResponse {
   previewAvailable: boolean;
   previewCapturedAt: string | null;
 }
-export interface InstrumentDetail { instrumentId: number; name: string; location: string; ownerUserId: number; myRole: string; createdAt: string; updatedAt: string; overallStatus: string; openAlarmCount: number; nodes: InstrumentNode[]; latestReadings: InstrumentReading[]; openAlarms: Alarm[]; members: InstrumentMember[]; latestSnapshots?: InstrumentSnapshotMeta[]; }
+export interface InstrumentDetail { instrumentId: number; name: string; location: string; ownerUserId: number; myRole: string; createdAt: string; updatedAt: string; overallStatus: string; openAlarmCount: number; ackedAlarmCount?: number; nodes: InstrumentNode[]; latestReadings: InstrumentReading[]; openAlarms: Alarm[]; members: InstrumentMember[]; latestSnapshots?: InstrumentSnapshotMeta[]; }
 export interface InstrumentCreateRequest { name: string; location?: string; }
 export interface InstrumentUpdateRequest { name?: string; location?: string; }
 export interface InstrumentExportStats { telemetryCount: number; dailyCount: number; alarmCount: number; }

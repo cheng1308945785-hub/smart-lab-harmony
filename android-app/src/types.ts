@@ -103,6 +103,7 @@ export interface InstrumentSummary {
   updatedAt: string;
   nodes: InstrumentNode[];
   openAlarmCount: number;
+  ackedAlarmCount?: number;
   overallStatus: 'alarm' | 'online' | 'offline';
 }
 
@@ -163,6 +164,7 @@ export interface InstrumentDetail {
   updatedAt: string;
   overallStatus: 'alarm' | 'online' | 'offline';
   openAlarmCount: number;
+  ackedAlarmCount?: number;
   nodes: InstrumentNode[];
   latestReadings: InstrumentReading[];
   openAlarms: Alarm[];

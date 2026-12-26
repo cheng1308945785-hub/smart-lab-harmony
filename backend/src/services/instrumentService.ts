@@ -197,7 +197,9 @@ export async function listInstruments(userId: number) {
   );
 
   const [alarmRows] = await pool.execute<mysql.RowDataPacket[]>(
-    `SELECT d.instrument_id, COUNT(*) AS cnt
+    `SELECT d.instrument_id,
+            SUM(CASE WHEN a.state = 'open' THEN 1 ELSE 0 END) AS open_cnt,
+            SUM(CASE WHEN a.state = 'acked' THEN 1 ELSE 0 END) AS acked_cnt
        FROM alarms a
        JOIN devices d ON d.device_id = a.device_id
       WHERE d.instrument_id IN (${placeholders})
@@ -214,15 +216,20 @@ export async function listInstruments(userId: number) {
     nodesByInstrument.set(instId, list);
   }
 
-  const alarmCountByInstrument = new Map<number, number>();
+  const alarmCountsByInstrument = new Map<number, { open: number; acked: number }>();
   for (const row of alarmRows) {
-    alarmCountByInstrument.set(Number(row.instrument_id), Number(row.cnt));
+    alarmCountsByInstrument.set(Number(row.instrument_id), {
+      open: Number(row.open_cnt),
+      acked: Number(row.acked_cnt)
+    });
   }
 
   return instRows.map(r => {
     const instrumentId = Number(r.instrument_id);
     const nodes = nodesByInstrument.get(instrumentId) ?? [];
-    const openAlarmCount = alarmCountByInstrument.get(instrumentId) ?? 0;
+    const alarmCounts = alarmCountsByInstrument.get(instrumentId) ?? { open: 0, acked: 0 };
+    const openAlarmCount = alarmCounts.open;
+    const ackedAlarmCount = alarmCounts.acked;
     const anyOnline = nodes.some(n => n.status === 'online');
     const overallStatus: 'alarm' | 'online' | 'offline' =
       openAlarmCount > 0 ? 'alarm' : anyOnline ? 'online' : 'offline';
@@ -236,6 +243,7 @@ export async function listInstruments(userId: number) {
       updatedAt: new Date(r.updated_at).toISOString(),
       nodes,
       openAlarmCount,
+      ackedAlarmCount,
       overallStatus
     };
   });
@@ -271,6 +279,7 @@ export async function createInstrument(
     updatedAt: iso,
     nodes: [],
     openAlarmCount: 0,
+    ackedAlarmCount: 0,
     overallStatus: 'offline' as const
   };
 }
@@ -390,7 +399,7 @@ export async function getInstrumentDetail(userId: number, instrumentId: number) 
          LEFT JOIN devices d ON d.device_id=a.device_id
         WHERE a.device_id IN (${placeholders})
           AND a.state IN ('open', 'acked')
-        ORDER BY a.opened_at DESC
+        ORDER BY CASE WHEN a.state = 'open' THEN 0 ELSE 1 END, a.opened_at DESC
         LIMIT 100`,
       deviceIds
     );
@@ -439,8 +448,10 @@ export async function getInstrumentDetail(userId: number, instrumentId: number) 
     ...shapeNode(r),
     actualState: actualStateByDevice.get(String(r.device_id)) ?? {}
   }));
+  const openAlarmCount = openAlarms.filter(a => a.state === 'open').length;
+  const ackedAlarmCount = openAlarms.filter(a => a.state === 'acked').length;
   const overallStatus: 'alarm' | 'online' | 'offline' =
-    openAlarms.length > 0 ? 'alarm' : nodes.some(n => n.status === 'online') ? 'online' : 'offline';
+    openAlarmCount > 0 ? 'alarm' : nodes.some(n => n.status === 'online') ? 'online' : 'offline';
 
   return {
     instrumentId,
@@ -451,7 +462,8 @@ export async function getInstrumentDetail(userId: number, instrumentId: number) 
     createdAt: new Date(inst.created_at).toISOString(),
     updatedAt: new Date(inst.updated_at).toISOString(),
     overallStatus,
-    openAlarmCount: openAlarms.length,
+    openAlarmCount,
+    ackedAlarmCount,
     nodes,
     latestReadings,
     latestSnapshots: (await mediaService.listSnapshots(instrumentId, 5)).snapshots,

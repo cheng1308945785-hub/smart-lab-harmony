@@ -199,6 +199,10 @@ export function DashboardView({
   const phoneNode = nodes.find((n) => n.nodeKind === 'phone');
   const latestReadings = detail?.latestReadings ?? [];
   const openAlarms = detail?.openAlarms ?? [];
+  const unackedAlarms = openAlarms.filter((a) => a.state === 'open');
+  const ackedAlarms = openAlarms.filter((a) => a.state === 'acked');
+  const unackedCount = detail ? unackedAlarms.length : (currentSummary?.openAlarmCount ?? 0);
+  const ackedCount = detail ? ackedAlarms.length : (currentSummary?.ackedAlarmCount ?? 0);
   const latestSnapshots: InstrumentSnapshotMeta[] = detail?.latestSnapshots ?? [];
   const points = snapshot?.points ?? [];
   const updatedAt = snapshot?.updatedAt ?? '--';
@@ -216,7 +220,7 @@ export function DashboardView({
     return a !== null && a > 60;
   });
   const healthLevel: 'alarm' | 'degraded' | 'safe' | 'offline' =
-    openAlarms.length > 0
+    unackedCount > 0
       ? 'alarm'
       : nodes.length === 0 || onlineCount === 0
         ? 'offline'
@@ -902,17 +906,26 @@ export function DashboardView({
                       }
                     >
                       {healthLevel === 'alarm'
-                        ? `${openAlarms.length} 条告警`
+                        ? `${unackedCount} 条告警`
                         : healthLevel === 'safe'
                           ? '在线平稳'
                           : healthLevel === 'degraded'
                             ? '部分掉线'
                             : '节点离线'}
                     </Chip>
+                    {healthLevel !== 'alarm' && ackedCount > 0 && (
+                      <button
+                        type="button"
+                        className="acked-obs-pill"
+                        onClick={() => onNavigateTab('alarms')}
+                      >
+                        已确认 · {ackedCount} 项观察中
+                      </button>
+                    )}
                   </div>
                   <span className="unified-sub">
-                    {healthLevel === 'alarm' && openAlarms[0]
-                      ? `[${openAlarms[0].deviceId}] ${openAlarms[0].message}`
+                    {healthLevel === 'alarm' && unackedAlarms[0]
+                      ? `[${unackedAlarms[0].deviceId}] ${unackedAlarms[0].message}`
                       : `${currentSummary.location ? `${currentSummary.location} · ` : ''}${roleLabel(myRole)}`}
                   </span>
                 </div>
@@ -1130,9 +1143,9 @@ export function DashboardView({
                   </button>
                 </div>
 
-                {openAlarms.length > 0 ? (
+                {unackedAlarms.length > 0 ? (
                   <div className="stack-8">
-                    {openAlarms.slice(0, 2).map((a) => (
+                    {unackedAlarms.slice(0, 2).map((a) => (
                       <button
                         type="button"
                         key={a.alarmId}
@@ -1145,6 +1158,25 @@ export function DashboardView({
                             {sensorName(a.sensorKey)} · {a.triggerValue}
                           </strong>
                           <span>{a.message}</span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                ) : ackedAlarms.length > 0 ? (
+                  <div className="stack-8">
+                    {ackedAlarms.slice(0, 2).map((a) => (
+                      <button
+                        type="button"
+                        key={`ack-${a.alarmId}`}
+                        className="pulse-alarm-row pulse-acked-row"
+                        onClick={() => onNavigateTab('alarms')}
+                      >
+                        <span className="pulse-alarm-bar" />
+                        <div className="pulse-alarm-copy">
+                          <strong>
+                            已确认观察中 · {sensorName(a.sensorKey)} ({a.triggerValue})
+                          </strong>
+                          <span>等待读数回落安全区，或点此手动解除</span>
                         </div>
                       </button>
                     ))}

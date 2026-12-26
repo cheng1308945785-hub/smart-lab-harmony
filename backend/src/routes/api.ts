@@ -273,6 +273,12 @@ router.post('/alarms/:alarmId/ack', auth, wrap(async req => {
   return lab.ackAlarm(alarmId, req.traceId, req.user!.userId);
 }));
 
+router.post('/alarms/:alarmId/resolve', auth, wrap(async req => {
+  const alarmId = parse(posInt, req.params.alarmId);
+  await instruments.assertAlarmRole(req.user!.userId, alarmId, 'operator');
+  return lab.resolveAlarm(alarmId, req.traceId, req.user!.userId);
+}));
+
 router.post('/devices/:deviceId/commands', auth, wrap(async req => {
   const deviceId = parse(id, req.params.deviceId);
   await instruments.assertDeviceRole(req.user!.userId, deviceId, 'operator');
