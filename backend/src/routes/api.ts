@@ -279,6 +279,12 @@ router.post('/devices/:deviceId/commands', auth, wrap(async req => {
   const base = z.object({ actuatorKey: z.string().min(1).max(32), desiredState: obj, ttlSec: z.number().int().min(1).max(3600) });
   const body = parse(base.superRefine((v, ctx) => {
     const s=v.desiredState;
+    if(v.actuatorKey==='buzzer') {
+      const melodies=['siren_dual','boot_ok','resolved','c4_bomb','mario','imperial','coffin','faded','megalovania','guyongzhe','qifengle','qingtian','daoxiang','bad_apple','kanon_rock'];
+      if(typeof s.on!=='boolean') ctx.addIssue({code:'custom',message:'Invalid buzzer on state'});
+      if(s.duty!==undefined&&(typeof s.duty!=='number'||!Number.isInteger(s.duty)||s.duty<1||s.duty>99)) ctx.addIssue({code:'custom',message:'Invalid buzzer duty'});
+      if(s.melody!==undefined&&(typeof s.melody!=='string'||!melodies.includes(s.melody))) ctx.addIssue({code:'custom',message:'Invalid buzzer melody'});
+    }
     if(v.actuatorKey==='camera_snap') { if(s.reason!==undefined && (typeof s.reason!=='string'||s.reason.length>120)) ctx.addIssue({code:'custom',message:'Invalid reason'}); }
     if(v.actuatorKey==='voice_tts') { if(typeof s.text!=='string'||s.text.length<1||s.text.length>160) ctx.addIssue({code:'custom',message:'Invalid text'}); if(s.lang!==undefined&&(typeof s.lang!=='string'||s.lang.length>16)) ctx.addIssue({code:'custom',message:'Invalid lang'}); }
     if(v.actuatorKey==='voice_play' && (typeof s.clipId!=='string'||s.clipId.length<1||s.clipId.length>64)) ctx.addIssue({code:'custom',message:'Invalid clipId'});

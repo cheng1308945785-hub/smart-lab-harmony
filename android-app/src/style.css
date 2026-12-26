@@ -2445,3 +2445,193 @@ input {
   .live-dock-btn { font-size: 11px; gap: 3px; }
   .sensor-v2-val span { font-size: 24px; }
 }
+
+/* ==========================================================================
+   v2.4 Instrument Pill Switcher Fix, Modal Helpers & Buzzer 15-Melody Picker
+   ========================================================================== */
+.device-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.device-pills::-webkit-scrollbar { display: none; }
+
+.device-pill {
+  flex: none;
+  max-width: 220px;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+}
+.device-pill:active { transform: scale(0.96); }
+.device-pill .status-pip { margin-right: 0; }
+.device-pill.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #FFFFFF;
+  font-weight: 600;
+  box-shadow: 0 4px 12px rgba(0, 102, 255, 0.24);
+}
+.device-pill.active .status-pip {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+}
+.device-pill .pill-count {
+  margin-left: 2px;
+  min-width: 18px;
+  height: 18px;
+  line-height: 18px;
+  padding: 0 5px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+}
+.device-pill.active .pill-count {
+  background: rgba(255, 255, 255, 0.24);
+  color: #FFFFFF;
+}
+
+/* Missing Modal & SensorNode layout helper polish */
+.kpi-cell {
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.kpi-value {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.order-rank {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  background: var(--tint);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.order-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.order-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gnode-hero-head { display: flex; flex-direction: column; gap: 6px; }
+.gnode-hero-meta { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.gnode-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+/* Buzzer 15-Melody Compact Deck */
+.melody-deck {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+.melody-deck-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.melody-deck-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--secondary);
+}
+.melody-cat-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.melody-cat-btn {
+  border: 0;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--secondary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.melody-cat-btn.is-active {
+  background: var(--surface);
+  color: var(--primary);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+.melody-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.melody-chip {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+}
+.melody-chip:active:not(:disabled) { transform: scale(0.95); }
+.melody-chip:disabled { opacity: 0.45; cursor: default; }
+.melody-chip.is-selected {
+  background: var(--tint);
+  border-color: #93C5FD;
+  color: var(--primary);
+  font-weight: 600;
+}
+.melody-chip.is-danger.is-selected {
+  background: var(--critical-tint);
+  border-color: #FDA4AF;
+  color: var(--critical);
+}

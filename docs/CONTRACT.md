@@ -133,7 +133,7 @@
 - **`PUT /api/v1/devices/:deviceId/thresholds/:sensorKey`**（需 `operator`+）：更新规则并 `version++` 同步 MQTT Retained `/thresholds`。
 - **`GET /api/v1/alarms?deviceId=&state=&from=&to=`**（需登录）：若传 `deviceId` 则校验 `viewer`+（越权返 `403`）；否则仅聚合当前账号可见节点的告警。
 - **`POST /api/v1/alarms/:alarmId/ack`**（需 `operator`+）
-- **`POST /api/v1/devices/:deviceId/commands`**（需 `operator`+，`201`）：支持 `buzzer`、`oled_msg`、`alarm_strobe`（含可选 `torch: boolean` 后置闪光灯）、`rgb`、`camera_snap`（`reason: 'manual' | 'preview_on' | 'preview_off'`）、`voice_tts`（`text: 1..160字`）、`voice_play`（`clipId`）。
+- **`POST /api/v1/devices/:deviceId/commands`**（需 `operator`+，`201`）：支持 `buzzer`（`{ on: boolean, duty?: 1..99, melody?: string }`，内置 15 种无源蜂鸣器非阻塞旋律/音效：`siren_dual` / `boot_ok` / `resolved` / `c4_bomb` / `mario` / `imperial` / `coffin` / `faded` / `megalovania` / `bad_apple` / `kanon_rock` / `guyongzhe` / `qifengle` / `qingtian` / `daoxiang`；Hi3861 上云首次连接自动播放 `boot_ok`，真实烟雾告警自动强制循环 `siren_dual` 并拒关 `LOCAL_ALARM_ACTIVE`，告警解除自动播放 `resolved`）、`oled_msg`、`alarm_strobe`（含可选 `torch: boolean` 后置闪光灯）、`rgb`、`camera_snap`（`reason: 'manual' | 'preview_on' | 'preview_off'`）、`voice_tts`（`text: 1..160字`）、`voice_play`（`clipId`）。
 - **`GET /api/v1/devices/:deviceId/commands/pending`** & **`POST /api/v1/devices/:deviceId/commands/:cmdId/result`**（设备 `X-Device-Token` 鉴权）：
   - `pending` 返回 `queued` 或超过 3 秒未回执且未过期的 `sent` 指令（防 HTTP 回包丢失卡死），并附带 `expiresAt`；
   - `result` 使用数据库行锁（`FOR UPDATE`）保证已终态指令（`succeeded`/`failed`/`expired`）绝对不可被重复回调覆写。

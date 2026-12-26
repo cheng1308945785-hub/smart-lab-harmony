@@ -53,7 +53,7 @@ void sl_hardware_task(void *argument)
             sl_sleep(1000);
             hi_hard_reboot(HI_SYS_REBOOT_CAUSE_CMD);
         }
-        sl_sleep(50);
+        sl_sleep(20);
     }
 }
 

@@ -28,6 +28,7 @@ typedef struct {
     int alarm;
     int buzzer_on;
     unsigned buzzer_duty;
+    char buzzer_melody[24];
     int manual_buzzer;
     unsigned manual_duty;
     int rgb_on;
@@ -59,6 +60,7 @@ int sl_board_command(const char *key, const cJSON *desired, cJSON **actual, cons
 cJSON *sl_board_actual(const char *key);
 void sl_board_threshold(const cJSON *threshold);
 void sl_board_set_portal(const char *ip);
+void sl_board_on_mqtt_connected(void);
 void sl_hardware_task(void *argument);
 void sl_network_task(void *argument);
 int sl_wifi_connect(void);

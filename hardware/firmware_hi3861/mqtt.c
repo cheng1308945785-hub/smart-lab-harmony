@@ -287,7 +287,7 @@ void sl_mqtt_run(void)
         osMutexRelease(g_sl.mutex);
         return;
     }
-    osMutexAcquire(g_sl.mutex, osWaitForever); g_sl.mqtt_up = 1; osMutexRelease(g_sl.mutex);
+    osMutexAcquire(g_sl.mutex, osWaitForever); g_sl.mqtt_up = 1; sl_board_on_mqtt_connected(); osMutexRelease(g_sl.mutex);
     printf("SmartLab MQTT connected to %s:%s as %s\n", g_config.mqtt_host, g_config.mqtt_port, g_config.device_id);
     next_telemetry = sl_millis();
     while (!g_sl.provision_requested && sl_wifi_alive()) {

@@ -12,6 +12,38 @@ import type {
   ModalRequest,
 } from '../types';
 
+interface MelodyOption {
+  id: string;
+  label: string;
+  cat: 'industrial' | 'classic' | 'edm' | 'pop';
+  danger?: boolean;
+}
+
+const MELODY_CATEGORIES: Array<{ key: 'industrial' | 'classic' | 'edm' | 'pop'; label: string }> = [
+  { key: 'industrial', label: '工业' },
+  { key: 'classic', label: '整活' },
+  { key: 'edm', label: '电音' },
+  { key: 'pop', label: '热歌' },
+];
+
+const BUZZER_MELODIES: MelodyOption[] = [
+  { id: 'siren_dual', label: '双音警笛', cat: 'industrial', danger: true },
+  { id: 'boot_ok', label: '开机和弦', cat: 'industrial' },
+  { id: 'resolved', label: '解除确认', cat: 'industrial' },
+  { id: 'c4_bomb', label: 'C4 炸弹', cat: 'classic', danger: true },
+  { id: 'mario', label: '超级马里奥', cat: 'classic' },
+  { id: 'imperial', label: '帝国进行曲', cat: 'classic' },
+  { id: 'coffin', label: '黑人抬棺', cat: 'edm' },
+  { id: 'faded', label: 'Faded', cat: 'edm' },
+  { id: 'megalovania', label: '传说之下', cat: 'edm' },
+  { id: 'bad_apple', label: 'Bad Apple', cat: 'edm' },
+  { id: 'kanon_rock', label: '摇滚卡农', cat: 'edm' },
+  { id: 'guyongzhe', label: '孤勇者', cat: 'pop' },
+  { id: 'qifengle', label: '起风了', cat: 'pop' },
+  { id: 'qingtian', label: '晴天', cat: 'pop' },
+  { id: 'daoxiang', label: '稻香', cat: 'pop' },
+];
+
 function ActuatorTile({
   deviceId,
   nodeLabel,
@@ -41,6 +73,8 @@ function ActuatorTile({
   );
   const [showCmdId, setShowCmdId] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [melodyCat, setMelodyCat] = useState<'industrial' | 'classic' | 'edm' | 'pop'>('industrial');
+  const [selectedMelody, setSelectedMelody] = useState('siren_dual');
 
   const timerRef = useRef<number | null>(null);
   const disposedRef = useRef(false);
@@ -121,9 +155,17 @@ function ActuatorTile({
     }
   };
 
-  const confirm = (on: boolean) => {
+  const confirm = (on: boolean, melodyOverride?: MelodyOption) => {
     if (readOnly) return;
-    const label = isTextActuator ? draft.trim() : on ? '开启' : '关闭';
+    const activeMelody =
+      melodyOverride ?? BUZZER_MELODIES.find((item) => item.id === selectedMelody) ?? BUZZER_MELODIES[0];
+    const label = isTextActuator
+      ? draft.trim()
+      : actuator === 'buzzer' && on
+        ? `播放「${activeMelody.label}」`
+        : on
+          ? '开启'
+          : '关闭';
     const desired: DesiredState = {};
     if (actuator === 'oled_msg') {
       desired.text = label;
@@ -132,6 +174,10 @@ function ActuatorTile({
       desired.lang = 'zh-CN';
     } else {
       desired.on = on;
+      if (actuator === 'buzzer' && on) {
+        desired.duty = 50;
+        desired.melody = activeMelody.id;
+      }
       if (actuator === 'alarm_strobe') {
         desired.color = '#E11D48';
         desired.torch = on;
@@ -143,7 +189,7 @@ function ActuatorTile({
         message: `${deviceId} (${nodeLabel}) · ${title}\n执行动作：${label}`,
         confirmText: '确认下发',
         cancelText: '取消',
-        tone: isDanger && on ? 'critical' : 'primary',
+        tone: (isDanger && on && (actuator !== 'buzzer' || Boolean(activeMelody.danger))) ? 'critical' : 'primary',
       },
       () => void send(desired, label),
     );
@@ -228,7 +274,9 @@ function ActuatorTile({
                 disabled={readOnly || phase === 'pending'}
                 onClick={() => confirm(true)}
               >
-                开启警示
+                {actuator === 'buzzer'
+                  ? `播放 · ${(BUZZER_MELODIES.find((m) => m.id === selectedMelody) ?? BUZZER_MELODIES[0]).label}`
+                  : '开启警示'}
               </button>
               <button
                 type="button"
@@ -236,9 +284,45 @@ function ActuatorTile({
                 disabled={readOnly || phase === 'pending'}
                 onClick={() => confirm(false)}
               >
-                关闭
+                {actuator === 'buzzer' ? '静音停止' : '关闭'}
               </button>
             </div>
+            {actuator === 'buzzer' && (
+              <div className="melody-deck">
+                <div className="melody-deck-head">
+                  <span className="melody-deck-label">PWM0 曲库 · 15 首</span>
+                  <div className="melody-cat-tabs" role="tablist" aria-label="蜂鸣器曲库分类">
+                    {MELODY_CATEGORIES.map((c) => (
+                      <button
+                        key={c.key}
+                        type="button"
+                        className={`melody-cat-btn ${melodyCat === c.key ? 'is-active' : ''}`}
+                        onClick={() => setMelodyCat(c.key)}
+                      >
+                        {c.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="melody-chip-grid">
+                  {BUZZER_MELODIES.filter((m) => m.cat === melodyCat).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      className={`melody-chip ${selectedMelody === m.id ? 'is-selected' : ''} ${m.danger ? 'is-danger' : ''}`}
+                      disabled={readOnly || phase === 'pending'}
+                      onClick={() => {
+                        setSelectedMelody(m.id);
+                        confirm(true, m);
+                      }}
+                    >
+                      <UiIcon name={m.danger ? 'bell' : 'speaker'} size={12} />
+                      <span>{m.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="ctrl-progress-bars">
               <i className="is-primary" />
               <i className={phase !== 'idle' ? 'is-primary' : ''} />

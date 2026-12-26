@@ -5,6 +5,43 @@ import { CommandUiState, DesiredState, CommandCreate, InstrumentDetail, Instrume
 import { createCommand, fetchCommand, updateControlMode, HttpClientError } from '../services/HttpClient';
 import { THEME, Chip, nodeKindLabel, roleLabel } from '../common/theme';
 
+interface MelodyOption {
+  id: string;
+  label: string;
+  cat: string;
+  danger?: boolean;
+}
+
+interface MelodyCategory {
+  key: string;
+  label: string;
+}
+
+const MELODY_CATEGORIES: MelodyCategory[] = [
+  { key: 'industrial', label: '工业' },
+  { key: 'classic', label: '整活' },
+  { key: 'edm', label: '电音' },
+  { key: 'pop', label: '热歌' }
+];
+
+const BUZZER_MELODIES: MelodyOption[] = [
+  { id: 'siren_dual', label: '双音警笛', cat: 'industrial', danger: true },
+  { id: 'boot_ok', label: '开机和弦', cat: 'industrial' },
+  { id: 'resolved', label: '解除确认', cat: 'industrial' },
+  { id: 'c4_bomb', label: 'C4 炸弹', cat: 'classic', danger: true },
+  { id: 'mario', label: '超级马里奥', cat: 'classic' },
+  { id: 'imperial', label: '帝国进行曲', cat: 'classic' },
+  { id: 'coffin', label: '黑人抬棺', cat: 'edm' },
+  { id: 'faded', label: 'Faded', cat: 'edm' },
+  { id: 'megalovania', label: '传说之下', cat: 'edm' },
+  { id: 'bad_apple', label: 'Bad Apple', cat: 'edm' },
+  { id: 'kanon_rock', label: '摇滚卡农', cat: 'edm' },
+  { id: 'guyongzhe', label: '孤勇者', cat: 'pop' },
+  { id: 'qifengle', label: '起风了', cat: 'pop' },
+  { id: 'qingtian', label: '晴天', cat: 'pop' },
+  { id: 'daoxiang', label: '稻香', cat: 'pop' }
+];
+
 @Component
 struct ActuatorTile {
   @Prop deviceId: string = '';
@@ -21,6 +58,8 @@ struct ActuatorTile {
   @State draft: string = 'LAB SAFE';
   @State actionName: string = '';
   @State showCmdId: boolean = false;
+  @State melodyCat: string = 'industrial';
+  @State selectedMelody: string = 'siren_dual';
   private timer: number = -1;
   private disposed: boolean = false;
 
@@ -62,10 +101,20 @@ struct ActuatorTile {
     return THEME.tint;
   }
 
-  private confirm(on: boolean): void {
+  private findMelody(id: string): MelodyOption {
+    const found = BUZZER_MELODIES.find((item: MelodyOption) => item.id === id);
+    return found !== undefined ? found : BUZZER_MELODIES[0];
+  }
+
+  private filteredMelodies(): MelodyOption[] {
+    return BUZZER_MELODIES.filter((item: MelodyOption) => item.cat === this.melodyCat);
+  }
+
+  private confirm(on: boolean, melodyOverride?: MelodyOption): void {
     if (this.readOnly) return;
     const isText: boolean = this.isTextActuator();
-    const label: string = isText ? this.draft.trim() : (on ? '开启' : '关闭');
+    const activeMelody: MelodyOption = melodyOverride !== undefined ? melodyOverride : this.findMelody(this.selectedMelody);
+    const label: string = isText ? this.draft.trim() : (this.actuator === 'buzzer' && on ? `播放「${activeMelody.label}」` : (on ? '开启' : '关闭'));
     const desired: DesiredState = {};
     if (this.actuator === 'oled_msg') {
       desired.text = label;
@@ -74,6 +123,10 @@ struct ActuatorTile {
       desired.lang = 'zh-CN';
     } else {
       desired.on = on;
+      if (this.actuator === 'buzzer' && on) {
+        desired.duty = 50;
+        desired.melody = activeMelody.id;
+      }
       if (this.actuator === 'rgb') desired.color = '#22C55E';
       if (this.actuator === 'alarm_strobe') {
         desired.color = '#E11D48';
@@ -85,7 +138,7 @@ struct ActuatorTile {
       message: `${this.deviceId} (${this.nodeLabel}) · ${this.title}\n执行动作：${label}`,
       confirmText: '确认下发',
       cancelText: '取消',
-      tone: this.isDanger() && on ? 'critical' : 'primary'
+      tone: (this.isDanger() && on && (this.actuator !== 'buzzer' || activeMelody.danger === true)) ? 'critical' : 'primary'
     }, () => { this.send(desired, label); });
   }
 
@@ -216,22 +269,65 @@ struct ActuatorTile {
           }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').align(Alignment.Start)
         }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
       } else {
-        Column({ space: 8 }) {
+        Column({ space: 10 }) {
           Row({ space: 10 }) {
-            Button('开启警示').height(42).fontSize(14).fontWeight(FontWeight.Medium).fontColor(THEME.surface)
+            Button(this.actuator === 'buzzer' ? `播放 · ${this.findMelody(this.selectedMelody).label}` : '开启警示')
+              .height(42).fontSize(14).fontWeight(FontWeight.Medium).fontColor(THEME.surface)
               .layoutWeight(1).borderRadius(12)
               .backgroundColor(this.isDanger() ? THEME.critical : THEME.primary)
               .enabled(!this.readOnly && this.phase !== 'pending')
               .scale(pressScale('danger', this.pressed === 'on')).animation(FAST_ANIM)
               .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'on', this.pressed); })
               .onClick(() => { this.confirm(true); })
-            Button('关闭').height(42).fontSize(14).fontWeight(FontWeight.Medium).fontColor(THEME.ink)
+            Button(this.actuator === 'buzzer' ? '静音停止' : '关闭').height(42).fontSize(14).fontWeight(FontWeight.Medium).fontColor(THEME.ink)
               .backgroundColor(THEME.muted).layoutWeight(1).borderRadius(12)
               .enabled(!this.readOnly && this.phase !== 'pending')
               .scale(pressScale('secondary', this.pressed === 'off')).animation(FAST_ANIM)
               .onTouch((e: TouchEvent) => { this.pressed = touchKey(e, 'off', this.pressed); })
               .onClick(() => { this.confirm(false); })
           }.width('100%')
+
+          if (this.actuator === 'buzzer') {
+            Column({ space: 8 }) {
+              Row({ space: 8 }) {
+                Text('PWM0 曲库 · 15 首').fontSize(11).fontWeight(FontWeight.Medium).fontColor(THEME.secondary).layoutWeight(1)
+                Row({ space: 2 }) {
+                  ForEach(MELODY_CATEGORIES, (cat: MelodyCategory) => {
+                    Button(cat.label).height(24).fontSize(11).padding({ left: 9, right: 9 }).borderRadius(8)
+                      .backgroundColor(this.melodyCat === cat.key ? THEME.surface : Color.Transparent)
+                      .fontColor(this.melodyCat === cat.key ? THEME.primary : THEME.secondary)
+                      .fontWeight(this.melodyCat === cat.key ? FontWeight.Medium : FontWeight.Regular)
+                      .onClick(() => { this.melodyCat = cat.key; })
+                  }, (cat: MelodyCategory) => cat.key)
+                }.padding(2).backgroundColor(THEME.muted).borderRadius(10)
+              }.width('100%').alignItems(VerticalAlign.Center)
+
+              Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+                ForEach(this.filteredMelodies(), (m: MelodyOption) => {
+                  Button() {
+                    Row({ space: 4 }) {
+                      SymbolGlyph(m.danger === true ? $r('sys.symbol.bell_fill') : $r('sys.symbol.speaker_wave_3'))
+                        .fontSize(12)
+                        .fontColor([this.selectedMelody === m.id ? (m.danger === true ? THEME.critical : THEME.primary) : THEME.secondary])
+                      Text(m.label).fontSize(12)
+                        .fontColor(this.selectedMelody === m.id ? (m.danger === true ? THEME.critical : THEME.primary) : THEME.ink)
+                        .fontWeight(this.selectedMelody === m.id ? FontWeight.Medium : FontWeight.Regular)
+                    }
+                  }
+                  .height(30).padding({ left: 10, right: 10 }).borderRadius(THEME.pill)
+                  .margin({ right: 6, bottom: 6 })
+                  .backgroundColor(this.selectedMelody === m.id ? (m.danger === true ? THEME.criticalTint : THEME.tint) : THEME.canvas)
+                  .border({ width: 1, color: this.selectedMelody === m.id ? (m.danger === true ? '#FDA4AF' : '#93C5FD') : THEME.line })
+                  .enabled(!this.readOnly && this.phase !== 'pending')
+                  .onClick(() => {
+                    this.selectedMelody = m.id;
+                    this.confirm(true, m);
+                  })
+                }, (m: MelodyOption) => m.id)
+              }.width('100%')
+            }.width('100%').padding({ top: 6 }).borderWidth({ top: 1 }).borderColor(THEME.line)
+          }
+
           // Minimal 3-dot progress line
           Row({ space: 6 }) {
             Row().height(3).layoutWeight(1).borderRadius(2).backgroundColor(THEME.primary)

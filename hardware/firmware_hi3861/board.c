@@ -1,4 +1,5 @@
 #include "smartlab.h"
+#include "buzzer_melody.h"
 #include "hi_adc.h"
 #include "hi_errno.h"
 #include "hi_gpio.h"
@@ -18,6 +19,34 @@
 static int pwm_ready[4];
 static int board_ready;
 static uint32_t next_display;
+#ifdef SMARTLAB_NODE_ENV
+static unsigned tone_hz, tone_duty;
+static int previous_alarm;
+static int boot_chime_played;
+static char saved_manual_melody[24];
+static int pwm0_write_tone(unsigned freq_hz, unsigned duty_pct)
+{
+    uint32_t div, duty;
+    if (!freq_hz || !duty_pct) {
+        if (!tone_hz && !tone_duty) return 0;
+        tone_hz = tone_duty = 0;
+        return hi_pwm_stop(HI_PWM_PORT_PWM0) == HI_ERR_SUCCESS ? 0 : -1;
+    }
+    if (freq_hz < 620U) freq_hz = 620U;
+    if (freq_hz > 8000U) freq_hz = 8000U;
+    if (duty_pct > 99U) duty_pct = 99U;
+    div = 40000000U / freq_hz;
+    if (div < 2U) div = 2U;
+    if (div > 65535U) div = 65535U;
+    duty = (div * duty_pct) / 100U;
+    if (duty < 1U) duty = 1U;
+    if (duty >= div) duty = div - 1U;
+    if (tone_hz == freq_hz && tone_duty == duty_pct) return 0;
+    if (hi_pwm_start(HI_PWM_PORT_PWM0, (unsigned short)duty, (unsigned short)div) != HI_ERR_SUCCESS) return -1;
+    tone_hz = freq_hz; tone_duty = duty_pct;
+    return 0;
+}
+#endif
 
 static int pwm_write(unsigned channel, unsigned percent)
 {
@@ -31,7 +60,7 @@ static int pwm_write(unsigned channel, unsigned percent)
 #ifdef SMARTLAB_NODE_ENV
 static int buzzer_write(int on, unsigned duty)
 {
-    if (pwm_write(0, on ? duty : 0)) return -1;
+    if (pwm0_write_tone(on ? 2700U : 0U, on ? duty : 0U)) return -1;
     g_sl.buzzer_on = on;
     g_sl.buzzer_duty = on ? duty : 0;
     return 0;
@@ -66,8 +95,9 @@ void sl_board_init(void)
     hi_io_set_func(HI_IO_NAME_GPIO_5, HI_IO_FUNC_GPIO_5_GPIO);
     hi_io_set_pull(HI_IO_NAME_GPIO_5, HI_IO_PULL_UP);
     hi_gpio_set_dir(HI_GPIO_IDX_5, HI_GPIO_DIR_IN);
-    hi_pwm_set_clock(PWM_CLK_160M);
 #ifdef SMARTLAB_NODE_ENV
+    hi_pwm_set_clock(PWM_CLK_XTAL);
+    sl_melody_init();
     hi_io_set_func(HI_IO_NAME_GPIO_9, HI_IO_FUNC_GPIO_9_PWM0_OUT);
     pwm_ready[0] = hi_pwm_init(HI_PWM_PORT_PWM0) == HI_ERR_SUCCESS;
     pwm_write(0, 0);
@@ -84,6 +114,7 @@ void sl_board_init(void)
     edge_alarm_init(&g_sl.smoke, 300.0f, 20.0f, 100.0f, 3, 3);
     g_sl.smoke_enabled = 1;
 #else
+    hi_pwm_set_clock(PWM_CLK_160M);
     hi_io_set_func(HI_IO_NAME_GPIO_9, HI_IO_FUNC_GPIO_9_GPIO);
     hi_io_set_pull(HI_IO_NAME_GPIO_9, HI_IO_PULL_NONE);
     hi_io_set_func(HI_IO_NAME_GPIO_7, HI_IO_FUNC_GPIO_7_GPIO);
@@ -149,8 +180,25 @@ void sl_board_sample(uint32_t now)
                                                   g_sl.readings[2].quality == SENSOR_QUALITY_OK, now);
         g_sl.alarm = s == EDGE_ALARM || s == EDGE_RECOVERY;
     } else g_sl.alarm = 0;
-    /* Local protection always takes precedence over remote buzzer-off. */
-    buzzer_write(g_sl.alarm || g_sl.manual_buzzer, g_sl.alarm ? 50 : g_sl.manual_duty);
+    if (!previous_alarm && g_sl.alarm) {
+        snprintf(saved_manual_melody, sizeof(saved_manual_melody), "%s", g_sl.buzzer_melody);
+        (void)sl_melody_start("siren_dual", 1, now);
+        snprintf(g_sl.buzzer_melody, sizeof(g_sl.buzzer_melody), "siren_dual");
+        g_sl.buzzer_on = 1; g_sl.buzzer_duty = 50;
+    } else if (previous_alarm && !g_sl.alarm) {
+        sl_melody_stop();
+        if (g_sl.manual_buzzer && saved_manual_melody[0]) {
+            (void)sl_melody_start(saved_manual_melody, !strcmp(saved_manual_melody, "siren_dual"), now);
+            snprintf(g_sl.buzzer_melody, sizeof(g_sl.buzzer_melody), "%s", saved_manual_melody);
+        } else if (g_sl.manual_buzzer) {
+            g_sl.buzzer_melody[0] = '\0'; (void)pwm0_write_tone(2700U, g_sl.manual_duty);
+        } else {
+            (void)sl_melody_start("resolved", 0, now);
+            snprintf(g_sl.buzzer_melody, sizeof(g_sl.buzzer_melody), "resolved");
+        }
+    }
+    previous_alarm = g_sl.alarm;
+    if (!g_sl.alarm && !sl_melody_active()) (void)buzzer_write(g_sl.manual_buzzer, g_sl.manual_duty);
 #else
     hi_gpio_value pir = HI_GPIO_VALUE0;
     int adc_ok = hi_adc_read(HI_ADC_CHANNEL_4, &adc, HI_ADC_EQU_MODEL_4,
@@ -181,10 +229,30 @@ void sl_board_set_portal(const char *ip)
     next_display = 0;
 }
 
+void sl_board_on_mqtt_connected(void)
+{
+#ifdef SMARTLAB_NODE_ENV
+    if (!boot_chime_played && !g_sl.alarm && !g_sl.manual_buzzer) {
+        boot_chime_played = 1;
+        (void)sl_melody_start("boot_ok", 0, sl_millis());
+        snprintf(g_sl.buzzer_melody, sizeof(g_sl.buzzer_melody), "boot_ok");
+        g_sl.buzzer_on = 1; g_sl.buzzer_duty = 50;
+    }
+#endif
+}
+
 void sl_board_tick(uint32_t now)
 {
 #ifdef SMARTLAB_NODE_ENV
     char line[24];
+    unsigned melody_hz;
+    int finished;
+    if (sl_melody_tick(now, &melody_hz, &finished))
+        (void)pwm0_write_tone(melody_hz, melody_hz ? (g_sl.alarm ? 50U : (g_sl.manual_duty ? g_sl.manual_duty : 50U)) : 0U);
+    if (finished && !g_sl.alarm) {
+        g_sl.manual_buzzer = 0; g_sl.buzzer_on = 0; g_sl.buzzer_duty = 0; g_sl.buzzer_melody[0] = '\0';
+        (void)pwm0_write_tone(0, 0);
+    }
     if (next_display && (int32_t)(now - next_display) < 0) return;
     next_display = now + 1000;
     OledFillScreen(0);
@@ -232,6 +300,7 @@ cJSON *sl_board_actual(const char *key)
     if (!strcmp(key, "buzzer")) {
         cJSON_AddBoolToObject(o, "on", g_sl.buzzer_on);
         cJSON_AddNumberToObject(o, "duty", g_sl.buzzer_duty);
+        if (g_sl.buzzer_melody[0]) cJSON_AddStringToObject(o, "melody", g_sl.buzzer_melody);
     } else if (!strcmp(key, "oled_msg")) {
         cJSON_AddStringToObject(o, "text", g_sl.oled_text);
     } else if (!strcmp(key, "rgb")) {
@@ -252,6 +321,7 @@ int sl_board_command(const char *key, const cJSON *desired, cJSON **actual, cons
 #ifdef SMARTLAB_NODE_ENV
     if (!strcmp(key, "buzzer")) {
         cJSON *d = cJSON_GetObjectItemCaseSensitive(desired, "duty");
+        cJSON *m = cJSON_GetObjectItemCaseSensitive(desired, "melody");
         unsigned duty = 50;
         if (bool_field(desired, "on", &on)) return -1;
         if (d) {
@@ -259,17 +329,30 @@ int sl_board_command(const char *key, const cJSON *desired, cJSON **actual, cons
                 d->valuedouble != d->valueint) return -1;
             duty = (unsigned)d->valueint;
         }
+        if (m && (!cJSON_IsString(m) || !sl_melody_is_valid(m->valuestring))) return -1;
         if (g_sl.alarm && !on) {
             *code = "LOCAL_ALARM_ACTIVE";
             *actual = sl_board_actual(key);
             return -1;
         }
-        if (buzzer_write(g_sl.alarm || on, g_sl.alarm ? 50 : duty)) {
-            *code = "HARDWARE_ERROR";
-            return -1;
+        if (g_sl.alarm && on && m && strcmp(m->valuestring, "siren_dual")) {
+            *code = "LOCAL_ALARM_ACTIVE"; *actual = sl_board_actual(key); return -1;
         }
-        g_sl.manual_buzzer = on;
-        g_sl.manual_duty = duty;
+        if (g_sl.alarm && on) {
+            (void)sl_melody_start("siren_dual", 1, sl_millis());
+        } else if (on && m) {
+            if (sl_melody_start(m->valuestring, !strcmp(m->valuestring, "siren_dual"), sl_millis())) return -1;
+            snprintf(g_sl.buzzer_melody, sizeof(g_sl.buzzer_melody), "%s", m->valuestring);
+            snprintf(saved_manual_melody, sizeof(saved_manual_melody), "%s", m->valuestring);
+            g_sl.manual_buzzer = 1; g_sl.manual_duty = duty; g_sl.buzzer_on = 1; g_sl.buzzer_duty = duty;
+        } else if (on) {
+            sl_melody_stop(); g_sl.buzzer_melody[0] = '\0'; saved_manual_melody[0] = '\0';
+            if (buzzer_write(1, duty)) { *code = "HARDWARE_ERROR"; return -1; }
+            g_sl.manual_buzzer = 1; g_sl.manual_duty = duty;
+        } else {
+            sl_melody_stop(); saved_manual_melody[0] = '\0'; g_sl.buzzer_melody[0] = '\0';
+            (void)pwm0_write_tone(0, 0); g_sl.manual_buzzer = 0; g_sl.buzzer_on = 0; g_sl.buzzer_duty = 0;
+        }
     } else if (!strcmp(key, "oled_msg")) {
         cJSON *t = cJSON_GetObjectItemCaseSensitive(desired, "text");
         size_t i;

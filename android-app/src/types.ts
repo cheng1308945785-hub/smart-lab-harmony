@@ -285,6 +285,8 @@ export interface Alarm {
 
 export interface DesiredState {
   on?: boolean;
+  duty?: number;
+  melody?: string;
   color?: string;
   text?: string;
   torch?: boolean;

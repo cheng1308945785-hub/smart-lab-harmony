@@ -2,6 +2,7 @@ static_library("smartlab_firmware") {
   sources = [
     "main.c",
     "board.c",
+    "buzzer_melody.c",
     "network.c",
     "config_form.c",
     "config_store.c",
