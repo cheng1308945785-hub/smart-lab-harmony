@@ -2,8 +2,11 @@
 Pillow and Chrome or Edge. Use --offline to skip the optional Mermaid download.
 """
 import argparse
+import base64
+import hashlib
 import html
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -11,7 +14,9 @@ import shutil
 import subprocess
 import tempfile
 import urllib.request
+import xml.etree.ElementTree as ET
 from collections import defaultdict
+from urllib.parse import unquote
 from zipfile import ZipFile
 
 from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
@@ -44,9 +49,7 @@ def ink_box(im):
 def crop(im, path, diagram=False):
     im = im.convert("RGB")
     im = im.crop(ink_box(im))
-    if diagram:
-        im = im.resize((1500, round(1500 * im.height / im.width)), Image.Resampling.LANCZOS)
-    ImageOps.expand(im, 24, "white").save(path, dpi=(260, 260))
+    ImageOps.expand(im, 16 if diagram else 24, "white").save(path, dpi=(260, 260))
 
 
 class Browser:
@@ -63,11 +66,13 @@ class Browser:
         if not self.exe:
             raise FileNotFoundError("Install Chrome or Edge")
         self.extra = []
+        self.images = {}
+        self.keep_pngs = None
 
-    def run(self, file, *flags):
+    def run(self, file, *flags, scale=1):
         cmd = [str(self.exe), "--headless=new", "--disable-gpu", "--no-first-run",
                "--disable-background-networking", "--no-default-browser-check",
-               f"--user-data-dir={self.tmp / 'profile'}", "--force-device-scale-factor=1",
+               f"--user-data-dir={self.tmp / 'profile'}", f"--force-device-scale-factor={scale}",
                *self.extra, *flags, file.as_uri()]
         result = subprocess.run(cmd, capture_output=True, timeout=60)
         if result.returncode:
@@ -79,10 +84,49 @@ class Browser:
         page.write_text('<!doctype html><meta charset="utf-8"><style>'
                         'body{margin:0;background:white;overflow:hidden}</style>' + body, "utf-8")
         self.run(page, f"--window-size=1600,{height}", "--virtual-time-budget=4000",
-                 f"--screenshot={path}")
+                 f"--screenshot={path}", scale=2 if diagram else 1)
         with Image.open(path) as im:
+            if diagram and (im.width < 3200 or im.height < height * 2):
+                raise ValueError(f"Expected 2x Chrome capture, got {im.size}")
             rgb = im.convert("RGB")
         crop(rgb, path, diagram)
+
+    def diagram(self, source, js=None):
+        """Cache by resolved SVG path or exact Mermaid source for this run."""
+        if source not in self.images:
+            digest = hashlib.sha256(str(source).encode()).hexdigest()[:12]
+            stem = source.stem if isinstance(source, Path) else "mermaid"
+            path = self.tmp / f"{stem}-{digest}.png"
+            if isinstance(source, Path):
+                render_svg(source, path, self)
+            else:
+                render(source, path, self, js)
+            if self.keep_pngs:
+                shutil.copyfile(path, self.keep_pngs / path.name)
+            self.images[source] = path
+        return self.images[source]
+
+
+def render_svg(src, path, browser):
+    # An image context keeps SVG scripts inert and isolates its CSS from the wrapper.
+    data = src.read_bytes()
+    root = ET.fromstring(data)
+    if root.tag != "{http://www.w3.org/2000/svg}svg":
+        raise ValueError(f"Expected an SVG document: {src}")
+    if box := root.get("viewBox"):
+        _, _, w, h = map(float, re.split(r"[\s,]+", box.strip()))
+    else:
+        w, h = (float(root.get(k, "0").removesuffix("px")) for k in ("width", "height"))
+    if not (w > 0 and h > 0):
+        raise ValueError(f"Missing or invalid SVG dimensions: {src}")
+    height = math.ceil(1200 * h / w)
+    encoded = base64.b64encode(data).decode()
+    body = (f'<img width="1200" height="{height}" style="display:block" '
+            f'onerror="this.remove()" src="data:image/svg+xml;base64,{encoded}">')
+    try:
+        browser.screenshot(body, path, max(1000, height + 120), True)
+    except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(f"Chrome could not render {src}: {exc}") from exc
 
 
 def mermaid_js(offline, tmp):
@@ -179,7 +223,7 @@ def flow(lines):
     """Layer the graph after removing DFS back edges. Route cycles in side lanes."""
     names, edges, decisions = {}, [], set()
     node = r'([\w-]+?)\s*(?:\[(.*?)\]|\{(.*?)\}|\((.*?)\))?'
-    link = r'\s*(-->|-\.([^.]*)\.->|==>|--\s+(.+?)\s+-->)\s*(?:\|([^|]+)\|)?\s*'
+    link = r'\s*(<?-->|-\.([^.]*)\.->|==>|--\s+(.+?)\s+-->)\s*(?:\|([^|]+)\|)?\s*'
 
     def register(part):
         m = re.fullmatch(node, part.strip())
@@ -203,6 +247,8 @@ def flow(lines):
             op, dotted, words, tag, target = parts[i:i+5]
             b = register(target)
             edges.append((a, b, tag or words or dotted or "", op.startswith("-.")))
+            if op == "<-->":
+                edges.append((b, a, "", False))
             a = b
     children = defaultdict(list)
     for a, b, *_ in edges:
@@ -323,131 +369,458 @@ def word_element(parent, name, **attrs):
     return el
 
 
-def typeface(item, size, color=INK, bold=False, family=FONT):
+MUTED = "64748B"
+ROMAN = "Times New Roman"
+ACADEMIC_FIELDS = ("课题名称", "文档类型", "姓名 / 角色", "学号", "专业班级", "指导教师", "完成日期")
+ENTERPRISE_FIELDS = ("文档编号", "适用基线", "编写团队", "最后更新", "课程权重")
+ALIASES = {
+    "姓名/角色": "姓名 / 角色", "岗位": "角色", "班级": "专业班级", "指导老师": "指导教师",
+    "工程编号": "文档编号", "计划基线": "适用基线", "需求基线": "适用基线", "版本": "适用基线",
+    "编制日期": "最后更新", "更新日期": "最后更新", "课程成绩占比": "课程权重",
+    "项目名称": "课题名称", "项目": "课题名称", "title": "标题", "subtitle": "副标题",
+}
+CHAPTER = r"第\s*([0-9一二三四五六七八九十百]+)\s*章"
+SECTION = r"([0-9一二三四五六七八九十百]+)(?:[、.．)]|\s|$)"
+
+
+def metadata(text, src):
+    theme = re.search(r"<!--\s*theme:\s*(academic|enterprise)\s*-->", text, re.I)
+    academic = (theme[1].lower() == "academic" if theme else
+                any(k in src.stem for k in ("个人实习报告", "个人实习日记")))
+    cover = re.search(r"<!--\s*cover\s*[:：](.*?)-->", text, re.S | re.I)
+    lines = re.sub(r"<!--\s*(?:theme|cover)\s*[:：].*?-->", "", text, flags=re.S | re.I).splitlines()
+    first = next((i for i, s in enumerate(lines) if s.startswith(("# ", "```", "~~~"))), None)
+    title = src.stem
+    if (first is not None and lines[first].startswith("# ")
+            and not re.match(CHAPTER, lines[first][2:])
+            and (academic or not re.match(SECTION, lines[first][2:]))):
+        title = lines.pop(first)[2:].strip().replace("**", "")
+    meta = {"标题": title}
+    if academic:
+        meta["文档类型"] = next((k for k in ("个人实习报告", "个人实习日记") if k in src.stem), title)
+        if "｜" in title:
+            meta["副标题"] = title.split("｜", 1)[1]
+        if "个人实习报告" in src.stem:
+            meta["课题名称"] = title.split("｜")[-1]
+    elif version := re.search(r"v\d+(?:\.\d+)+", title):
+        meta["适用基线"] = version[0]
+    keys = set(ACADEMIC_FIELDS + ENTERPRISE_FIELDS) | set(ALIASES) | {
+        "标题", "副标题", "姓名", "角色", "修订历史", "修订记录"}
+    labels = "|".join(map(re.escape, sorted(keys, key=len, reverse=True)))
+    pattern = re.compile(rf"^({labels})(?:\s*[:：]\s*|\s+)(.*)$")
+
+    def read_fields(line):
+        complete = True
+        line = re.sub(r"姓名\s*/\s*角色", "姓名/角色", line)
+        for part in re.split(r"[|｜;；]|\u3000{2,}|(?<=\])\s+(?=\[学号)|\s+(?=(?:" + labels + r")(?:\s|[:：]))", line):
+            part = part.strip().removeprefix("- ").strip()
+            if not part:
+                continue
+            if match := pattern.match(part):
+                key = ALIASES.get(match[1], match[1])
+                if academic and match[1] == "项目" and "课题名称" in meta:
+                    complete = False
+                else:
+                    meta[key] = match[2].strip()
+            elif re.fullmatch(r"\[.*?姓名.*?\]", part):
+                meta["姓名"] = part
+            elif re.fullmatch(r"\[学号.*?\]", part):
+                meta["学号"] = part
+            elif academic and (topic := re.search("《(.+?)》", part)):
+                meta["课题名称"] = topic[1]
+                complete = complete and "·" not in part
+            elif academic and re.fullmatch(r"\d{4}\s*年.*日", part):
+                meta["完成日期"] = part
+            else:
+                complete = False
+        return complete
+
+    body = []
+    for i, raw in enumerate(lines):
+        line = raw.strip().replace("**", "").replace("`", "")
+        if raw.strip().startswith(("```", "~~~")):
+            body.extend(lines[i:])
+            break
+        if not line or line == "---":
+            continue
+        if (line.startswith("## ") and "个人实习报告" in src.stem and i < 4
+                and not re.match(CHAPTER + "|" + SECTION + "|摘要", line[3:])):
+            meta["副标题"] = line[3:]
+        elif line.startswith(("#", "|", ">", "!", "[FORMULA", "[SCREENSHOT", "$$", "摘要")):
+            body.extend(lines[i:])
+            break
+        elif line.startswith("扬州大学") or (i < 4 and "smart-lab-harmony" in line
+                                            and any(k in src.stem for k in ("校招", "答辩"))):
+            meta["副标题"] = line
+            if version := re.search(r"v\d+(?:\.\d+)+", line):
+                meta["适用基线"] = version[0]
+        elif not read_fields(line):
+            if i > 10 or len(line) > 140 or "。" in line:
+                body.extend(lines[i:])
+                break
+            body.append(raw)
+    if cover:
+        content = cover[1].strip()
+        if content.startswith("{"):
+            for key, value in json.loads(content).items():
+                meta[ALIASES.get(key, key)] = str(value)
+        else:
+            for line in content.splitlines():
+                read_fields(line.replace("**", "").replace("`", "").strip())
+    meta.setdefault("姓名 / 角色", " / ".join(filter(None, (meta.get("姓名"), meta.get("角色")))))
+    if not academic:
+        meta.setdefault("副标题", meta.get("课题名称", ""))
+    return academic, meta, body
+
+
+def typeface(item, size, color=INK, bold=False, family=FONT, east=FONT):
     f = item.font
     f.name, f.size, f.bold = family, Pt(size), bold
     f.color.rgb = RGBColor.from_string(color)
     fonts = item._element.get_or_add_rPr().rFonts
     for attr in ("asciiTheme", "hAnsiTheme", "eastAsiaTheme"):
         fonts.attrib.pop(qn("w:"+attr), None)
-    fonts.set(qn("w:eastAsia"), FONT)
+    fonts.set(qn("w:eastAsia"), east)
 
 
-def inline(p, text, size=10.5, bold=False, color=INK):
-    for token in re.split(r"(\*\*.+?\*\*|\x60[^\x60]+\x60|\[[^]]+\]\([^)]+\))", text):
-        if not token:
-            continue
-        if link := re.fullmatch(r"\[([^]]+)\]\(([^)]+)\)", token):
-            typeface(p.add_run(link[1]), size, BLUE, bold)
-            typeface(p.add_run(" ("+link[2]+")"), 8.5, "475569", family="Consolas")
-        elif token.startswith("**") and token.endswith("**"):
-            inline(p, token[2:-2], size, True, color)
-        elif token.startswith(chr(96)) and token.endswith(chr(96)):
-            typeface(p.add_run(token[1:-1]), size, "1E40AF", bold, "Consolas")
-        else:
-            typeface(p.add_run(token), size, color, bold)
+def border(p, side, size, color=BLUE):
+    props = p._p.get_or_add_pPr()
+    borders = OxmlElement("w:pBdr")
+    props.insert_element_before(borders, "w:spacing", "w:ind", "w:jc")
+    word_element(borders, side, val="single", sz=size, space=6, color=color)
 
 
-def border(p, side, size):
-    borders = word_element(p._p.get_or_add_pPr(), "pBdr")
-    word_element(borders, side, val="single", sz=size, space=6, color=BLUE)
+def edges(props, name, rules):
+    borders = word_element(props, name)
+    for side in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        if side in rules:
+            size, color, *style = rules[side]
+            word_element(borders, side, val=style[0] if style else "single", sz=size, color=color)
+        elif name == "tblBorders":
+            word_element(borders, side, val="nil")
 
 
-def academic_table(doc, rows):
-    n = len(rows[0])
-    table = doc.add_table(rows=0, cols=n)
-    table.autofit = True
+def grid(doc, widths, rules=None, padding=(80, 120)):
+    table = doc.add_table(rows=0, cols=len(widths))
+    table.alignment = 1
     props = table._tbl.tblPr
-    borders = word_element(props, "tblBorders")
-    for side in ("top", "bottom", "insideH"):
-        inner = side == "insideH"
-        word_element(borders, side, val="single", sz=4 if inner else 10,
-                     color="D7E1ED" if inner else INK)
+    total = sum(widths)
+    width_prop = props.find(qn("w:tblW"))
+    width_prop.set(qn("w:type"), "dxa")
+    width_prop.set(qn("w:w"), str(round(total / 635)))
+    for col, width in zip(table.columns, widths):
+        col.width = round(width)
+    table.autofit = False
+    edges(props, "tblBorders", rules or {})
+    props.find(qn("w:tblLayout")).addprevious(props.find(qn("w:tblBorders")))
     margins = word_element(props, "tblCellMar")
-    for side in ("top", "left", "bottom", "right"):
-        word_element(margins, side, w=90, type="dxa")
-    # Give short identifiers less room than prose, even with Word auto-fit enabled.
-    weights = [min(40, max(5, max(len(row[i]) for row in rows)))**.65 for i in range(n)]
-    for i, column in enumerate(table.columns):
-        column.width = Mm(160*weights[i]/sum(weights))
-    for j, values in enumerate(rows):
-        row = table.add_row()
-        props = row._tr.get_or_add_trPr()
+    props.find(qn("w:tblLook")).addprevious(margins)
+    for i, side in enumerate(("top", "left", "bottom", "right")):
+        word_element(margins, side, w=padding[i % 2], type="dxa")
+    return table
+
+
+def new_row(table, fixed=True, header=False):
+    row = table.add_row()
+    props = row._tr.get_or_add_trPr()
+    if fixed:
         word_element(props, "cantSplit")
-        if j == 0:
-            word_element(props, "tblHeader")
-        for i, cell in enumerate(row.cells):
-            cell.width = table.columns[i].width
-            if not j:
-                word_element(cell._tc.get_or_add_tcPr(), "shd", fill="E2E8F0")
-                edges = word_element(cell._tc.get_or_add_tcPr(), "tcBorders")
-                word_element(edges, "bottom", val="single", sz=7, color="64748B")
-            p = cell.paragraphs[0]
+    if header:
+        word_element(props, "tblHeader")
+    cells = row.cells
+    for cell in cells:
+        fmt = cell.paragraphs[0].paragraph_format
+        fmt.space_after = fmt.space_before = Pt(0)
+        fmt.line_spacing = 1.17
+        fmt.keep_with_next = header
+    return cells
+
+
+def shade(cell, fill):
+    word_element(cell._tc.get_or_add_tcPr(), "shd", fill=fill)
+
+
+def box(doc, fill, rules, width=Mm(160), fixed=True):
+    table = grid(doc, [width], rules, (140, 180))
+    cell, = new_row(table, fixed)
+    shade(cell, fill)
+    return cell
+
+
+class WordReport:
+    def __init__(self, academic, meta):
+        self.academic = academic
+        self.east, self.latin, self.size = ("宋体", ROMAN, 12) if academic else (FONT, "Segoe UI", 10.5)
+        self.heading = "黑体" if academic else FONT
+        doc = self.doc = Document()
+        title = doc.core_properties.title = meta["标题"]
+        sec = doc.sections[0]
+        sec.page_width, sec.page_height = Mm(210), Mm(297)
+        sec.left_margin = sec.right_margin = sec.top_margin = sec.bottom_margin = Mm(25)
+        sec.different_first_page_header_footer = True
+        normal = doc.styles["Normal"]
+        typeface(normal, self.size, INK, False, self.latin, self.east)
+        fmt = normal.paragraph_format
+        fmt.line_spacing = Pt(22) if academic else 1.35
+        fmt.space_before, fmt.space_after = Pt(0), Pt(0 if academic else 5)
+        fmt.widow_control = True
+        sizes = (16, 14, 12) if academic else (15, 12.5, 11)
+        for level, size in enumerate(sizes, 1):
+            style = doc.styles[f"Heading {level}"]
+            color = INK if level == 1 else BLUE if level == 2 and not academic else "1E293B"
+            typeface(style, size, color, True, self.latin, self.heading)
+            fmt = style.paragraph_format
+            fmt.line_spacing = 1.25
+            fmt.space_before, fmt.space_after = Pt(14 if level == 1 else 10), Pt(8)
+            fmt.keep_with_next = True
+        header = sec.header.paragraphs[0]
+        header.alignment = 2
+        border(header, "bottom", 4, "CBD5E1")
+        self.run(header, title, 8.5, MUTED)
+        footer = sec.footer.paragraphs[0]
+        footer.alignment = 1
+        for label, field in (("第 ", "PAGE"), (" 页 / 共 ", "NUMPAGES"), (" 页", None)):
+            self.run(footer, label, 9, MUTED)
+            if field:
+                word_element(footer._p, "fldSimple", instr=field)
+        self.cover(meta)
+        doc.add_page_break()
+        self.line("目  录", 16, True, east="黑体")
+        p = doc.add_paragraph()
+        word_element(p.add_run()._r, "fldChar", fldCharType="begin", dirty="true")
+        word_element(p.add_run()._r, "instrText").text = r'TOC \o "1-3" \h \z \u'
+        word_element(p.add_run()._r, "fldChar", fldCharType="separate")
+        self.run(p, "更新目录", 10.5, MUTED)
+        word_element(p.add_run()._r, "fldChar", fldCharType="end")
+        self.line("（在 Microsoft Word / WPS 中右键目录区域 → 更新域，即可自动刷新精确页码）", 9, color=MUTED)
+        doc.add_page_break()
+
+    def run(self, p, text, size=None, color=INK, bold=False, east=None, latin=None):
+        run = p.add_run(text)
+        typeface(run, size or self.size, color, bold, latin or self.latin, east or self.east)
+        return run
+
+    def inline(self, p, text, size=None, bold=False):
+        for token in re.split(r"(\*\*.+?\*\*|`[^`]+`|\[[^]]+\]\([^)]+\))", text):
+            if not token:
+                continue
+            if link := re.fullmatch(r"\[([^]]+)\]\(([^)]+)\)", token):
+                self.run(p, link[1], size, BLUE, bold)
+                self.run(p, " ("+link[2]+")", 8.5, MUTED, latin="Consolas")
+            elif token.startswith("**") and token.endswith("**"):
+                self.inline(p, token[2:-2], size, True)
+            elif token.startswith("`") and token.endswith("`"):
+                self.run(p, token[1:-1], size, "1E40AF", bold, latin="Consolas")
+            else:
+                self.run(p, token, size, bold=bold)
+
+    def line(self, text, size, bold=False, color=INK, east=None, before=0, after=8, align=1):
+        p = self.doc.add_paragraph()
+        p.alignment = align
+        fmt = p.paragraph_format
+        fmt.line_spacing = 1.3
+        fmt.space_before, fmt.space_after = Pt(before), Pt(after)
+        self.run(p, text, size, color, bold, east)
+        return p
+
+    def cover(self, meta):
+        if self.academic:
+            self.line("扬州大学 信息工程学院", 18, True, east="黑体", before=40)
+            self.line("电子信息工程专业 · 鸿蒙校内综合实习", 14, True)
+        else:
+            bar = grid(self.doc, [Mm(160)], padding=(0, 0))
+            cell, = new_row(bar)
+            shade(cell, BLUE)
+            cell.paragraphs[0].paragraph_format.line_spacing = Pt(7)
+            self.line("扬州大学 · 电子信息工程 · 工程技术文档", 11, True, BLUE, before=24, align=0)
+        self.line(meta["标题"], 22, True, east=self.heading, before=44, after=14, align=int(self.academic))
+        if meta.get("副标题"):
+            self.line(meta["副标题"], 13, color="475569", align=int(self.academic))
+        self.line("", 1, after=30)
+        if self.academic:
+            fields = ACADEMIC_FIELDS
+            table = grid(self.doc, [Mm(34), Mm(105)], padding=(130, 120))
+        else:
+            fields = list(ENTERPRISE_FIELDS) + [k for k in ("修订历史", "修订记录") if k in meta]
+            table = grid(self.doc, [Mm(38), Mm(122)], {"insideH": (5, "FFFFFF")}, (160, 180))
+        for key in fields:
+            label, value = new_row(table)
+            if self.academic:
+                edges(value._tc.get_or_add_tcPr(), "tcBorders", {"bottom": (6, "475569")})
+                label.paragraphs[0].alignment = value.paragraphs[0].alignment = 1
+            else:
+                shade(label, "EFF6FF")
+                shade(value, "F8FAFC")
+            self.run(label.paragraphs[0], key, self.size, INK if self.academic else BLUE, True)
+            self.run(value.paragraphs[0], meta.get(key, "" if self.academic else "—"))
+
+    def table(self, rows):
+        n = len(rows[0])
+        weights = [min(40, max(5, max(len(row[i]) for row in rows)))**.65 for i in range(n)]
+        rules = {"top": (12, INK), "bottom": (12, INK)}
+        if not self.academic:
+            rules["insideH"] = (4, "CBD5E1")
+        table = grid(self.doc, [Mm(160)*w/sum(weights) for w in weights], rules)
+        for j, values in enumerate(rows):
+            for cell, value in zip(new_row(table, header=j == 0), values):
+                p = cell.paragraphs[0]
+                if not j:
+                    edges(cell._tc.get_or_add_tcPr(), "tcBorders", {"bottom": (6, INK)})
+                    shade(cell, "F8FAFC" if self.academic else "EFF6FF")
+                    p.alignment = 1
+                self.inline(p, value, 10.5, j == 0)
+        self.doc.add_paragraph().paragraph_format.line_spacing = Pt(3)
+
+    def caption(self, text, above=False):
+        p = self.line(text.replace("**", ""), 10.5, above, before=6, after=4 if above else 8)
+        p.paragraph_format.keep_with_next = above
+
+    def figure(self, path, caption):
+        p = self.doc.add_paragraph()
+        p.alignment = 1
+        p.paragraph_format.keep_with_next = True
+        p.paragraph_format.line_spacing = 1
+        p.paragraph_format.space_after = Pt(0)
+        with Image.open(path) as im:
+            scale = min(Inches(5.7)/im.width, Inches(3.9)/im.height)
+            p.add_run().add_picture(str(path), width=int(scale*im.width), height=int(scale*im.height))
+        self.caption(caption)
+
+    def screenshot(self, caption, description):
+        rules = {s: (8, MUTED, "dashed") for s in ("top", "left", "bottom", "right")}
+        cell = box(self.doc, "F8FAFC", rules, Inches(5.5))
+        cell._tc.getparent().trHeight_val = Inches(2.4)
+        cell.vertical_alignment = 1
+        p = cell.paragraphs[0]
+        p.alignment = 1
+        p.paragraph_format.keep_with_next = True
+        p.paragraph_format.space_after = Pt(10)
+        self.run(p, "【实拍图占位 · 右键本框或删框插入真实照片】", 11, BLUE, True)
+        p = cell.add_paragraph()
+        p.alignment = 1
+        p.paragraph_format.keep_with_next = True
+        self.run(p, description, 10, MUTED)
+        self.caption(caption)
+
+    def formula(self, content):
+        match = re.search(r"(?:\|\s*|\s+|(?=\\tag))(\([\d.-]+\)|\\tag\{[^}]+\})\s*$", content)
+        number = ""
+        if match:
+            number = re.sub(r"\\tag\{(.*)\}", r"(\1)", match[1])
+            content = content[:match.start()].strip()
+        left, right = new_row(grid(self.doc, [Mm(136), Mm(24)]))
+        p, q = left.paragraphs[0], right.paragraphs[0]
+        p.alignment, q.alignment = 1, 2
+        self.run(p, content, 11, latin="Cambria Math").italic = True
+        self.run(q, number, 10.5, latin=ROMAN)
+
+    def callout(self, text):
+        label = text.strip("*").split("】")[0].split("**")[0]
+        if re.search("风险|警告|注意|警示|危险", label):
+            fill, accent = "FFFBEB", "D97706"
+        elif re.search("验证|核验|结果|通过|实测|验收", label):
+            fill, accent = "ECFDF5", "059669"
+        else:
+            fill, accent = "F1F5F9", BLUE
+        cell = box(self.doc, fill, {"left": (24, accent)})
+        self.inline(cell.paragraphs[0], text)
+
+    def code(self, lines, info, caption):
+        marker = r"(?:\/\/|#|--)\s*(代码.*)"
+        if m := re.search(marker, info):
+            caption = caption or m[1]
+        if lines and (m := re.match(marker, lines[0].strip())):
+            caption = caption or m[1]
+            lines = lines[1:]
+        if caption:
+            self.caption(caption, True)
+        cell = box(self.doc, "F8FAFC", {"left": (16, "94A3B8")}, fixed=len(lines) <= 22)
+        digits = max(2, len(str(len(lines))))
+        for i, line in enumerate(lines, 1):
+            p = cell.add_paragraph() if i > 1 else cell.paragraphs[0]
+            p.paragraph_format.line_spacing = 1
             p.paragraph_format.space_after = Pt(0)
-            p.paragraph_format.line_spacing = 1.17
-            p.paragraph_format.keep_with_next = j == 0
-            inline(p, values[i], 9.5, j == 0)
-    doc.add_paragraph().paragraph_format.line_spacing = Pt(3)
+            if caption:
+                self.run(p, f"{i:0{digits}d} | ", 8.5, MUTED, latin="Consolas")
+            self.run(p, line, 8.5, "1E293B", latin="Consolas")
+
+    def heading_line(self, level, title):
+        p = self.doc.add_heading(title.replace("**", ""), level)
+        if level == 1:
+            number = re.match(CHAPTER, title) or (not self.academic and re.match(SECTION, title))
+            if number and number[1] not in ("1", "一", "01"):
+                p.paragraph_format.page_break_before = True
+        if not self.academic and level <= 2:
+            border(p, "bottom" if level == 1 else "left", 6 if level == 1 else 18)
+
+
+FENCE = r"^(`{3,}|~{3,})\s*(.*)"
+IMAGE = r"^!\[([^]]*)\]\((.+?\.svg)(?:\s+['\"].*['\"])?\)$"
+CAPTION = r"^(图|表|代码)\s*\d+(?:[-.]\d+)*(?:\s|[：:]|$)"
 
 
 def word_file(src, dest, browser, js):
-    lines = src.read_text("utf-8-sig").splitlines()
-    title = next((s[2:].strip() for s in lines if s.startswith("# ")), src.stem)
-    doc = Document()
-    doc.core_properties.title = title
-    sec = doc.sections[0]
-    sec.page_width, sec.page_height = Mm(210), Mm(297)
-    sec.left_margin = sec.right_margin = sec.top_margin = sec.bottom_margin = Mm(25)
-    normal = doc.styles["Normal"]
-    typeface(normal, 10.5)
-    normal.paragraph_format.line_spacing = 1.35
-    normal.paragraph_format.space_after = Pt(4)
-    normal.paragraph_format.widow_control = True
-    for i, (size, color) in enumerate([(16, INK), (13, BLUE), (11.5, "1E293B")], 1):
-        style = doc.styles[f"Heading {i}"]
-        typeface(style, size, color, True)
-        style.paragraph_format.space_before = Pt(12)
-        style.paragraph_format.space_after = Pt(8)
-        style.paragraph_format.keep_with_next = True
-    typeface(sec.header.paragraphs[0].add_run(title), 8.5, "64748B")
-    footer = sec.footer.paragraphs[0]
-    footer.alignment = 1
-    for field in ("PAGE", "NUMPAGES"):
-        if field == "NUMPAGES":
-            typeface(footer.add_run("  /  "), 9, "64748B")
-        word_element(footer._p, "fldSimple", instr=field)
+    academic, meta, lines = metadata(src.read_text("utf-8-sig"), src)
+    report = WordReport(academic, meta)
+    doc = report.doc
+    # A Markdown title moved to the cover leaves ## as the first body level.
+    shift = 1
+    fence = None
+    for raw in lines:
+        if fence:
+            if raw.strip().startswith(fence):
+                fence = None
+        elif m := re.match(FENCE, raw.strip()):
+            fence = m[1]
+        elif raw.startswith("# "):
+            shift = 0
+            break
     i = count = 0
     while i < len(lines):
         line = lines[i].strip()
         i += 1
         if not line or line == "---":
             continue
-        if m := re.match(r"^(\x60{3,}|~{3,})\s*(\S*)", line):
+        caption = ""
+        plain = line.replace("**", "")
+        if cap := re.match(CAPTION, plain):
+            j = i
+            while j < len(lines) and not lines[j].strip():
+                j += 1
+            following = lines[j].strip() if j < len(lines) else ""
+            if cap[1] == "表" and following.startswith("|"):
+                report.caption(plain, True)
+                continue
+            if cap[1] in ("图", "代码") and (re.match(FENCE, following) or re.match(IMAGE, following, re.I)):
+                caption, line, i = plain, following, j + 1
+        image = None
+        if m := re.match(FENCE, line):
             start = i
             while i < len(lines) and not lines[i].strip().startswith(m[1]):
                 i += 1
             if i == len(lines):
                 raise ValueError(f"Unclosed fence in {src}:{start}")
-            code = "\n".join(lines[start:i])
+            code = lines[start:i]
             i += 1
-            if m[2].lower() == "mermaid":
-                count += 1
-                path = browser.tmp / f"{src.stem[:2]}-fig{count}.png"
-                render(code, path, browser, js)
-                p = doc.add_paragraph()
-                p.alignment = 1
-                p.paragraph_format.keep_with_next = True
-                p.paragraph_format.line_spacing = 1
-                with Image.open(path) as im:
-                    width = min(5.9, 8.65*im.width/im.height)
-                p.add_run().add_picture(str(path), width=Inches(width))
-                cap = doc.add_paragraph()
-                cap.alignment = 1
-                typeface(cap.add_run(f"图 {count}"), 9.5, "475569", True)
+            if m[2].lower().strip() == "mermaid":
+                image = browser.diagram("\n".join(code), js)
             else:
-                cell = doc.add_table(rows=1, cols=1).cell(0, 0)
-                word_element(cell._tc.get_or_add_tcPr(), "shd", fill="F8FAFC")
-                typeface(cell.paragraphs[0].add_run(code), 8.5, "1E293B", family="Consolas")
+                report.code(code, m[2], caption)
+        elif m := re.match(IMAGE, line, re.I):
+            image = browser.diagram((src.parent / unquote(m[2])).resolve())
+            caption = m[1] or caption
+        elif m := re.fullmatch(r"\[SCREENSHOT:\s*(.*?)\s*\|\s*(.*?)\]", line):
+            report.screenshot(m[1], m[2])
+        elif m := re.fullmatch(r"\[FORMULA:\s*(.*?)\]", line):
+            report.formula(m[1])
+        elif line.startswith("$$"):
+            content = line[2:]
+            while not content.endswith("$$"):
+                if i == len(lines):
+                    raise ValueError(f"Unclosed formula in {src}:{i}")
+                content += "\n" + lines[i].strip()
+                i += 1
+            report.formula(content[:-2].strip())
         elif line.startswith("|") and i < len(lines) and re.match(r"^\s*\|\s*:?-+", lines[i]):
             rows = []
             i += 1
@@ -460,27 +833,35 @@ def word_file(src, dest, browser, js):
                 i += 1
             if any(len(row) != len(rows[0]) for row in rows):
                 raise ValueError(f"Uneven table in {src}:{i}")
-            academic_table(doc, rows)
+            report.table(rows)
         elif m := re.match(r"^(#{1,6})\s+(.+)", line):
-            level = min(3, len(m[1]))
-            p = doc.add_heading(m[2].replace("**", ""), level)
-            if level == 1:
-                border(p, "bottom", 6)
+            report.heading_line(max(1, min(3, len(m[1])-shift)), m[2])
         elif line.startswith(">"):
-            p = doc.add_paragraph()
-            border(p, "left", 24)
-            word_element(p._p.get_or_add_pPr(), "shd", fill="F1F5F9")
-            p.paragraph_format.left_indent = Mm(5)
-            inline(p, line[1:].strip())
+            quote = [line[1:].strip()]
+            while i < len(lines) and lines[i].strip().startswith(">"):
+                quote.append(lines[i].strip()[1:].strip())
+                i += 1
+            report.callout("\n".join(quote))
         elif re.match(r"^[-*+] ", line):
-            inline(doc.add_paragraph(style="List Bullet"), line[2:])
+            report.inline(doc.add_paragraph(style="List Bullet"), line[2:])
         elif re.match(r"^\d+[.)]\s", line):
-            p = doc.add_paragraph()
-            p.paragraph_format.left_indent = Mm(7)
-            p.paragraph_format.first_line_indent = Mm(-7)
-            inline(p, line)
+            report.inline(doc.add_paragraph(), line)
         else:
-            inline(doc.add_paragraph(), line)
+            p = doc.add_paragraph()
+            if academic:
+                p.paragraph_format.first_line_indent = Pt(24)
+            report.inline(p, line)
+        if image:
+            count += 1
+            j = i
+            while j < len(lines) and not lines[j].strip():
+                j += 1
+            if j < len(lines):
+                following = lines[j].strip().replace("**", "")
+                if re.match(CAPTION, following) and following.startswith("图") and (
+                        not caption or caption == following):
+                    caption, i = following, j + 1
+            report.figure(image, caption or f"图 {count}")
     doc.save(dest)
     check = Document(dest)
     if len(check.inline_shapes) != count:
@@ -687,6 +1068,9 @@ def print_pdf(browser, src, path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=DEFAULT)
+    parser.add_argument("--files", nargs="+", metavar="NAME", help="Deliverable Markdown filenames")
+    parser.add_argument("--skip-deck", action="store_true", help="Export only Word documents")
+    parser.add_argument("--keep-pngs", type=Path, metavar="DIR", help="Keep rendered diagram PNGs")
     parser.add_argument("--offline", action="store_true", help="Skip Mermaid download")
     parser.add_argument("--trusted-local-only", action="store_true",
                         help="For restricted test hosts only. Disable Chromium sandbox for trusted "
@@ -696,19 +1080,28 @@ def main():
     if out.is_relative_to(ROOT):
         parser.error("Choose an output folder outside the repository")
     sources = sorted((DOCS / "deliverables").glob("*.md"))
+    if args.files:
+        missing = set(args.files) - {src.name for src in sources}
+        if missing:
+            parser.error("Unknown deliverables: " + ", ".join(sorted(missing)))
+        sources = [src for src in sources if src.name in args.files]
     if not sources:
         parser.error("No Markdown deliverables found")
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out, prefix=".office-", ignore_cleanup_errors=True) as folder:
         tmp = Path(folder)
         browser = Browser(tmp)
+        if args.keep_pngs:
+            browser.keep_pngs = args.keep_pngs.expanduser().resolve()
+            browser.keep_pngs.mkdir(parents=True, exist_ok=True)
+        js = None
         if args.trusted_local_only:
             print("Warning: Chromium sandbox disabled for trusted local test input only.")
             browser.extra = ["--no-sandbox", "--host-resolver-rules=MAP * ~NOTFOUND"]
-            js = None
-        else:
+        elif any(re.search(r"^\s*(?:`{3,}|~{3,})\s*mermaid\s*$", s.read_text("utf-8-sig"), re.M | re.I)
+                 for s in sources):
             js = mermaid_js(args.offline, tmp)
-        print("Diagram renderer:", js or "Pillow", flush=True)
+        print("SVG:", browser.exe, "Mermaid:", js or "legacy fallback", flush=True)
         files = []
         for src in sources:
             dest = tmp / (src.stem+".docx")
@@ -716,9 +1109,11 @@ def main():
             files.append(dest)
         src = DOCS / "defense_ppt.html"
         pdf, ppt = tmp / (DECK+".pdf"), tmp / (DECK+".pptx")
-        print_pdf(browser, src, pdf)
-        presentation(browser, ppt, slide_layout(browser, src))
-        for file in [*files, pdf, ppt]:
+        if not args.skip_deck:
+            print_pdf(browser, src, pdf)
+            presentation(browser, ppt, slide_layout(browser, src))
+            files.extend((pdf, ppt))
+        for file in files:
             file.replace(out / file.name)
     print("Verified exports in", out)
 

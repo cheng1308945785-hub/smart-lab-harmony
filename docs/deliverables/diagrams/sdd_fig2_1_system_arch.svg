@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 460" width="980" height="460" font-family="'Microsoft YaHei','PingFang SC',sans-serif" role="img" aria-labelledby="title">
+<title id="title">图 2-1 高值实验仪器监测系统四层总体架构图</title><defs><filter id="shade" x="-10%" y="-15%" width="120%" height="135%"><feDropShadow dx="0" dy="2" stdDeviation="1.4" flood-color="#1E293B" flood-opacity=".09"/></filter>
+<marker id="m2563EB" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L6 3.5L0 7Z" fill="#2563EB"/></marker>
+<marker id="m64748B" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L6 3.5L0 7Z" fill="#64748B"/></marker>
+<marker id="mDC2626" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L6 3.5L0 7Z" fill="#DC2626"/></marker>
+<marker id="mD97706" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L6 3.5L0 7Z" fill="#D97706"/></marker>
+</defs>
+<rect x="0" y="0" width="980" height="460" rx="0" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="1.3"/>
+<rect x="18" y="13" width="5" height="20" rx="2" fill="#2563EB" stroke="#2563EB" stroke-width="1.3"/>
+<text x="34" y="29" text-anchor="start" font-size="16" font-weight="700" fill="#1E293B">图 2-1 高值实验仪器监测系统四层总体架构图</text>
+<text x="956" y="29" text-anchor="end" font-size="13" font-weight="700" fill="#64748B">SLH   /   v2.6</text>
+<rect x="16" y="46" width="948" height="70" rx="9" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3"/>
+<rect x="23" y="53" width="36" height="56" rx="8" fill="#0A59F7" stroke="#0A59F7" stroke-width="1.3"/>
+<text x="41" y="77.5" text-anchor="middle" font-size="13" font-weight="700" fill="#FFFFFF">北向</text>
+<text x="41" y="94.5" text-anchor="middle" font-size="13" font-weight="700" fill="#FFFFFF">交互</text>
+<rect x="16" y="134" width="948" height="70" rx="9" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3"/>
+<rect x="23" y="141" width="36" height="56" rx="8" fill="#1E293B" stroke="#1E293B" stroke-width="1.3"/>
+<text x="41" y="157" text-anchor="middle" font-size="13" font-weight="700" fill="#FFFFFF">安全</text>
+<text x="41" y="174" text-anchor="middle" font-size="13" font-weight="700" fill="#FFFFFF">穿透</text>
+<text x="41" y="191" text-anchor="middle" font-size="13" font-weight="700" fill="#FFFFFF">接入</text>
+<rect x="16" y="222" width="948" height="78" rx="9" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3"/>
+<rect x="23" y="229" width="36" height="64" rx="8" fill="#0A59F7" stroke="#0A59F7" stroke-width="1.3"/>
+<text x="41" y="257.5" text-anchor="middle" font-size="13" font-weight="700" fill="#FFFFFF">业务</text>
+<text x="41" y="274.5" text-anchor="middle" font-size="13" font-weight="700" fill="#FFFFFF">中台</text>
+<rect x="16" y="318" width="948" height="86" rx="9" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3"/>
+<rect x="23" y="325" width="36" height="72" rx="8" fill="#1E293B" stroke="#1E293B" stroke-width="1.3"/>
+<text x="41" y="349" text-anchor="middle" font-size="13" font-weight="700" fill="#FFFFFF">南向</text>
+<text x="41" y="366" text-anchor="middle" font-size="13" font-weight="700" fill="#FFFFFF">感知</text>
+<text x="41" y="383" text-anchor="middle" font-size="13" font-weight="700" fill="#FFFFFF">孪生</text>
+<rect x="76" y="56" width="430" height="50" rx="7" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.3" filter="url(#shade)"/>
+<text x="291" y="78" text-anchor="middle" font-size="14" font-weight="700" fill="#1E293B">MatePad 11.5 S  ·  鸿蒙原生</text>
+<text x="291" y="97" text-anchor="middle" font-size="13" font-weight="400" fill="#475569">Stage 驾驶舱  /  2×4 桌面卡片</text>
+<rect x="526" y="56" width="420" height="50" rx="7" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.3" filter="url(#shade)"/>
+<text x="736" y="78" text-anchor="middle" font-size="14" font-weight="700" fill="#1E293B">Android  ·  巡检模式</text>
+<text x="736" y="97" text-anchor="middle" font-size="13" font-weight="400" fill="#475569">仪器概览  /  告警确认  /  远程控制</text>
+<rect x="76" y="144" width="574" height="50" rx="7" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.3" filter="url(#shade)"/>
+<text x="363" y="166" text-anchor="middle" font-size="14" font-weight="700" fill="#1E293B">SakuraFrp  ·  HTTPS / TLS</text>
+<text x="363" y="185" text-anchor="middle" font-size="13" font-weight="400" fill="#475569">REST  ·  51694 → 3000</text>
+<rect x="670" y="144" width="276" height="50" rx="7" fill="#FFFFFF" stroke="#64748B" stroke-width="1.3" filter="url(#shade)"/>
+<text x="808" y="166" text-anchor="middle" font-size="14" font-weight="700" fill="#1E293B">SakuraFrp  ·  TCP</text>
+<text x="808" y="185" text-anchor="middle" font-size="13" font-weight="400" fill="#475569">MQTT 3.1.1  ·  44315 → 1883</text>
+<rect x="76" y="234" width="202" height="54" rx="7" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.3" filter="url(#shade)"/>
+<text x="177" y="258" text-anchor="middle" font-size="14" font-weight="700" fill="#1E293B">Express REST</text>
+<text x="177" y="277" text-anchor="middle" font-size="13" font-weight="400" fill="#475569">仪器 RBAC  /  入口限流</text>
+<rect x="294" y="234" width="188" height="54" rx="7" fill="#FFFFFF" stroke="#64748B" stroke-width="1.3" filter="url(#shade)"/>
+<text x="388" y="258" text-anchor="middle" font-size="14" font-weight="700" fill="#1E293B">MySQL 8.0</text>
+<text x="388" y="277" text-anchor="middle" font-size="13" font-weight="400" fill="#475569">500 行冷热归档</text>
+<rect x="498" y="234" width="222" height="54" rx="7" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.3" filter="url(#shade)"/>
+<text x="609" y="258" text-anchor="middle" font-size="14" font-weight="700" fill="#DC2626">多源诊断与 LOTO 联锁</text>
+<text x="609" y="277" text-anchor="middle" font-size="13" font-weight="400" fill="#475569">规则判定  /  虚拟急停</text>
+<rect x="736" y="234" width="210" height="54" rx="7" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.3" filter="url(#shade)"/>
+<text x="841" y="258" text-anchor="middle" font-size="14" font-weight="700" fill="#1E293B">内嵌 Aedes MQTT</text>
+<text x="841" y="277" text-anchor="middle" font-size="13" font-weight="400" fill="#475569">设备认证  /  主题 ACL</text>
+<rect x="76" y="331" width="262" height="60" rx="7" fill="#FFFFFF" stroke="#64748B" stroke-width="1.3" filter="url(#shade)"/>
+<text x="207" y="358" text-anchor="middle" font-size="14" font-weight="700" fill="#1E293B">实机  ·  Android MEMS</text>
+<text x="207" y="377" text-anchor="middle" font-size="13" font-weight="400" fill="#475569">振动与噪声  /  HTTP 补传</text>
+<rect x="356" y="331" width="335" height="60" rx="7" fill="#FFFFFF" stroke="#D97706" stroke-width="1.3" stroke-dasharray="5,4" filter="url(#shade)"/>
+<text x="523.5" y="358" text-anchor="middle" font-size="14" font-weight="700" fill="#1E293B">5 类实验室数字孪生设施</text>
+<text x="523.5" y="377" text-anchor="middle" font-size="13" font-weight="400" fill="#475569">主电闸  ·  照明  ·  空调  ·  排风  ·  除湿</text>
+<rect x="709" y="331" width="237" height="60" rx="7" fill="#FFFFFF" stroke="#64748B" stroke-width="1.3" filter="url(#shade)"/>
+<text x="827.5" y="358" text-anchor="middle" font-size="14" font-weight="700" fill="#1E293B">实机  ·  Hi3861 环境盒</text>
+<text x="827.5" y="377" text-anchor="middle" font-size="13" font-weight="400" fill="#475569">温湿度与烟雾  /  本地声警</text>
+<path d="M240 106V143" fill="none" stroke="#2563EB" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#m2563EB)"/>
+<path d="M573 106V143" fill="none" stroke="#2563EB" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#m2563EB)"/>
+<path d="M168 194V233" fill="none" stroke="#2563EB" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#m2563EB)"/>
+<path d="M842 194V233" fill="none" stroke="#2563EB" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#m2563EB)"/>
+<path d="M609 288V330" fill="none" stroke="#2563EB" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#m2563EB)"/>
+<path d="M817 288V330" fill="none" stroke="#2563EB" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#m2563EB)"/>
+<path d="M173 331V289" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#m64748B)" stroke-dasharray="5,4"/>
+<path d="M865 331V289" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#m64748B)" stroke-dasharray="5,4"/>
+<path d="M18 416H962" fill="none" stroke="#CBD5E1" stroke-width="1.6" stroke-linejoin="round"/>
+<text x="44" y="443" text-anchor="middle" font-size="14" font-weight="700" fill="#1E293B">图例</text>
+<rect x="92" y="430" width="29" height="15" rx="4" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.3"/>
+<text x="131" y="443" text-anchor="start" font-size="13" font-weight="400" fill="#1E293B">业务模块</text>
+<rect x="234" y="430" width="29" height="15" rx="4" fill="#FFFFFF" stroke="#64748B" stroke-width="1.3"/>
+<text x="273" y="443" text-anchor="start" font-size="13" font-weight="400" fill="#1E293B">设备或支撑模块</text>
+<rect x="409" y="430" width="29" height="15" rx="4" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.3"/>
+<text x="448" y="443" text-anchor="start" font-size="13" font-weight="400" fill="#1E293B">安全联锁</text>
+<rect x="553" y="430" width="29" height="15" rx="4" fill="#FFFFFF" stroke="#D97706" stroke-width="1.3" stroke-dasharray="5,4"/>
+<text x="592" y="443" text-anchor="start" font-size="13" font-weight="400" fill="#1E293B">数字孪生</text>
+<path d="M709 438H746" fill="none" stroke="#2563EB" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#m2563EB)"/>
+<text x="756" y="443" text-anchor="start" font-size="13" font-weight="400" fill="#1E293B">主流程</text>
+<path d="M841 438H878" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#m64748B)" stroke-dasharray="5,4"/>
+<text x="889" y="443" text-anchor="start" font-size="13" font-weight="400" fill="#1E293B">反馈</text>
+</svg>

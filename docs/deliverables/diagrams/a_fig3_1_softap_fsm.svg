@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="960" height="440" font-family="'Microsoft YaHei','SimHei',sans-serif" fill="#0F172A" text-anchor="middle">
+<title>图 3-1  SoftAP 网页配网、KVStore 原子提交与 30 s 防变砖回退流程</title>
+<rect width="960" height="440" fill="#FFFFFF"/>
+<defs>
+<marker id="m0" markerWidth="6" markerHeight="6" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#1D4ED8"/></marker>
+<marker id="m1" markerWidth="6" markerHeight="6" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#475569"/></marker>
+<marker id="m2" markerWidth="6" markerHeight="6" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#DC2626"/></marker>
+</defs>
+<text x="480" y="28" font-size="16" font-weight="700">图 3-1  SoftAP 网页配网、KVStore 原子提交与 30 s 防变砖回退流程</text>
+<rect x="14" y="45" width="932" height="147" rx="8" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
+<rect x="14" y="208" width="932" height="176" rx="8" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="105" y="69" font-size="14" font-weight="700">01   启动与入网</text>
+<text x="480" y="232" font-size="14" font-weight="700">02   配网与标志位提交（逻辑原子性）</text>
+<rect x="36" y="82" width="176" height="65" rx="8" fill="#F1F5F9" stroke="#475569" stroke-width="1.5"/>
+<text x="124.0" y="109.5" font-size="14" font-weight="700">读取 KVStore</text>
+<text x="124.0" y="129.5" font-size="13" font-weight="400">网络线程等待 3.5 s</text>
+<rect x="280" y="82" width="174" height="65" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+<text x="367.0" y="109.5" font-size="14" font-weight="700">STA 连接</text>
+<text x="367.0" y="129.5" font-size="13" font-weight="400">关联并获取 IPv4</text>
+<rect x="516" y="82" width="172" height="65" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+<text x="602.0" y="109.5" font-size="14" font-weight="700">MQTT 会话</text>
+<text x="602.0" y="129.5" font-size="13" font-weight="400">失败后重试</text>
+<rect x="751" y="82" width="171" height="65" rx="8" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
+<text x="836.5" y="109.5" font-size="14" font-weight="700">USER 长按 3 s</text>
+<text x="836.5" y="129.5" font-size="13" font-weight="400">强制请求配网</text>
+<path d="M212 114H280" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#m1)"/>
+<path d="M454 114H516" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#m1)"/>
+<text x="246" y="104" font-size="13" font-weight="400">有配置</text>
+<text x="485" y="104" font-size="13" font-weight="400">获址</text>
+<rect x="36" y="251" width="181" height="77" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+<text x="126.5" y="274.5" font-size="14" font-weight="700">SoftAP 网页</text>
+<text x="126.5" y="294.5" font-size="13" font-weight="400">192.168.5.1</text>
+<text x="126.5" y="314.5" font-size="13" font-weight="400">提交 6 个字段</text>
+<rect x="274" y="251" width="173" height="77" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+<text x="360.5" y="274.5" font-size="14" font-weight="700">表单校验</text>
+<text x="360.5" y="294.5" font-size="13" font-weight="400">字段 · 格式 · 长度</text>
+<text x="360.5" y="314.5" font-size="13" font-weight="400">失败留在网页</text>
+<rect x="504" y="251" width="200" height="77" rx="8" fill="#F1F5F9" stroke="#475569" stroke-width="1.5"/>
+<text x="604.0" y="274.5" font-size="14" font-weight="700">KVStore 提交</text>
+<text x="604.0" y="294.5" font-size="13" font-weight="400">sl_valid=0 → 写字段</text>
+<text x="604.0" y="314.5" font-size="13" font-weight="400">全部成功 → sl_valid=1</text>
+<rect x="767" y="251" width="155" height="77" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+<text x="844.5" y="274.5" font-size="14" font-weight="700">保存成功</text>
+<text x="844.5" y="294.5" font-size="13" font-weight="400">响应后延时 1 s</text>
+<text x="844.5" y="314.5" font-size="13" font-weight="400">重启再读配置</text>
+<path d="M81 147V251" fill="none" stroke="#DC2626" stroke-width="1.8" marker-end="url(#m2)"/>
+<text x="134" y="180" font-size="13" font-weight="400">无有效配置</text>
+<path d="M367 147V174H181V251" fill="none" stroke="#DC2626" stroke-width="1.8" marker-end="url(#m2)"/>
+<text x="278" y="165" font-size="13" font-weight="400">30 s 未获址</text>
+<path d="M836 147V200H225V239H202V251" fill="none" stroke="#DC2626" stroke-width="1.8" marker-end="url(#m2)"/>
+<path d="M217 289H274" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#m1)"/>
+<path d="M447 289H504" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#m1)"/>
+<path d="M704 289H767" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#m1)"/>
+<path d="M604 328V363H126V328" fill="none" stroke="#DC2626" stroke-width="1.8" marker-end="url(#m2)"/>
+<text x="366" y="354" font-size="13" font-weight="400">写入失败 · HTTP 400 · 保持配网模式</text>
+<text x="48" y="418" font-size="14" font-weight="700">图例</text>
+<rect x="95" y="402" width="25" height="20" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+<text x="183" y="417" font-size="13" font-weight="400">网络流程</text>
+<rect x="263" y="402" width="25" height="20" rx="8" fill="#F1F5F9" stroke="#475569" stroke-width="1.5"/>
+<text x="351" y="417" font-size="13" font-weight="400">持久化操作</text>
+<rect x="431" y="402" width="25" height="20" rx="8" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
+<text x="519" y="417" font-size="13" font-weight="400">人工干预</text>
+<path d="M599 412h30" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#m1)"/>
+<text x="687" y="417" font-size="13" font-weight="400">正常转移</text>
+<path d="M767 412h30" fill="none" stroke="#DC2626" stroke-width="1.8" marker-end="url(#m2)"/>
+<text x="855" y="417" font-size="13" font-weight="400">配网回退</text>
+</svg>

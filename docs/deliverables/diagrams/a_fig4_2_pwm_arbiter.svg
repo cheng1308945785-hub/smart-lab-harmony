@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="960" height="440" font-family="'Microsoft YaHei','SimHei',sans-serif" fill="#0F172A" text-anchor="middle">
+<title>图 4-2  40 MHz PWM0 非阻塞 15 曲引擎与 LOCAL_ALARM_ACTIVE 安全仲裁架构</title>
+<rect width="960" height="440" fill="#FFFFFF"/>
+<defs>
+<marker id="m0" markerWidth="6" markerHeight="6" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#1D4ED8"/></marker>
+<marker id="m1" markerWidth="6" markerHeight="6" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#475569"/></marker>
+<marker id="m2" markerWidth="6" markerHeight="6" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#DC2626"/></marker>
+</defs>
+<text x="480" y="28" font-size="16" font-weight="700">图 4-2  40 MHz PWM0 非阻塞 15 曲引擎与 LOCAL_ALARM_ACTIVE 安全仲裁架构</text>
+<rect x="14" y="46" width="237" height="339" rx="8" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="132.5" y="75" font-size="16" font-weight="700">01   事件输入</text>
+<rect x="273" y="46" width="362" height="339" rx="8" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="454.0" y="75" font-size="16" font-weight="700">02   输出仲裁</text>
+<rect x="657" y="46" width="289" height="339" rx="8" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="801.5" y="75" font-size="16" font-weight="700">03   步进与驱动</text>
+<rect x="31" y="92" width="203" height="72" rx="8" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
+<text x="132.5" y="123.0" font-size="14" font-weight="700">本地烟雾状态</text>
+<text x="132.5" y="143.0" font-size="13" font-weight="400">报警或恢复确认中</text>
+<rect x="291" y="92" width="326" height="72" rx="8" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
+<text x="454.0" y="123.0" font-size="14" font-weight="700">P0   本地火警锁定 · 拒绝静音</text>
+<text x="454.0" y="143.0" font-size="13" font-weight="400">LOCAL_ALARM_ACTIVE</text>
+<path d="M234 128H291" fill="none" stroke="#DC2626" stroke-width="1.8" marker-end="url(#m2)"/>
+<rect x="31" y="191" width="203" height="72" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+<text x="132.5" y="222.0" font-size="14" font-weight="700">系统事件</text>
+<text x="132.5" y="242.0" font-size="13" font-weight="400">连接成功 · 报警解除</text>
+<rect x="291" y="191" width="326" height="72" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+<text x="454.0" y="222.0" font-size="14" font-weight="700">P1   系统提示音 · 空闲时</text>
+<text x="454.0" y="242.0" font-size="13" font-weight="400">boot_ok / resolved</text>
+<path d="M234 227H291" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#m1)"/>
+<rect x="31" y="290" width="203" height="72" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+<text x="132.5" y="321.0" font-size="14" font-weight="700">人工控制</text>
+<text x="132.5" y="341.0" font-size="13" font-weight="400">MQTT 蜂鸣器命令</text>
+<rect x="291" y="290" width="326" height="72" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+<text x="454.0" y="321.0" font-size="14" font-weight="700">P2   人工点播 · 15 曲</text>
+<text x="454.0" y="341.0" font-size="13" font-weight="400">手动请求有效时优先恢复</text>
+<path d="M234 326H291" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#m1)"/>
+<rect x="676" y="92" width="251" height="72" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+<text x="801.5" y="123.0" font-size="14" font-weight="700">20 ms 循环休眠</text>
+<text x="801.5" y="143.0" font-size="13" font-weight="400">非阻塞步进 · 到期换音</text>
+<rect x="676" y="191" width="251" height="72" rx="8" fill="#F1F5F9" stroke="#475569" stroke-width="1.5"/>
+<text x="801.5" y="222.0" font-size="14" font-weight="700">40 MHz / PWM0</text>
+<text x="801.5" y="242.0" font-size="13" font-weight="400">freq_div = 40e6 / f</text>
+<rect x="676" y="290" width="251" height="72" rx="8" fill="#F1F5F9" stroke="#475569" stroke-width="1.5"/>
+<text x="801.5" y="321.0" font-size="14" font-weight="700">GPIO9 无源蜂鸣器</text>
+<text x="801.5" y="341.0" font-size="13" font-weight="400">620~8000 Hz</text>
+<path d="M617 128H676" fill="none" stroke="#DC2626" stroke-width="1.8" marker-end="url(#m2)"/>
+<path d="M617 227H644V145H676" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#m1)"/>
+<path d="M617 326H651V154H676" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#m1)"/>
+<path d="M801 164V191" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#m1)"/>
+<path d="M801 263V290" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#m1)"/>
+<text x="48" y="418" font-size="14" font-weight="700">图例</text>
+<rect x="95" y="402" width="25" height="20" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+<text x="183" y="417" font-size="13" font-weight="400">提示与点播</text>
+<rect x="263" y="402" width="25" height="20" rx="8" fill="#F1F5F9" stroke="#475569" stroke-width="1.5"/>
+<text x="351" y="417" font-size="13" font-weight="400">硬件驱动</text>
+<rect x="431" y="402" width="25" height="20" rx="8" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
+<text x="519" y="417" font-size="13" font-weight="400">报警强制</text>
+<path d="M599 412h30" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#m1)"/>
+<text x="687" y="417" font-size="13" font-weight="400">条件调用</text>
+<path d="M767 412h30" fill="none" stroke="#DC2626" stroke-width="1.8" marker-end="url(#m2)"/>
+<text x="855" y="417" font-size="13" font-weight="400">抢占输出</text>
+</svg>

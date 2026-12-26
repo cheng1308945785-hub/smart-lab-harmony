@@ -158,7 +158,7 @@ async function hasLiveSmokeHazard(c: mysql.PoolConnection, instrumentId: number,
           SELECT t.\`value\` FROM telemetry t
            WHERE t.device_id=d.device_id AND t.sensor_key='smoke'
              AND t.received_at>=DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 60 SECOND)
-             AND t.sampled_at>=DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 90 SECOND)
+             AND COALESCE(t.sampled_at, t.received_at)>=DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 90 SECOND)
              AND t.quality NOT IN ('invalid','warming','warming_up')
            ORDER BY t.received_at DESC, t.sample_id DESC LIMIT 1
         ) LIMIT 1`, [instrumentId]);
@@ -315,7 +315,7 @@ export async function evaluateInstrumentAutomation(deviceId: string, traceId: st
       const [readings] = await c.execute<mysql.RowDataPacket[]>(
         `SELECT t.device_id,t.sensor_key,t.\`value\`,d.node_kind FROM telemetry t JOIN devices d ON d.device_id=t.device_id
           WHERE d.instrument_id=? AND t.received_at>=DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 60 SECOND)
-          AND t.sampled_at>=DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 90 SECOND)
+          AND COALESCE(t.sampled_at, t.received_at)>=DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 90 SECOND)
           AND t.quality NOT IN ('invalid','warming','warming_up') ORDER BY t.received_at DESC,t.sample_id DESC`, [instrumentId]);
       if (!readings.length) return false;
       const [thresholds] = await c.execute<mysql.RowDataPacket[]>(

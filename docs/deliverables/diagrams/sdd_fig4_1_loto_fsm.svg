@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 460" width="980" height="460" font-family="'Microsoft YaHei','PingFang SC',sans-serif" role="img" aria-labelledby="title">
+<title id="title">图 4-1 v2.6 多源故障诊断优先级与虚拟急停 LOTO 联锁状态机</title><defs><filter id="shade" x="-10%" y="-15%" width="120%" height="135%"><feDropShadow dx="0" dy="2" stdDeviation="1.4" flood-color="#1E293B" flood-opacity=".09"/></filter>
+<marker id="m2563EB" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L6 3.5L0 7Z" fill="#2563EB"/></marker>
+<marker id="m64748B" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L6 3.5L0 7Z" fill="#64748B"/></marker>
+<marker id="mDC2626" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L6 3.5L0 7Z" fill="#DC2626"/></marker>
+<marker id="mD97706" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L6 3.5L0 7Z" fill="#D97706"/></marker>
+</defs>
+<rect x="0" y="0" width="980" height="460" rx="0" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="1.3"/>
+<rect x="18" y="13" width="5" height="20" rx="2" fill="#2563EB" stroke="#2563EB" stroke-width="1.3"/>
+<text x="34" y="29" text-anchor="start" font-size="16" font-weight="700" fill="#1E293B">图 4-1 v2.6 多源故障诊断优先级与虚拟急停 LOTO 联锁状态机</text>
+<text x="956" y="29" text-anchor="end" font-size="13" font-weight="700" fill="#64748B">SLH   /   v2.6</text>
+<rect x="16" y="47" width="456" height="357" rx="9" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3"/>
+<rect x="23" y="54" width="36" height="343" rx="8" fill="#0A59F7" stroke="#0A59F7" stroke-width="1.3"/>
+<text x="41" y="213.5" text-anchor="middle" font-size="13" font-weight="700" fill="#FFFFFF">诊断</text>
+<text x="41" y="230.5" text-anchor="middle" font-size="13" font-weight="700" fill="#FFFFFF">优先</text>
+<text x="41" y="247.5" text-anchor="middle" font-size="13" font-weight="700" fill="#FFFFFF">顺序</text>
+<rect x="486" y="47" width="478" height="357" rx="9" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3"/>
+<rect x="493" y="54" width="36" height="343" rx="8" fill="#1E293B" stroke="#1E293B" stroke-width="1.3"/>
+<text x="511" y="213.5" text-anchor="middle" font-size="13" font-weight="700" fill="#FFFFFF">虚拟</text>
+<text x="511" y="230.5" text-anchor="middle" font-size="13" font-weight="700" fill="#FFFFFF">急停</text>
+<text x="511" y="247.5" text-anchor="middle" font-size="13" font-weight="700" fill="#FFFFFF">联锁</text>
+<rect x="78" y="62" width="376" height="56" rx="7" fill="#FFFFFF" stroke="#64748B" stroke-width="1.3" filter="url(#shade)"/>
+<text x="266" y="87" text-anchor="middle" font-size="14" font-weight="700" fill="#1E293B">双源遥测  ·  按节点与测点取最新有效值</text>
+<text x="266" y="106" text-anchor="middle" font-size="13" font-weight="400" fill="#475569">接收近 60 s  /  采样近 90 s  /  排除预热与无效</text>
+<rect x="78" y="145" width="376" height="50" rx="7" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.3" filter="url(#shade)"/>
+<text x="266" y="167" text-anchor="middle" font-size="14" font-weight="700" fill="#DC2626">P0  ·  火情</text>
+<text x="266" y="186" text-anchor="middle" font-size="13" font-weight="400" fill="#475569">烟雾超上限  /  不受普通联动开关限制</text>
+<rect x="78" y="225" width="376" height="54" rx="7" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.3" filter="url(#shade)"/>
+<text x="266" y="249" text-anchor="middle" font-size="14" font-weight="700" fill="#1E293B">P1  ·  首个匹配生效</text>
+<text x="266" y="268" text-anchor="middle" font-size="13" font-weight="400" fill="#475569">碰撞 → 机械异常 → 过载摩擦 → 夜间扰动</text>
+<rect x="78" y="309" width="376" height="50" rx="7" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.3" filter="url(#shade)"/>
+<text x="266" y="331" text-anchor="middle" font-size="14" font-weight="700" fill="#1E293B">P2  ·  环境板自动模式</text>
+<text x="266" y="350" text-anchor="middle" font-size="13" font-weight="400" fill="#475569">高温 → 高湿</text>
+<path d="M266 118V144" fill="none" stroke="#2563EB" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#m2563EB)"/>
+<path d="M266 195V224" fill="none" stroke="#2563EB" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#m2563EB)"/>
+<path d="M266 279V308" fill="none" stroke="#2563EB" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#m2563EB)"/>
+<text x="324" y="215" text-anchor="middle" font-size="13" font-weight="400" fill="#64748B">未命中</text>
+<text x="324" y="299" text-anchor="middle" font-size="13" font-weight="400" fill="#64748B">未命中</text>
+<text x="265" y="387" text-anchor="middle" font-size="13" font-weight="700" fill="#DC2626">缺采样时间时自动回退接收时间 (COALESCE)</text>
+<rect x="545" y="59" width="403" height="330" rx="10" fill="none" stroke="#D97706" stroke-width="1.3" stroke-dasharray="5,4"/>
+<rect x="562" y="73" width="303" height="40" rx="7" fill="#FFFFFF" stroke="#D97706" stroke-width="1.3" stroke-dasharray="5,4" filter="url(#shade)"/>
+<text x="713.5" y="98" text-anchor="middle" font-size="14" font-weight="700" fill="#1E293B">正常供电  ·  虚拟主电闸合闸</text>
+<rect x="562" y="140" width="303" height="56" rx="7" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.3" filter="url(#shade)"/>
+<text x="713.5" y="165" text-anchor="middle" font-size="14" font-weight="700" fill="#DC2626">P0 抢占冲突指令</text>
+<text x="713.5" y="184" text-anchor="middle" font-size="13" font-weight="400" fill="#475569">虚拟断闸并锁止  /  启动虚拟排风</text>
+<path d="M713 113V139" fill="none" stroke="#DC2626" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#mDC2626)"/>
+<text x="761" y="132" text-anchor="middle" font-size="13" font-weight="400" fill="#DC2626">火情</text>
+<rect x="562" y="218" width="303" height="45" rx="7" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.3" filter="url(#shade)"/>
+<text x="713.5" y="237.5" text-anchor="middle" font-size="14" font-weight="700" fill="#DC2626">强行合闸  ·  409 拦截</text>
+<text x="713.5" y="256.5" text-anchor="middle" font-size="13" font-weight="400" fill="#475569">SAFETY_INTERLOCK_ACTIVE</text>
+<path d="M635 196V217" fill="none" stroke="#DC2626" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#mDC2626)"/>
+<path d="M810 218V197" fill="none" stroke="#DC2626" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#mDC2626)" stroke-dasharray="5,4"/>
+<path d="M562 170H554V303H561" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#m64748B)"/>
+<rect x="562" y="282" width="303" height="44" rx="7" fill="#FFFFFF" stroke="#D97706" stroke-width="1.3" stroke-dasharray="5,4" filter="url(#shade)"/>
+<text x="713.5" y="301" text-anchor="middle" font-size="14" font-weight="700" fill="#1E293B">通过烟雾检查后复位</text>
+<text x="713.5" y="320" text-anchor="middle" font-size="13" font-weight="400" fill="#475569">解除锁止  /  电闸仍断开</text>
+<rect x="562" y="343" width="303" height="34" rx="7" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.3" filter="url(#shade)"/>
+<text x="713.5" y="365" text-anchor="middle" font-size="14" font-weight="700" fill="#1E293B">人工复查  ·  再次校验并合闸</text>
+<path d="M713 326V342" fill="none" stroke="#2563EB" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#m2563EB)"/>
+<path d="M865 360H911V93H866" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#m64748B)" stroke-dasharray="5,4"/>
+<path d="M18 416H962" fill="none" stroke="#CBD5E1" stroke-width="1.6" stroke-linejoin="round"/>
+<text x="44" y="443" text-anchor="middle" font-size="14" font-weight="700" fill="#1E293B">图例</text>
+<rect x="92" y="430" width="29" height="15" rx="4" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.3"/>
+<text x="131" y="443" text-anchor="start" font-size="13" font-weight="400" fill="#1E293B">业务模块</text>
+<rect x="234" y="430" width="29" height="15" rx="4" fill="#FFFFFF" stroke="#64748B" stroke-width="1.3"/>
+<text x="273" y="443" text-anchor="start" font-size="13" font-weight="400" fill="#1E293B">设备或支撑模块</text>
+<rect x="409" y="430" width="29" height="15" rx="4" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.3"/>
+<text x="448" y="443" text-anchor="start" font-size="13" font-weight="400" fill="#1E293B">安全联锁</text>
+<rect x="553" y="430" width="29" height="15" rx="4" fill="#FFFFFF" stroke="#D97706" stroke-width="1.3" stroke-dasharray="5,4"/>
+<text x="592" y="443" text-anchor="start" font-size="13" font-weight="400" fill="#1E293B">数字孪生</text>
+<path d="M709 438H746" fill="none" stroke="#2563EB" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#m2563EB)"/>
+<text x="756" y="443" text-anchor="start" font-size="13" font-weight="400" fill="#1E293B">主流程</text>
+<path d="M841 438H878" fill="none" stroke="#64748B" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#m64748B)" stroke-dasharray="5,4"/>
+<text x="889" y="443" text-anchor="start" font-size="13" font-weight="400" fill="#1E293B">反馈</text>
+</svg>

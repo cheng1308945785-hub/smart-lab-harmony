@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="960" height="440" font-family="'Microsoft YaHei','SimHei',sans-serif" fill="#0F172A" text-anchor="middle">
+<title>图 2-1  Hi3861 双线程 RTOS 架构与共享互斥锁边界</title>
+<rect width="960" height="440" fill="#FFFFFF"/>
+<defs>
+<marker id="m0" markerWidth="6" markerHeight="6" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#1D4ED8"/></marker>
+<marker id="m1" markerWidth="6" markerHeight="6" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#475569"/></marker>
+<marker id="m2" markerWidth="6" markerHeight="6" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#DC2626"/></marker>
+</defs>
+<text x="480" y="28" font-size="16" font-weight="700">图 2-1  Hi3861 双线程 RTOS 架构与共享互斥锁边界</text>
+<rect x="14" y="45" width="932" height="100" rx="8" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="108" y="77" font-size="16" font-weight="700">业务与通信</text>
+<text x="108" y="99" font-size="14" font-weight="700">Normal</text>
+<text x="108" y="120" font-size="13" font-weight="400">16384 B · 16 KiB</text>
+<rect x="14" y="165" width="932" height="100" rx="8" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="108" y="197" font-size="16" font-weight="700">共享同步层</text>
+<text x="108" y="219" font-size="14" font-weight="700">g_sl.mutex</text>
+<text x="108" y="240" font-size="13" font-weight="400">互斥访问</text>
+<rect x="14" y="285" width="932" height="100" rx="8" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="108" y="317" font-size="16" font-weight="700">实时硬件</text>
+<text x="108" y="339" font-size="14" font-weight="700">AboveNormal</text>
+<text x="108" y="360" font-size="13" font-weight="400">6144 B · 6 KiB</text>
+<rect x="204" y="61" width="194" height="68" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+<text x="301.0" y="90.0" font-size="14" font-weight="700">SoftAP / Wi-Fi</text>
+<text x="301.0" y="110.0" font-size="13" font-weight="400">网页配网 · STA 入网</text>
+<rect x="444" y="61" width="214" height="68" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+<text x="551.0" y="90.0" font-size="14" font-weight="700">MQTT 上行</text>
+<text x="551.0" y="110.0" font-size="13" font-weight="400">周期遥测与变化上报</text>
+<rect x="704" y="61" width="216" height="68" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+<text x="812.0" y="90.0" font-size="14" font-weight="700">MQTT 下行</text>
+<text x="812.0" y="110.0" font-size="13" font-weight="400">指令 · 阈值 · 模式</text>
+<rect x="204" y="181" width="194" height="68" rx="8" fill="#F1F5F9" stroke="#475569" stroke-width="1.5"/>
+<text x="301.0" y="210.0" font-size="14" font-weight="700">互斥锁边界</text>
+<text x="301.0" y="230.0" font-size="13" font-weight="400">网络收发在锁外</text>
+<rect x="444" y="181" width="214" height="68" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+<text x="551.0" y="210.0" font-size="14" font-weight="700">遥测快照</text>
+<text x="551.0" y="230.0" font-size="13" font-weight="400">读数 · 质量 · 序号</text>
+<rect x="704" y="181" width="216" height="68" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+<text x="812.0" y="210.0" font-size="14" font-weight="700">指令处理</text>
+<text x="812.0" y="230.0" font-size="13" font-weight="400">锁内直调 · 无指令队列</text>
+<rect x="204" y="301" width="194" height="68" rx="8" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
+<text x="301.0" y="330.0" font-size="14" font-weight="700">10 s WDT</text>
+<text x="301.0" y="350.0" font-size="13" font-weight="400">循环喂狗 · 休眠 20 ms</text>
+<rect x="444" y="301" width="214" height="68" rx="8" fill="#F1F5F9" stroke="#475569" stroke-width="1.5"/>
+<text x="551.0" y="330.0" font-size="14" font-weight="700">AHT20 / MQ-2</text>
+<text x="551.0" y="350.0" font-size="13" font-weight="400">每 1 s 采样 · 本地判警</text>
+<rect x="704" y="301" width="216" height="68" rx="8" fill="#F1F5F9" stroke="#475569" stroke-width="1.5"/>
+<text x="812.0" y="330.0" font-size="14" font-weight="700">PWM0 / OLED</text>
+<text x="812.0" y="350.0" font-size="13" font-weight="400">旋律步进 · 屏幕刷新</text>
+<path d="M398 95H444" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#m1)"/>
+<path d="M551 181V129" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#m1)"/>
+<path d="M551 301V249" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#m1)"/>
+<path d="M812 129V181" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#m1)"/>
+<path d="M812 249V301" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#m1)"/>
+<path d="M398 335H444" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#m1)"/>
+<path d="M658 335H704" fill="none" stroke="#DC2626" stroke-width="1.8" marker-end="url(#m2)"/>
+<text x="48" y="418" font-size="14" font-weight="700">图例</text>
+<rect x="95" y="402" width="25" height="20" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+<text x="183" y="417" font-size="13" font-weight="400">业务与数据</text>
+<rect x="263" y="402" width="25" height="20" rx="8" fill="#F1F5F9" stroke="#475569" stroke-width="1.5"/>
+<text x="351" y="417" font-size="13" font-weight="400">资源与驱动</text>
+<rect x="431" y="402" width="25" height="20" rx="8" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.5"/>
+<text x="519" y="417" font-size="13" font-weight="400">保护机制</text>
+<path d="M599 412h30" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#m1)"/>
+<text x="687" y="417" font-size="13" font-weight="400">调用或数据流</text>
+<path d="M767 412h30" fill="none" stroke="#DC2626" stroke-width="1.8" marker-end="url(#m2)"/>
+<text x="855" y="417" font-size="13" font-weight="400">本地报警</text>
+</svg>
