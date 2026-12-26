@@ -1,4 +1,4 @@
-# 四端统一接口与通信契约（CONTRACT v2.2）
+# 四端统一接口与通信契约（CONTRACT v2.5）
 
 > **状态**：现行权威契约（与 `backend/src/`、Hi3861 固件、HarmonyOS 26.0.1 App、Android APK 同步）  
 > **适用范围**：南向 Hi3861 环境盒 + 闲置安卓 MEMS 声振节点、中间 Node.js + MySQL 8.0 + 内嵌 Aedes MQTT 后端、北向鸿蒙 / 安卓双端  

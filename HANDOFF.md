@@ -147,10 +147,19 @@
     - 首屏大瘦身：低频配对/解绑收进「⚙ 硬件管理」弹窗，首屏专注**诚实四态健康横幅**（绿/琥珀部分失联或读数陈旧/红告警/灰离线，杜绝假绿灯）、快捷操作栏（`📸 抓拍现场`、`👁 1fps 看护`、`🎙 对讲 / 🗣️ 喊话`、`🚨 应急声光`）、可点击 5 维卡片（点任意卡直达该传感器真实时间戳曲线）与顶部浮动 Toast；
     - 安卓 `MainActivity.java` 新增原生 `SmartLabNative` 桥接：**🔦 后置 LED 闪光灯物理爆闪**（`CameraManager.setTorchMode`）+ **🗣️ 原生中文 `TextToSpeech` 语音广播**；`SensorNodeView.tsx` 修净断网续传队列竞态与重叠上传、新增 COV 突变秒推、告警自动抓拍、60s 自动停 1fps 看护、语音播报自动静音麦克风防啸叫及电池状态胶囊；
     - 双端 `TrendChart` 升级为**真实时间戳比例横轴 + 掉线断档虚线识别**，手机噪音诚实标注「相对声压估算（未标定）」；全局补齐 `?` 圆形解释按钮弹窗。
-- [ ] **下一步接力任务清单**：
-  1. **重启本机后端 & 插线安装最新鸿蒙 `.hap` / 下载最新云端 `SmartLab-Android.apk`**：执行 `stop-all.cmd` → `start-all.cmd` 让线上后端跑起 v2.0 迁移；插上 MatePad 11.5 S 执行 `hdc install -r`；在备用手机实测「主控端生成 6 位配对码 → 备用手机输入一键入网 → 同屏看 Hi3861 温湿度 + 手机震动噪音 + 远程声光警示」。
-  2. **验收留证与保底素材**：跑全流程演示路径（含同学新建账号验证跨账号隔离与共享协作）、录制 2 分钟一镜到底实物录像、导出答辩保底 SQL 快照。
-  3. **终局文档收割（70% 成绩大头，全部放最后写）**：4 份工程说明书 + 实习日记 + 5000+ 字个人实习报告 + 答辩 PPT + `v1.0-release` 封板！
+- [x] **★ 旗舰视觉精修、15 首蜂鸣器引擎、告警分流与 v2.5 多源智能诊断/数字孪生合龙（2026-12-26 落地，最新封板）**：
+  - **真板 `lab001` 离线坑根治 & 旗舰粘性 UI 重构**：修复后端拒绝 Hi3861 浮点 `rawValue` 校验并补齐回归测试；双端全面重构为固定粘性顶栏 + 原地可滑动传感器趋势弹窗 + 320vp 电影感实时视口 + 紧凑分区控制矩阵；安卓边缘传感模式升级为 Google Material 3 极简视觉并彻底修复 `.device-pill` 胶囊样式。
+  - **Hi3861 40MHz PWM 15 首无源蜂鸣器引擎（[buzzer_melody.c](hardware/firmware_hi3861/buzzer_melody.c)）**：切 `PWM_CLK_XTAL`（40MHz）+ 20ms 非阻塞步进，内置工业 3 件套（`siren_dual` / `boot_ok` / `resolved` 自动联动）+ 整活/电音/华语热歌共 15 首真实音高曲库（含 CS:GO `c4_bomb` 指数加速倒计时 + LFSR 爆炸扫频）；WSL2 `gcc -Werror` 15/15 严测全绿 + 双板 `.bin` 重编同步至桌面烧录目录（`lab001` MD5 `5242204DD5320DF5C9E6E118C4DBD1F8`）；双端控制页同步上线 4 分类 15 首点歌面板并修复平板 `layoutWeight(1)` 溢出。
+  - **工业级告警分流（方案 A）**：首页红点/红标/桌面卡片仅统计未确认 `open` 告警，点「确认 Ack」立刻清红标并降级为温和琥珀色「已确认 · N 项观察中」，新增 `POST /api/v1/alarms/:alarmId/resolve` 手动解除兜底离线卡死告警。
+  - **v2.5 多源故障诊断 + 5 大实验室数字孪生设施 + 软急停硬联锁 + 定时作息 + 演练剧本（[automationService.ts](backend/src/services/automationService.ts)）**：
+    - 新增第 14 张表 `instrument_automation`（`FOR UPDATE` 行锁串行化），内置 7 条多源跨节点规则（P0 火情烟雾软急停、P1 剧烈碰撞/机械异常/过载过热/夜间安防、P2 高温散热/高湿除湿）+ 60 秒冷却；
+    - 纳管实验室 5 大数字孪生设施（`power_breaker` 主电闸 / `lighting` 照明 / `ac` 精密空调 / `exhaust_fan` 排风机 / `dehumidifier` 除湿机），触发 P0 火情软急停时自动切断并锁止主电闸，强行合闸返回 `409 SAFETY_INTERLOCK_ACTIVE`（并经独立 Codex 盲审在通用指令接口加枚举白名单封死绕过路径）；LOTO 复位先解锁保持断开，人工确认后再合闸；
+    - 新增东八区定时 15 首曲库作息调度、Owner 专属 5 个一键答辩演练剧本、以及 `GET /api/v1/devices/:deviceId/facility-twin` 供备用安卓传感手机大屏实时显示 5 大设施运行灯与软急停警告；
+    - 后端 **15/15 真 MySQL 8.0.45 + 真 TCP MQTT 集成测试全绿**；鸿蒙平板最新 `.hap` 已 `hdc install -r` 实装 MatePad 11.5 S；安卓最新 v2.5 APK 已由 GitHub Actions 编译通过并同步覆盖至桌面 `05_鸿蒙实习_烧录与工具\SmartLab-Android.apk`。
+  - **正式工程文档同步**：已完成并同步至 v2.5 的正式文档包括 [系统设计说明书](docs/系统设计说明书.md)、[数据库设计说明书](docs/数据库设计说明书.md)、[CONTRACT.md](docs/CONTRACT.md)、[architecture.html](docs/architecture.html) 与 [README.md](README.md)。
+- [ ] **下一步终局收尾清单**：
+  1. **实物联调留证**：重启桌面 `02_一键启停服务` 拉起 v2.5 后端、用 HiBurn 烧录桌面最新版 `lab001_env_oled_allinone.bin` 实测 15 首蜂鸣器与一键演练四端联动、录制 2 分钟一镜到底答辩实物视频、导出保底 SQL 快照。
+  2. **终局文档收割（70% 成绩大头）**：补齐需求分析说明书、项目计划表、实习日记、5000+ 字个人实习报告与答辩 PPT → 打 `v1.0-release` 正式封板！
 - **启动本地全栈 & 编译命令备忘**：
   - 一键启停全套（MySQL + 后端/MQTT + SakuraFrp）：`C:\Users\cheng\Tools\smartlab\start-all.cmd`（停：`stop-all.cmd`）
   - 单独启 MySQL：`C:\Users\cheng\Tools\mysql-8.0.45-winx64\start-mysql.cmd`（停：`stop-mysql.cmd`）
