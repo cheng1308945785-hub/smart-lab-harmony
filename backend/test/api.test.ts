@@ -822,7 +822,8 @@ test('v2.5 facility RBAC, E-stop interlock, diagnosis, schedules and device twin
   const seed = async (values: Array<[string, string, number, string?]>, stale = false) => {
     await pool.execute('DELETE FROM telemetry WHERE device_id IN (?,?)', ids);
     for (const [device, sensor, value, quality = 'ok'] of values) {
-      await pool.execute("INSERT INTO telemetry(sample_id,device_id,boot_id,seq,sensor_key,`value`,unit,quality,received_at) VALUES(?,?,'automation',1,?,?,'x',?,?)", [randomUUID(), device, sensor, value, quality, new Date(Date.now() - (stale ? 61_000 : 0))]);
+      const timestamp = new Date(Date.now() - (stale ? 61_000 : 0));
+      await pool.execute("INSERT INTO telemetry(sample_id,device_id,boot_id,seq,sensor_key,`value`,unit,quality,sampled_at,received_at) VALUES(?,?,'automation',1,?,?,'x',?,?,?)", [randomUUID(), device, sensor, value, quality, timestamp, timestamp]);
     }
     await evaluateInstrumentAutomation(hwId, suffix);
   };
@@ -919,8 +920,8 @@ async function safetyRig(kind: 'hi3861' | 'phone' = 'hi3861') {
     command: (actuatorKey: string, desiredState: object) =>
       postJson(device + '/commands', { actuatorKey, desiredState, ttlSec: 120 }),
     pending: () => request(device + '/commands/pending', { headers: { 'x-device-token': token } }),
-    push: (value: number, quality = 'ok', sensorKey = 'smoke') => postJson(device + '/telemetry', {
-      sampleId: randomUUID(), bootId: suffix, seq: ++seq, boardProfile: 'ENV',
+    push: (value: number, quality = 'ok', sensorKey = 'smoke', sampledAt = new Date().toISOString()) => postJson(device + '/telemetry', {
+      sampleId: randomUUID(), bootId: suffix, seq: ++seq, boardProfile: 'ENV', sampledAt,
       readings: [{ sensorKey, value, unit: 'adc', quality }]
     }, token)
   };
@@ -932,6 +933,39 @@ function assertBlocked(response: Awaited<ReturnType<typeof request>>, code = 'SA
 }
 
 const commandDetail = async (id: string) => (await request('/api/v1/commands/' + id, { headers: headers() })).body.data;
+
+const hazards = [
+  ['hi3861', 'smoke', 900, 'FIRE_SMOKE_HAZARD'],
+  ['phone', 'vib', 8, 'IMPACT_COLLISION']
+] as const;
+
+test('offline replay stores hazardous readings without live diagnosis, E-stop or breaker lock', async () => {
+  const { evaluateInstrumentAutomation } = await import('../src/services/automationService.js');
+  const sampledAt = new Date(Date.now() - 15 * 60_000).toISOString();
+  for (const [kind, sensor, value] of hazards) {
+    const rig = await safetyRig(kind);
+    assert.equal((await rig.push(value, 'ok', sensor, sampledAt)).status, 201);
+    const [rows] = await pool.execute<mysql.RowDataPacket[]>(
+      'SELECT sampled_at, `value` FROM telemetry WHERE device_id=? AND sensor_key=?', [rig.id, sensor]);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].sampled_at.toISOString(), sampledAt);
+    assert.equal(Number(rows[0].value), value);
+    await evaluateInstrumentAutomation(rig.id, suffix);
+    const { automation } = await rig.detail();
+    assert.equal(automation.activeDiagnosis, null);
+    assert.equal(automation.virtualEstop, false);
+    if (sensor === 'smoke') assert.equal((await postJson(rig.path + '/facilities/power_breaker', { on: true })).status, 200);
+  }
+});
+
+test('fresh smoke triggers fire and E-stop while fresh vibration triggers impact alone', async () => {
+  for (const [kind, sensor, value, code] of hazards) {
+    const rig = await safetyRig(kind);
+    assert.equal((await rig.push(value, 'ok', sensor)).status, 201);
+    await waitFor(async () => (await rig.detail()).automation.activeDiagnosis?.code === code);
+    assert.equal((await rig.detail()).automation.virtualEstop, sensor === 'smoke');
+  }
+});
 
 test('one live smoke reading blocks reset and breaker before three-sample debounce', async () => {
   const rig = await safetyRig();
@@ -1018,7 +1052,7 @@ test('device-token facility control toggles lighting and respects both E-stop an
   assertBlocked(await control('power_breaker', true));
   assert.equal((await rig.simulate('clear_demo')).status, 200);
   // Exercise the interval between ingestion commit and asynchronous E-stop evaluation.
-  await pool.execute("INSERT INTO telemetry(sample_id,device_id,boot_id,seq,sensor_key,`value`,unit,quality,received_at) VALUES(?,?,'edge',1,'smoke',901,'adc','ok',UTC_TIMESTAMP(3))", [randomUUID(), rig.id]);
+  await pool.execute("INSERT INTO telemetry(sample_id,device_id,boot_id,seq,sensor_key,`value`,unit,quality,sampled_at,received_at) VALUES(?,?,'edge',1,'smoke',901,'adc','ok',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))", [randomUUID(), rig.id]);
   assert.equal((await rig.detail()).automation.virtualEstop, false);
   assertBlocked(await control('power_breaker', true));
   assertBlocked(await postJson(rig.path + '/facilities/power_breaker', { on: true }));

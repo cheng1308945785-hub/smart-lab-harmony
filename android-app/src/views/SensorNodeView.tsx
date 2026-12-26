@@ -97,7 +97,8 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
   const [queueCount, setQueueCount] = useState(() => getOfflineQueue().length);
   const [flushing, setFlushing] = useState(false);
   const [flushNotice, setFlushNotice] = useState('');
-  const [motionSeen, setMotionSeen] = useState(false);
+  const [demoImpact, setDemoImpact] = useState<'active' | 'notice' | null>(null);
+  const impactTimer = useRef<number>();
   const [micStatus, setMicStatus] = useState<'ready' | 'prompt' | 'denied'>('prompt');
   const [vib, setVib] = useState(0);
   const [vibPeak, setVibPeak] = useState(0);
@@ -700,7 +701,6 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
 
   const onMotion = useCallback(
     (event: DeviceMotionEvent) => {
-      setMotionSeen(true);
       const raw = event.acceleration;
       let x = raw?.x ?? 0;
       let y = raw?.y ?? 0;
@@ -820,6 +820,8 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
   }, [config.deviceId, config.deviceToken, pollFacilityTwin]);
 
   const stop = useCallback(() => {
+    window.clearTimeout(impactTimer.current);
+    setDemoImpact(null);
     sessionGenRef.current++;
     runningRef.current = false;
     setPairBusy(false);
@@ -942,15 +944,15 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
 
   const simulateImpact = () => {
     const value = 5.8;
-    vibRef.current = value;
+    window.clearTimeout(impactTimer.current);
+    setDemoImpact('active');
+    impactTimer.current = window.setTimeout(() => {
+      setDemoImpact('notice');
+      impactTimer.current = window.setTimeout(() => setDemoImpact(null), 3550);
+    }, 450);
     vibPeakRef.current = Math.max(vibPeakRef.current, value);
-    setVib(value);
     setVibPeak(vibPeakRef.current);
     triggerAnomalyActions(value, noiseRef.current);
-    window.setTimeout(() => {
-      vibRef.current = 0.25;
-      setVib(0.25);
-    }, 450);
   };
 
   const saveConfig = () => {
@@ -973,9 +975,20 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
   };
 
   const statusText = networkError ? '缓存待续传' : running ? '采集中' : '待启动';
+  const displayedVib = demoImpact === 'active' ? 5.8 : vib;
 
   return (
     <div className="gnode-page">
+      {demoImpact && (
+        <div role="status" style={{
+          position: 'fixed', bottom: 'calc(20px + env(safe-area-inset-bottom))',
+          left: '50%', transform: 'translateX(-50%)', zIndex: 10000, pointerEvents: 'none',
+          width: 'max-content', maxWidth: '90vw', textAlign: 'center', fontSize: 14,
+          background: '#422D0A', color: '#FFEDBB', borderRadius: 18, padding: '10px 16px',
+        }}>
+          已注入演示模拟冲击 · 仅用于答辩演练，非真实机械故障
+        </div>
+      )}
       {strobe && (
         <div
           className="node-strobe"
@@ -1149,20 +1162,22 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
                 </span>
                 <div className="gnode-metric-titles">
                   <span className="gnode-metric-name">仪器震动</span>
-                  <span className="gnode-metric-sub">MEMS 三轴</span>
+                  <span className="gnode-metric-sub">
+                    {demoImpact === 'active' ? <Chip tone="warn">演示注入</Chip> : 'MEMS 三轴'}
+                  </span>
                 </div>
               </div>
               <div className="gnode-metric-val">
-                <span>{vib.toFixed(2)}</span>
+                <span>{displayedVib.toFixed(2)}</span>
                 <small>m/s²</small>
               </div>
               <div className="gnode-bar">
-                <i className="bar-indigo" style={{ width: `${Math.min(100, (vib / 10) * 100)}%` }} />
+                <i className="bar-indigo" style={{ width: `${Math.min(100, (displayedVib / 10) * 100)}%` }} />
               </div>
               <div className="gnode-metric-foot">
                 <span>峰值 {vibPeak.toFixed(2)}</span>
                 <button type="button" className="gnode-mini-action" onClick={simulateImpact}>
-                  {motionSeen ? '模拟冲击' : '测试告警'}
+                  模拟撞击
                 </button>
               </div>
             </article>
