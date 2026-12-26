@@ -548,10 +548,10 @@ export struct DashboardView {
       if (auto.virtualEstop) {
         Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Center }) {
           Column({ space: 4 }) {
-            Row({ space: 8 }) {
-              Chip('边缘软急停锁定', THEME.critical, THEME.criticalTint)
+            Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+              Row() { Chip('边缘软急停锁定', THEME.critical, THEME.criticalTint) }.margin({ right: 8, bottom: 2 })
               Text('仪器主电闸已自动切断并锁定').fontSize(14).fontWeight(FontWeight.Bold).fontColor(THEME.critical)
-            }.alignItems(VerticalAlign.Center)
+            }
             Text(auto.estopReason || '检测到高危火情/烟雾异常，禁止远程强行合闸，请现场排查后再复位')
               .fontSize(12).fontColor(THEME.secondary)
           }.alignItems(HorizontalAlign.Start).margin({ right: 10, bottom: 4 })

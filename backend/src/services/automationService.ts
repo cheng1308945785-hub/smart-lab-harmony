@@ -180,10 +180,21 @@ const stopActions = (): Action[] => [
   { node: 'hi3861', key: 'oled_msg', state: { text: 'LAB SAFE' } },
   { node: 'phone', key: 'oled_msg', state: { text: 'LAB SAFE' } }
 ];
+async function clearInflightStopTargets(c: mysql.PoolConnection, instrumentId: number) {
+  await c.execute(
+    `UPDATE commands cmd JOIN devices d ON d.device_id=cmd.device_id
+        SET cmd.status='expired', cmd.completed_at=?, cmd.result_code='SUPERSEDED', cmd.result_message='Superseded by safety reset'
+      WHERE d.instrument_id=?
+        AND cmd.actuator_key IN ('alarm_strobe','buzzer','oled_msg')
+        AND cmd.status IN ('queued','sent','acknowledged')`,
+    [mysqlNow(), instrumentId]
+  );
+}
 export async function resetVirtualEstop(instrumentId: number, userId: number, traceId: string) {
   await assertInstrumentRole(userId, instrumentId, 'operator');
   const result = await mutate(instrumentId, async (s, c) => {
     if (await hasSmoke(c, instrumentId, false)) interlock('检测到未确认烟雾告警，请先排查并确认/解除烟雾告警后再复位软急停');
+    await clearInflightStopTargets(c, instrumentId);
     s.virtualEstop = false; s.estopReason = null; s.estopAt = null; s.activeDiagnosis = null;
     setFacility(s, 'power_breaker', false, '已解锁·待合闸', 'manual');
   });
@@ -315,6 +326,7 @@ export async function triggerSimulatedScenario(instrumentId: number, scenario: S
     // Demo cleanup must never erase a real diagnosis or re-energize during a smoke alarm.
     if (scenario === 'clear_demo') {
       if (await hasSmoke(c, instrumentId, true) || (s.activeDiagnosis && !s.activeDiagnosis.simulated)) interlock();
+      await clearInflightStopTargets(c, instrumentId);
       s.virtualEstop = false; s.estopReason = null; s.estopAt = null; s.activeDiagnosis = null;
       const defaults = defaultFacilities();
       for (const key of facilityKeys) s.facilities[key] = defaults[key];

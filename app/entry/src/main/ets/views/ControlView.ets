@@ -551,27 +551,31 @@ export struct ControlView {
 
       Column({ space: 8 }) {
         ForEach(auto.schedules, (sch: ScheduleRule) => {
-          Row({ space: 8 }) {
+          Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Center }) {
             Column({ space: 2 }) {
               Text(`${sch.time} · ${sch.name}`).fontSize(13).fontWeight(FontWeight.Bold).fontColor(THEME.ink)
+                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               Text(`曲目：${this.melodyLabel(sch.melody)}${sch.lightingOn === true ? ' · 开照明' : (sch.lightingOn === false ? ' · 关照明' : '')}`)
                 .fontSize(11).fontColor(THEME.secondary)
-            }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            }.alignItems(HorizontalAlign.Start).margin({ right: 8, top: 2, bottom: 2 })
 
-            if (this.isOwner()) {
-              Button(`换歌 · ${this.melodyLabel(sch.melody)}`)
+            Row({ space: 6 }) {
+              if (this.isOwner()) {
+                Button(`换歌 · ${this.melodyLabel(sch.melody)}`)
+                  .height(30).fontSize(11).padding({ left: 10, right: 10 }).borderRadius(THEME.pill)
+                  .backgroundColor(THEME.surface).fontColor(THEME.ink).border({ width: 1, color: THEME.line })
+                  .enabled(!this.autoBusy && !this.networkOffline)
+                  .onClick(() => { this.cycleScheduleMelody(auto, sch.id); })
+              }
+              Button(sch.enabled ? '启用中' : '已停用')
                 .height(30).fontSize(11).padding({ left: 10, right: 10 }).borderRadius(THEME.pill)
-                .backgroundColor(THEME.surface).fontColor(THEME.ink).border({ width: 1, color: THEME.line })
-                .enabled(!this.autoBusy && !this.networkOffline)
-                .onClick(() => { this.cycleScheduleMelody(auto, sch.id); })
-            }
-            Button(sch.enabled ? '启用中' : '已停用')
-              .height(30).fontSize(11).padding({ left: 10, right: 10 }).borderRadius(THEME.pill)
-              .backgroundColor(sch.enabled ? THEME.tint : THEME.muted)
-              .fontColor(sch.enabled ? THEME.primary : THEME.secondary)
-              .enabled(this.isOwner() && !this.autoBusy && !this.networkOffline)
-              .onClick(() => { this.toggleSchedule(auto, sch.id); })
-          }.width('100%').padding(11).backgroundColor(THEME.canvas).borderRadius(13).alignItems(VerticalAlign.Center)
+                .backgroundColor(sch.enabled ? THEME.tint : THEME.muted)
+                .fontColor(sch.enabled ? THEME.primary : THEME.secondary)
+                .enabled(this.isOwner() && !this.autoBusy && !this.networkOffline)
+                .onClick(() => { this.toggleSchedule(auto, sch.id); })
+            }.margin({ top: 2, bottom: 2 })
+          }.width('100%').padding(11).backgroundColor(THEME.canvas).borderRadius(13)
         }, (sch: ScheduleRule) => `${sch.id}:${sch.enabled}:${sch.melody}`)
       }.width('100%')
 
