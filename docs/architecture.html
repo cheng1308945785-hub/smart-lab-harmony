@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>高值实验仪器运行状态监测与告警系统 · 技术架构与原理白皮书 (v2.1)</title>
+  <title>高值实验仪器运行状态监测与告警系统 · 技术架构与原理白皮书 (v2.6)</title>
   <style>
     /* Self-contained utility CSS (replaces external gstatic Tailwind script so GitHub Pages renders cleanly without VPN) */
     *, *::before, *::after { box-sizing: border-box; border: 0 solid var(--border, #dce4ef); }
@@ -66,6 +66,8 @@
     @media (min-width: 1024px) {
       .lg\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     }
+  article, code { overflow-wrap: anywhere; }
+    summary { cursor: pointer; }
   </style>
   <style>
     html { scroll-behavior: smooth; }
@@ -197,6 +199,8 @@
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     section, article { scroll-margin-top: 68px; }
+  article, code { overflow-wrap: anywhere; }
+    summary { cursor: pointer; }
   </style>
 </head>
 <body class="antialiased m-0 p-0">
@@ -212,8 +216,10 @@
       <a href="#feat-2" class="nav-link px-2.5 py-1 rounded-lg">三(2) 配网与强弱绑定</a>
       <a href="#feat-3" class="nav-link px-2.5 py-1 rounded-lg">三(3) 协议与自治闭环</a>
       <a href="#feat-4" class="nav-link px-2.5 py-1 rounded-lg">三(4) 数据库与冷热归档</a>
+        <a href="#feat-5" class="nav-link px-2.5 py-1 rounded-lg">三(5) 诊断与虚拟急停</a>
       <a href="#part-4" class="nav-link px-2.5 py-1 rounded-lg">四、三条动态链路</a>
       <a href="#part-5" class="nav-link px-2.5 py-1 rounded-lg">五、工程排雷与演示</a>
+        <a href="defense_ppt.html" class="nav-link px-2.5 py-1 rounded-lg">答辩演示 PPT ↗</a>
     </div>
   </nav>
 
@@ -223,7 +229,7 @@
     <header class="surface-card rounded-2xl p-5 sm:p-7 space-y-4">
       <div class="flex flex-wrap items-center gap-2 text-xs">
         <span class="tag-blue px-2.5 py-0.5 rounded-full font-semibold">扬州大学 · 电子信息工程专业实习（第 28 题）</span>
-        <span class="tag-green px-2.5 py-0.5 rounded-full font-semibold">v2.1 工程封板 · CONTRACT v2.0+</span>
+        <span class="tag-green px-2.5 py-0.5 rounded-full font-semibold">v2.6-capstone-hardened</span>
         <span class="tag-neutral px-2.5 py-0.5 rounded-full">应用名称：高值仪器监测</span>
       </div>
 
@@ -238,22 +244,22 @@
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs pt-1">
         <div class="soft-box rounded-xl p-3">
           <div class="muted">感知维度</div>
-          <div class="text-sm font-bold ink mt-0.5">5 传感 + 4 执行器</div>
+          <div class="text-sm font-bold ink mt-0.5">5 项实测 · 5 类孪生</div>
           <div class="muted mt-0.5">温/湿/烟/震/噪 · 声光屏</div>
         </div>
         <div class="soft-box rounded-xl p-3">
           <div class="muted">南向异构架构</div>
           <div class="text-sm font-bold ink mt-0.5">Hi3861 + 手机 MEMS</div>
-          <div class="muted mt-0.5">一硬一软双槽零成本互补</div>
+          <div class="muted mt-0.5">环境盒与手机双槽采集</div>
         </div>
         <div class="soft-box rounded-xl p-3">
           <div class="muted">中台与存储</div>
           <div class="text-sm font-bold ink mt-0.5">Node.js + MySQL 8</div>
-          <div class="muted mt-0.5">内嵌 MQTT · 12 表冷热分离</div>
+          <div class="muted mt-0.5">内嵌 MQTT · 14 张核心业务表</div>
         </div>
         <div class="soft-box rounded-xl p-3">
           <div class="muted">北向多端交付</div>
-          <div class="text-sm font-bold ink mt-0.5">鸿蒙 26.0.1 + 安卓</div>
+          <div class="text-sm font-bold ink mt-0.5">鸿蒙 API 26.0.1 + 安卓</div>
           <div class="muted mt-0.5">MatePad 2×4 卡片 + APK</div>
         </div>
       </div>
@@ -331,8 +337,8 @@
 
           <!-- 4. 数据存储层 -->
           <rect x="12" y="354" width="508" height="54" rx="12" class="svg-box-green" />
-          <text x="28" y="377" font-size="13" class="svg-t-green">第 2 层 · 数据存储层（MySQL 8.0.45 唯一真相源 · 12 张 InnoDB 表）</text>
-          <text x="28" y="397" font-size="12" class="svg-t-muted">租户仪器与配对 · 热明细 5万行滚动 · daily_telemetry 冷日聚合 · JTI 吊销</text>
+          <text x="28" y="377" font-size="13" class="svg-t-green">第 2 层 · 数据存储层（MySQL 8.0.45 唯一真相源 · 14 张 InnoDB 表）</text>
+          <text x="28" y="397" font-size="12" class="svg-t-muted">多租户与配对 · instrument_automation · instrument_snapshots · daily_telemetry 冷日聚合</text>
 
           <!-- 5. 南向异构感知执行层 -->
           <rect x="12" y="420" width="736" height="88" rx="12" class="svg-box-amber" />
@@ -388,7 +394,7 @@
               <strong class="ink">为何引入异构手机节点：</strong>高值实验仪器既怕机箱温湿烟恶化，又怕主轴偏心震动与轴承异响，而硬件套件不含工业震动/声学模块。本系统直接复用同一份 <code>SmartLab-Android.apk</code>，在登录页/设置页可一键切入「边缘传感节点模式」，将闲置安卓手机零成本转化为高频声振传感器。
             </p>
             <p class="muted">
-              <strong class="ink">信号处理与执行实现：</strong>通过一阶低通滤波实时剥离 9.8 m/s² 重力分量，提取三轴纯线性震动矢量模长的 2.5s 窗口峰值（<code>vib</code>，单位 <code>m/s²</code>）；结合 WebAudio <code>AnalyserNode</code> 计算麦克风时域 RMS 能量换算环境分贝（<code>noise</code>，单位 <code>dB</code>，拒权自动优雅降级纯震动）。同时开启 <code>FLAG_KEEP_SCREEN_ON</code> 常亮防休眠、内置 50 条 <code>localStorage</code> 断网续传队列，并支持远程触发 <code>alarm_strobe</code>（全屏警灯爆闪 + 880/660Hz 双音警报 + 机身震动）与 <code>oled_msg</code> 大字警示牌。
+              <strong class="ink">信号处理与执行实现：</strong>通过一阶低通滤波实时剥离 9.8 m/s² 重力分量，提取三轴纯线性震动矢量模长的 2.5s 窗口峰值（<code>vib</code>，单位 <code>m/s²</code>）；结合 WebAudio <code>AnalyserNode</code> 计算麦克风时域 RMS 能量换算环境分贝（<code>noise</code>，单位 <code>dB</code>，拒权自动优雅降级纯震动）。同时开启 <code>FLAG_KEEP_SCREEN_ON</code> 常亮防休眠、内置 50 条 <code>localStorage</code> 断网续传队列，并支持远程触发 <code>alarm_strobe</code>（全屏警灯爆闪 + 880/660Hz 双音警报 + 机身震动）与 <code>oled_msg</code> 大字警示牌。 原生插件提供闪光灯、TTS 语音播报与现场抓拍，实际可用功能取决于设备与授权。
             </p>
           </div>
 
@@ -410,10 +416,10 @@
           <div class="inner-card rounded-xl p-4 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="font-bold text-sm ink">④ 数据持久层：MySQL 8.0.45 关系数据库（唯一真相源）</div>
-              <span class="tag-green px-2 py-0.5 rounded font-semibold">InnoDB · utf8mb4 · UTC DATETIME(3) · 12 张表</span>
+              <span class="tag-green px-2 py-0.5 rounded font-semibold">InnoDB · utf8mb4 · UTC DATETIME(3) · 14 张表</span>
             </div>
             <p class="muted">
-              <strong class="ink">表体系与一致性保障：</strong>锁定仅监听 <code>127.0.0.1:3306</code>、全局时区 <code>+00:00 (UTC)</code> 与严格模式，由 12 张 InnoDB 表承担全部账号、仪器资产、多对多权限、配对码、热遥测明细、日聚合冷统计、阈值、告警、指令流水、审计日志与 JWT 吊销记录的持久化存储。后端启动时执行幂等迁移脚本 <code>ensureEnterpriseSchema()</code>，确保新老环境无损平滑升级。
+              <strong class="ink">表体系与一致性保障：</strong>锁定仅监听 <code>127.0.0.1:3306</code>、全局时区 <code>+00:00 (UTC)</code> 与严格模式，由 14 张 InnoDB 表承担全部账号、仪器资产、多对多权限、配对码、热遥测明细、日聚合冷统计、阈值、告警、指令流水、抓拍、自动化配置、审计日志与 JWT 吊销记录的持久化存储。后端启动时执行幂等迁移脚本 <code>ensureEnterpriseSchema()</code>，确保新老环境无损平滑升级。
             </p>
           </div>
 
@@ -424,8 +430,8 @@
               <span class="tag-blue px-2 py-0.5 rounded font-semibold">HarmonyOS 7.0 (ArkTS) + Android (Capacitor/React)</span>
             </div>
             <p class="muted">
-              <strong class="ink">纯血鸿蒙旗舰端（MatePad 11.5 S / API 26.0.1）：</strong>采用 ArkTS Stage 模型开发，覆盖 2800×1840 横竖屏自适应布局、原生系统矢量图标 <code>SymbolGlyph</code>、自定义 <code>SmartModal</code> 弹簧动效弹窗、微进度量程条与 2D Canvas 折线图；并基于 <code>FormExtensionAbility</code> 落地<strong class="ink">原生 2×4 桌面服务卡片（<code>InstrumentCard.ets</code>）</strong>，主程序轮询自动同步最新温/湿/震/噪与活跃告警数至桌面，点击卡片经 <code>EntryAbility</code> 路由直达概览或告警页。<br />
-              <strong class="ink">跨生态安卓端：</strong>使用 Capacitor 6 + Vite + React 1:1 复刻全部 6 大视图与动效，配套 GitHub Actions 云端自动编译发布 <code>SmartLab-Android.apk</code>，兼顾团队日常监控与闲置手机变身边缘传感器的双形态需求。双端共享顶层缓存 0 闪白（SWR）、可调刷新频率、自定义排序、断网指数退避重连及真 CSV 巡检报表导出能力。
+              <strong class="ink">纯血鸿蒙旗舰端（MatePad 11.5 S / API 26.0.1）：</strong>采用 ArkTS Stage 模型开发，覆盖 2800×1840 横竖屏自适应布局、原生系统矢量图标 <code>SymbolGlyph</code>、自定义 <code>SmartModal</code> 弹簧动效弹窗、微进度量程条与 固定顶栏、单行设施胶囊与滑动 Canvas 趋势图；并基于 <code>FormExtensionAbility</code> 落地<strong class="ink">原生 2×4 桌面服务卡片（<code>InstrumentCard.ets</code>）</strong>，主程序轮询自动同步最新温/湿/震/噪与活跃告警数至桌面，点击卡片经 <code>EntryAbility</code> 路由直达概览或告警页。<br />
+              <strong class="ink">Android 双模式 APK：</strong>主控模式用于仪器监控与现场直控，Material 3 声振边缘节点模式负责采样、离线续传与告警执行。v2.6 已修复 P0 竞态。GitHub Actions 发布 <a class="txt-primary" href="https://github.com/cheng1308945785-hub/smart-lab-harmony/releases/download/android-latest/SmartLab-Android.apk">SmartLab-Android.apk</a>。
             </p>
           </div>
         </div>
@@ -488,13 +494,13 @@
     </section>
 
     <!-- ====================================================================== -->
-    <!-- 第三章：四大核心功能及其底层实现原理（功能紧贴原理 + 行业对标）            -->
+    <!-- 第三章：五大核心功能及其底层实现原理（功能紧贴原理 + 行业对标）            -->
     <!-- ====================================================================== -->
     <section class="space-y-6">
       <div class="px-1 space-y-1">
         <div class="text-xs font-bold txt-primary tracking-wide">PART 03 · CORE MECHANISMS &amp; PRINCIPLES</div>
         <h2 class="text-lg sm:text-xl font-bold ink">三、核心功能与底层实现原理（附工业标准对标）</h2>
-        <p class="text-sm muted">从多租户权限、设备入网安全、实时通信闭环到冷热数据存储，逐一拆解系统“为什么这么做”以及“底层是怎么实现的”。</p>
+        <p class="text-sm muted">从多租户权限、设备入网安全、实时通信闭环到冷热数据存储与自动化联锁，逐一拆解系统“为什么这么做”以及“底层是怎么实现的”。</p>
       </div>
 
       <!-- ===== 3.1 多对多协作与线上安全防线 ===== -->
@@ -684,7 +690,8 @@
           <div class="soft-box rounded-xl p-4 space-y-1.5">
             <div class="font-bold text-sm ink">④ 边缘断网自治与缓存续传</div>
             <p class="muted">
-              • <strong>Hi3861 本地自保</strong>：硬件任务独立于网络运行，内置 <strong>4 态防抖/回差烟雾安全机</strong>（<code>NORMAL → PENDING → ALARM → RECOVERY</code>，连超 3 次告警、低于阈值减去回差连 3 次消警防抖动）与 <strong>10 秒硬件看门狗</strong>防死机。当烟雾冲破危急线（阈值+100），无视断网与 60 秒手动静音窗口直接拉响蜂鸣器，远端误点关闭亦会被拒绝并返回 <code>LOCAL_ALARM_ACTIVE</code>。<br />
+              • <strong>Hi3861 固件加固</strong>：SoftAP 配网后由 KVStore 保存配置。40MHz PWM0 驱动非阻塞 15 曲蜂鸣器引擎，危急烟雾触发本地安全锁死，优先于定时播放与远程静音。v2.6 完成 6 项 P1 可靠性加固。<br />
+              • <strong>Hi3861 本地自保</strong>：硬件任务独立于网络运行，内置 <strong>4 态防抖/回差烟雾安全机</strong>（<code>NORMAL → PENDING → ALARM → RECOVERY</code>，连超 3 次告警、低于阈值减去回差连 3 次消警防抖动）与 <strong>10 秒硬件看门狗（10s WDT）</strong>防死机。当烟雾冲破危急线（阈值+100），无视断网与 60 秒手动静音窗口直接拉响蜂鸣器，远端误点关闭亦会被拒绝并返回 <code>LOCAL_ALARM_ACTIVE</code>。<br />
               • <strong>手机节点断网续传</strong>：弱网或断网时自动将采样存入本地 <strong>50 条 FIFO 队列</strong>，网络恢复后携原 <code>sampleId</code> 幂等自动补传（遇 <code>401/403</code> 凭据吊销则停止缓存并提示重配）。
             </p>
           </div>
@@ -703,13 +710,13 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <span class="tag-blue px-2 py-0.5 rounded text-xs font-bold">机制 3.4 · 持久化存储与数据治理</span>
-            <h3 class="text-base sm:text-lg font-bold ink mt-1">MySQL 12 张表设计、热滚动冷聚合归档与巡检报表导出</h3>
+            <h3 class="text-base sm:text-lg font-bold ink mt-1">MySQL 14 张表设计、热滚动冷聚合归档与巡检报表导出</h3>
           </div>
           <span class="text-xs muted font-mono">InnoDB B+Tree · daily_telemetry · UTF-8 BOM CSV</span>
         </div>
 
         <div class="soft-box rounded-xl p-4 text-xs leading-6 space-y-2">
-          <div class="font-bold text-sm ink">① 数据库底层保障与 12 张核心表全景</div>
+          <div class="font-bold text-sm ink">① 数据库底层保障与 14 张核心表全景</div>
           <p class="muted">
             依托 MySQL 8.0 InnoDB 存储引擎的 <strong class="ink">B+ 树联合索引</strong>（如 <code>(device_id, sensor_key, received_at)</code> 实现万级采样毫秒级范围查询）与 <strong class="ink">ACID 事务</strong>（确保多表写入或清理中途异常可完整回滚），配合全局 <strong class="ink">UTC 时间</strong>及四大追踪 ID（<code>instrumentId</code> / <code>deviceId</code> / <code>sampleId+(bootId,seq)</code> / <code>cmdId</code>）实现跨四端精准对账：
           </p>
@@ -719,12 +726,12 @@
               <div class="muted"><code>users</code> · <code>revoked_tokens</code> · <code>instruments</code> · <code>instrument_members</code> · <code>pairing_codes</code></div>
             </div>
             <div class="inner-card rounded-lg p-2.5">
-              <div class="font-bold txt-ok">节点与热明细 (2张)</div>
-              <div class="muted"><code>devices</code>（槽位唯一索引）· <code>telemetry</code>（复合主键防重）</div>
+              <div class="font-bold txt-ok">节点、抓拍与热明细 (3张)</div>
+              <div class="muted"><code>devices</code>（槽位唯一索引）· <code>telemetry</code> · <code>instrument_snapshots</code></div>
             </div>
             <div class="inner-card rounded-lg p-2.5">
-              <div class="font-bold txt-warn">规则与审计 (4张)</div>
-              <div class="muted"><code>thresholds</code> · <code>alarms</code> · <code>commands</code> · <code>event_logs</code></div>
+              <div class="font-bold txt-warn">自动化与审计 (5张)</div>
+              <div class="muted"><code>thresholds</code> · <code>alarms</code> · <code>commands</code> · <code>event_logs</code> · <code>instrument_automation</code></div>
             </div>
             <div class="inner-card rounded-lg p-2.5">
               <div class="font-bold txt-err">长期冷归档 (1张)</div>
@@ -749,6 +756,33 @@
             </p>
           </div>
         </div>
+      </article>
+
+      <article id="feat-5" class="surface-card rounded-2xl p-5 sm:p-7 space-y-5">
+        <div>
+          <span class="tag-blue px-2 py-0.5 rounded text-xs font-bold">机制 3.5 · 自动化与安全边界</span>
+          <h3 class="text-base sm:text-lg font-bold ink mt-1">从真实传感到虚拟急停</h3>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs leading-6">
+          <div class="soft-box rounded-xl p-4">
+            <strong class="ink">实体设备 · 采集与告警</strong>
+            <p class="muted">Hi3861 读取 AHT20 温湿度与 MQ-2 烟雾信号，驱动蜂鸣器和 OLED。手机通过加速度计和麦克风采集声振，执行闪光、播报与抓拍。断网时板端仍能独立报警。</p>
+          </div>
+          <div class="soft-box rounded-xl p-4">
+            <strong class="ink">软件模型 · 5 类实验室数字孪生设施</strong>
+            <p class="muted">主电闸、照明、精密空调、排风机和除湿机的状态由中台模拟，双端同步显示。虚拟急停仅改变模型状态，无法切断现场电源或替代实体安全联锁。</p>
+          </div>
+        </div>
+        <div class="text-sm leading-6 muted">
+          <strong class="ink">7 类多源故障诊断规则</strong>
+          <p>P0 火情烟雾触发虚拟急停。P1 覆盖剧烈碰撞、机械异常、过载过热和夜间安防。P2 覆盖高温散热和高湿除湿。规则设有 60 秒冷却期。</p>
+          <p>北京时间定时作息按 UTC+8 调度 15 曲曲库，数据库仍按 UTC 记录时间。</p>
+        </div>
+        <details class="inner-card rounded-xl p-4 text-sm leading-6">
+          <summary class="font-bold ink">虚拟急停 LOTO 双重安全联锁 · 为什么复位后仍然断开？</summary>
+          <p class="muted">第一步，急停断开并锁止模拟主电闸。中台通过 <code>FOR UPDATE</code> 串行处理状态变更，锁止时拒绝合闸并返回 <code>409 SAFETY_INTERLOCK_ACTIVE</code>。</p>
+          <p class="muted">第二步，复位只解除锁止，主电闸保持断开。操作员确认后需单独发起合闸，避免复位时自动恢复供电状态。</p>
+        </details>
       </article>
     </section>
 
@@ -785,7 +819,7 @@
       <div class="space-y-1">
         <div class="text-xs font-bold txt-primary tracking-wide">PART 05 · FIELD ENGINEERING &amp; VERIFICATION</div>
         <h2 class="text-lg sm:text-xl font-bold ink">五、真机实战排雷实录与全链路验证路径</h2>
-        <p class="text-sm muted">系统已在润和 Hi3861 真板、华为 MatePad 11.5 S 真机、Redmi K60 Pro 真机及真实 MySQL 8.0 / TCP MQTT 集成测试（10/10 全绿）下完成端到端实测，以下记录研发中根治的 5 项典型底层故障：</p>
+      <p class="text-sm muted">v2.6 验证结果 · 25+ 项真实 MySQL 8.0 + TCP MQTT 集成测试全绿，15 曲 C99 <code>-Werror</code> 宿主机单测通过。真机演示分别核对板端回执与软件设施状态。</p>
       </div>
 
       <div class="space-y-2.5 text-xs leading-6">
@@ -820,8 +854,20 @@
     </section>
 
     <footer class="text-center text-xs muted pb-6">
-      高值实验仪器运行状态监测与告警系统（v2.2 · 13/13 真库集成测试 + 独立安全盲审零 P0/P1）· 扬州大学电子信息工程专业实习技术架构白皮书
+      第 28 题 · v2.6 Hardened Capstone Baseline · 扬州大学电子信息工程专业实习技术架构白皮书
     </footer>
   </main>
+<script>
+  // The presentation may ship separately from the two showcase pages.
+  const slides = document.querySelector('a[href="defense_ppt.html"]');
+  if (location.protocol.startsWith('http')) {
+    fetch(slides.href, { method: 'HEAD' }).then(response => {
+      if (response.status === 404) {
+        slides.href = 'https://github.com/cheng1308945785-hub/smart-lab-harmony/blob/main/docs/deliverables/09_答辩严厉评委30问反杀手册.md';
+        slides.textContent = 'PPT 待发布 · 查看答辩 30 问 ↗';
+      }
+    }).catch(() => { /* Keep the original link on transient network errors. */ });
+  }
+</script>
 </body>
 </html>

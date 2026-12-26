@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>第 28 题 · 基于鸿蒙的高值实验仪器运行状态监测与告警系统 | 扬州大学</title>
+<style>
+:root{--blue:#0A59F7;--green:#059669;--amber:#D97706;--red:#DC2626;--ink:#0F172A;--slate:#F8FAFC;--line:#dae3f0;--muted:#475569}
+*{box-sizing:border-box}
+body{margin:0;background:#ebeff5;color:var(--ink);font:24px/1.52 "Segoe UI","Microsoft YaHei",sans-serif;overflow:hidden}
+main{position:absolute;left:50%;top:50%;width:1440px;height:810px;transform:translate(-50%,-50%) scale(var(--scale,1))}
+section{display:none;position:relative;width:1440px;height:810px;padding:50px 78px 80px;background:white;overflow:hidden}
+section.on{display:flex;flex-direction:column}
+header,footer,.row,nav,.brand{display:flex;align-items:center;justify-content:space-between}
+header,footer{font-size:18px;font-weight:600;color:var(--muted);letter-spacing:.6px}
+.brand{gap:14px;color:var(--blue)}
+.brand svg{width:44px;height:36px}
+footer{position:absolute;bottom:26px;left:78px;right:78px}
+footer span:last-child{font-variant-numeric:tabular-nums;letter-spacing:2px}
+h1,h2,h3,p{margin:0}
+h1{font-size:62px;line-height:1.32;letter-spacing:-2px}
+h2{font-size:50px;line-height:1.26;letter-spacing:-1.5px;margin:30px 0 12px}
+h3{font-size:34px;line-height:1.4;letter-spacing:-.7px}
+p{color:var(--muted);margin-top:7px}
+b,strong{font-weight:700}
+em,.blue{color:var(--blue);font-style:normal}
+.green{color:var(--green)}.red{color:var(--red)}.amber{color:var(--amber)}
+small,.small{font-size:20px;color:var(--muted)}
+code{font:600 21px/1.5 Consolas,monospace;letter-spacing:-.4px}
+.lead{font-size:26px;margin:0}
+.split,.cols{display:grid;grid-template-columns:1.12fr 1fr;gap:62px;align-items:center;flex:1;min-height:0}
+.cols{grid-template-columns:repeat(3,1fr);gap:40px}
+.stack>div{padding:15px 0;border-top:1px solid var(--line)}
+.stack p,.panel p{font-size:23px}
+section:nth-of-type(5) .panel,section:nth-of-type(9) .panel{padding:19px 30px}
+section:nth-of-type(5) .rule{margin-top:14px;padding-top:12px}
+section:nth-of-type(9) .stack>div{padding:10px 0}
+section:nth-of-type(12) td{padding:15px}
+.stack>div:first-child{border:0}
+.panel{background:var(--slate);padding:36px 40px;border-radius:30px}
+.metric{font:650 92px/1.15 "Segoe UI",sans-serif;letter-spacing:-4px;color:var(--blue)}
+.metric small{font-size:34px;letter-spacing:0;color:inherit}
+.rule{padding-top:20px;border-top:3px solid var(--blue);margin-top:22px}
+.call{background:#edf4ff;color:#1247a8;padding:16px 26px;border-radius:14px;font-weight:600}
+.warn{background:#fff6e7;color:#944509}
+.danger{background:#fff1f1;color:#ac1e1e}
+.tag{display:inline-block;padding:7px 17px;background:#e8f0ff;color:var(--blue);font:600 20px/1.4 "Segoe UI","Microsoft YaHei",sans-serif;border-radius:40px}
+svg{display:block;width:100%;font-family:inherit}
+.hero{background:radial-gradient(ellipse at 86% 54%,#deecff,transparent 44%),white}
+.hero .art{position:absolute;right:0;top:105px;width:610px}
+.hero .intro{margin:auto 0;position:relative}
+.hero h1{margin:26px 0 19px}
+.hero .members{margin-top:70px;font-size:23px}
+table{border-collapse:collapse;width:100%;margin:auto 0;text-align:left}
+th,td{padding:19px 15px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-size:20px;background:var(--slate)}
+td:first-child{font-weight:700;color:var(--blue)}
+.band{height:14px;display:flex;overflow:hidden;border-radius:8px;margin-top:30px}
+.band i{background:var(--blue);width:32%}.band i+i{width:35%;background:#6599fc}.band i:last-child{width:33%;background:#9dbffe}
+.track{display:flex;gap:4px;align-items:center;margin:14px 0}
+.track i{height:14px;background:#a5bfe8;border-radius:8px}
+.track i:last-child{background:var(--blue)}
+.tablet,.phone{border:10px solid #223047;background:#f1f5fb;border-radius:34px;padding:24px;box-shadow:0 19px 35px #1436621c;font-size:20px}
+.tablet .row,.phone .row{gap:10px}
+.chips{display:flex;gap:9px;margin:20px 0}
+.chips span{background:white;padding:8px 17px;border-radius:24px}
+.screen{background:white;border-radius:18px;padding:18px}
+.phone{width:275px;height:442px;border-radius:38px;padding:15px;font-size:19px}
+.phone .screen{padding:15px;margin-top:14px}
+.phone b{font-size:32px}
+.phone .tag{font-size:18px}
+.phones{display:flex;align-items:center;justify-content:center;gap:24px}
+.caption{font-size:18px;color:var(--muted);text-align:center;margin-top:22px}
+.steps{display:grid;grid-template-columns:repeat(6,1fr);margin:62px 0 40px}
+.steps div{border-top:3px solid #b8d2ff;position:relative;padding:23px 8px 0 0}
+.steps div:before{content:"";position:absolute;width:16px;height:16px;top:-10px;left:0;border-radius:50%;background:var(--blue)}
+.steps b{font-size:23px;color:var(--blue);font-variant-numeric:tabular-nums}
+.steps p{font-size:21px}
+.steps h3{margin:12px 0 0}
+a{color:var(--blue);font-weight:650;text-decoration:none}
+a:hover{text-decoration:underline}
+.qr{display:flex;align-items:center;gap:10px;font-size:22px}
+.qr svg{width:148px}
+nav{position:absolute;bottom:13px;left:50%;transform:translateX(-50%);background:#f4f7fc;border-radius:30px;padding:4px;gap:4px;z-index:3}
+button{line-height:1.4;font-family:inherit;font-weight:600;font-size:18px;border:0;background:transparent;color:var(--muted);border-radius:24px;padding:9px 17px;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:#dfebff;color:var(--blue)}
+button:disabled{opacity:.35}
+#progress{position:absolute;bottom:0;left:0;background:var(--blue);height:5px;transition:width .22s}
+aside{position:absolute;bottom:77px;left:100px;right:100px;background:white;border:1px solid var(--line);border-left:6px solid var(--blue);padding:24px 32px;border-radius:18px;box-shadow:0 8px 48px #0f172a26;z-index:2}
+#overview{position:absolute;inset:0;padding:70px 56px 90px;display:grid;grid-template-columns:repeat(5,1fr);gap:18px;background:var(--slate);z-index:2}
+#overview button{background:white;border:2px solid var(--line);font-size:23px;text-align:left;padding:22px;color:var(--ink)}
+#overview button:hover,#overview button[aria-current=true]{border-color:var(--blue)}
+#overview b{display:block;color:var(--blue);font-size:30px;margin-bottom:12px}
+[hidden]{display:none!important}
+@page{size:landscape;margin:0}
+@page{size:15in 8.4375in;margin:0}
+@media print{
+*{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+body{overflow:visible;background:white}
+main{position:static;transform:none;height:auto;width:1440px}
+section{display:flex;flex-direction:column;break-after:page;break-inside:avoid}
+section:last-of-type{break-after:auto}
+nav,aside,#progress,#overview{display:none!important}
+}
+</style></head>
+<body><main>
+<section class="hero" data-title="第 28 题" data-note="从离心机异常振动切入。请三位成员依次介绍自己，说明环境盒、手机和鸿蒙主控各自承担的职责。">
+<svg class="art" viewBox="0 0 620 600" role="img" aria-label="环境盒、手机与平板围绕声振信号联动的概念图">
+<defs>
+<linearGradient id="blue" x2=".9" y2="1"><stop stop-color="#68baff"/><stop offset="1" stop-color="#084be2"/></linearGradient>
+<linearGradient id="glass" x2=".6" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#dbeafe"/></linearGradient>
+<filter id="shadow" x="-50%" y="-50%" width="200%" height="220%"><feDropShadow dx="0" dy="19" stdDeviation="16" flood-color="#194ab6" flood-opacity=".19"/></filter>
+</defs>
+<g fill="none" stroke="#9dbff9" transform="rotate(-19 320 300)">
+<ellipse cx="320" cy="300" rx="295" ry="200" stroke-dasharray="5 9"/><ellipse cx="320" cy="300" rx="264" ry="165"/>
+<circle cx="320" cy="100" r="8" fill="#0a59f7"/><circle cx="320" cy="465" r="8" fill="#059669"/></g>
+<g filter="url(#shadow)" transform="translate(88 135) skewY(-9)">
+<rect x="7" y="6" width="382" height="274" rx="27" fill="#84a6da"/>
+<rect width="382" height="274" rx="27" fill="url(#glass)" stroke="white" stroke-width="4"/>
+<rect x="15" y="15" width="352" height="244" rx="18" fill="url(#blue)"/>
+<g stroke="white" fill="none"><circle cx="192" cy="139" r="92" opacity=".26"/><circle cx="192" cy="139" r="70" opacity=".42"/>
+<path d="M43 141H107L130 117L153 164L182 68L210 204L235 110L251 141H340" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g></g>
+<g filter="url(#shadow)" transform="translate(401 269) skewY(10)">
+<rect x="6" width="128" height="237" rx="22" fill="#7798cd"/><rect width="128" height="237" rx="22" fill="url(#glass)" stroke="white" stroke-width="4"/>
+<rect x="44" y="12" width="40" height="6" rx="3" fill="#89a4cc"/>
+<path d="M23 92v44m16-65v87m16-58v28m16-72v117m16-95v72m16-57v42" stroke="#0a59f7" stroke-width="8" stroke-linecap="round"/>
+<circle cx="64" cy="206" r="7" fill="#059669"/></g>
+<g filter="url(#shadow)" transform="translate(66 394)">
+<path d="M0 40L119 0L207 36V109L87 153L0 114Z" fill="#9bbef4"/>
+<path d="M0 40L87 76V153L0 114Z" fill="#c5dcfd"/>
+<path d="M0 40L119 0L207 36L87 76Z" fill="white"/>
+<g transform="matrix(1 -.34 1 .42 104 38)" fill="none" stroke="#729fed" stroke-width="5"><circle r="28"/><circle r="18"/><circle r="8"/></g>
+<path d="M109 102L176 78" stroke="white" stroke-width="14" stroke-linecap="round"/><circle cx="111" cy="101" r="6" fill="#059669"/></g>
+</svg>
+<div class="intro"><span class="tag">第 28 题　 /　v2.6 Hardened · 系统加固里程碑</span>
+<h1>基于鸿蒙的高值实验仪器<br><em>运行状态监测</em>与告警系统</h1>
+<p class="lead">鸿蒙原生主控 × Hi3861 环境盒 × 安卓声振边缘节点</p>
+<div class="members">[成员A / 组长]　　 [成员B]　　 [成员C]</div>
+<p>扬州大学信息工程学院 · 电子信息工程专业</p></div>
+</section>
+<section data-title="项目背景与痛点" data-note="以离心机转子失衡为假设场景。手机能给出异常线索，具体原因仍需现场排查。曲线是教学示意，没有使用现场采样。">
+<h2>离心机已经剧烈振动，温湿度计能看出来吗？</h2>
+<p class="lead">同一间实验室里，环境稳定与设备运行异常可以同时发生。</p>
+<div class="split"><div class="panel">
+<div class="row"><b>离心机运行片段</b><small>信号示意 · 非实测</small></div>
+<svg viewBox="0 0 560 322" role="img" aria-label="室温保持平稳，振动幅度突然增大">
+<rect x="295" y="32" width="257" height="251" rx="12" fill="#ffeded"/>
+<g font-size="21" font-weight="600"><text x="5" y="59" fill="#059669">室温</text><text x="5" y="186" fill="#0a59f7">振动</text><text x="315" y="60" fill="#dc2626">异常开始</text></g>
+<g fill="none" stroke-width="4" stroke-linejoin="round"><path d="M6 103Q90 95 165 101T340 101T547 98" stroke="#059669"/>
+<path d="M6 230l20 -6 16 11 15 -12 20 9 15 -6 25 9 18 -12 18 12 18 -10 19 5 23 -7 18 11 22 -11 21 8 21 -1" stroke="#0a59f7"/>
+<path d="M295 230l15 -34 16 66 16 -92 16 101 18 -118 18 114 15 -73 18 67 17 -100 17 113 18 -112 16 104 15 -77 17 59 20 -21" stroke="#dc2626"/></g>
+<path d="M6 290H548" stroke="#bac9dc"/><text x="465" y="317" font-size="20" fill="#475569">时间 →</text></svg>
+</div><div class="stack">
+<div><h3>环境变化</h3><p>光谱仪和激光设备需要关注温湿度，机箱附近还可能出现烟雾。</p></div>
+<div><h3>运行异常</h3><p>离心机失衡、精密机床碰撞会产生异响或振动，单测室温容易漏报。</p></div>
+<div><h3>现场应急</h3><p>无人值守时，主控要能追溯告警。网络断开时，环境盒仍要就地鸣响。</p></div>
+</div></div></section>
+<section data-title="总体系统架构" data-note="从下往上讲数据，从上往下讲控制。平板走 REST，板卡走 MQTT 1883。安卓同一个 APK 可以承担图中的两种角色。">
+<h2>两类节点，一台仪器，双端协同</h2>
+<div class="split" style="grid-template-columns:1.45fr 1fr">
+<svg viewBox="0 0 730 506" role="img" aria-label="双节点经中台与跨网接口连接鸿蒙和安卓的四层架构">
+<g fill="none" stroke="#7399dc" stroke-width="3"><path d="M247 92V144M556 92V144M400 211V271M247 363V416M556 363V416"/>
+<path d="M239 105l8 -9 8 9m293 0 8 -9 8 9M392 228l8 -9 8 9M239 381l8 -9 8 9m293 0 8 -9 8 9"/></g>
+<g fill="#edf4ff"><rect x="104" y="5" width="290" height="87" rx="17"/><rect x="413" y="5" width="290" height="87" rx="17"/>
+<rect x="104" y="144" width="599" height="68" rx="17" fill="#f1f5f9"/><rect x="104" y="271" width="599" height="92" rx="17" fill="#0a59f7"/>
+<rect x="104" y="416" width="290" height="86" rx="17" fill="#e4f8f1"/><rect x="413" y="416" width="290" height="86" rx="17" fill="#e4f8f1"/></g>
+<g font-size="22" fill="#475569"><text x="0" y="57">应用层</text><text x="0" y="186">跨网层</text><text x="0" y="326">中台层</text><text x="0" y="468">感知层</text></g>
+<g text-anchor="middle" font-size="25" font-weight="650" fill="#0f172a">
+<text x="249" y="58">鸿蒙 MatePad</text><text x="558" y="58">安卓监控台</text>
+<text x="403" y="187">HTTPS / TLS　·　REST API</text>
+<text x="403" y="326" fill="white">Express　+　Aedes　+　MySQL 8.0</text>
+<text x="249" y="468">Hi3861 环境盒</text><text x="558" y="468">安卓声振节点</text></g>
+<g fill="#475569" font-size="19"><text x="260" y="398">MQTT</text><text x="570" y="398">HTTPS</text></g></svg>
+<div class="stack">
+<div><h3><em>01</em>　按仪器汇合</h3><p>环境盒与声振手机分占两个槽位，各自上报，独立判断在线状态。</p></div>
+<div><h3><em>02</em>　中台统一裁决</h3><p>服务端校验权限、合并多源读数，并在下发控制前检查冲突。</p></div>
+<div><h3><em>03</em>　现场保留自治</h3><p>双端共享状态，断网时板端仍能独立判断烟雾并启动声光报警。</p></div>
+</div></div></section>
+<section data-title="团队分工" data-note="比例表示计划分工。交接时用同一台仪器、同一组设备 ID 和一条指令的 cmdId 串起采样、入库、展示和回执。">
+<h2>三人分工，用一份接口契约联调</h2>
+<div class="band"><i></i><i></i><i></i></div>
+<div class="cols">
+<div><div class="metric">32<small>%</small></div><h3>成员 A · 嵌入式</h3><p>负责环境采样、网络恢复与本地声光报警。</p><div class="rule"><b>MQTT 遥测与回执</b><p>交付双板固件、引脚清单及蜂鸣器单元测试。</p></div></div>
+<div><div class="metric">35<small>%</small></div><h3>成员 B · 后端与测试</h3><p>负责设备接入、数据库、故障诊断与联锁裁决。</p><div class="rule"><b>REST 接口与错误码</b><p>交付中台服务、建表脚本及真实数据库集成测试。</p></div></div>
+<div><div class="metric">33<small>%</small></div><h3>成员 C · 鸿蒙与安卓</h3><p>负责平板驾驶舱、桌面卡片与手机双模式切换。</p><div class="rule"><b>配对与指令状态同步</b><p>交付签名 HAP、安卓 APK 及双端联调记录。</p></div></div>
+</div><div class="call">共同基线　 docs/CONTRACT.md　 ·　按 deviceId 识别节点，按 cmdId 追踪指令。</div></section>
+<section data-title="南向创新 01 · 固件" data-note="说明 GPIO 13 为 SDA，14 为 SCL。MQ-2 预热只在初始化后执行，预热数据仍可上报。看门狗针对任务卡死，配网失败另走回退流程。">
+<h2>Hi3861 环境盒如何从故障中恢复？</h2>
+<p class="lead">先解决引脚冲突、网络失联与任务卡死，再判断采样值是否可信。</p>
+<div class="split">
+<div class="stack">
+<div><h3>共用 I²C0 总线</h3><p>AHT20 与 OLED 共用 GPIO 13 / 14，以 400 kHz 通信，避开其他外设引脚。</p></div>
+<div><h3>SoftAP 网页配网</h3><p>浏览器打开 192.168.5.1 修改参数。连接失败满 30 秒，设备回到配网热点。</p></div>
+<div><h3>10 秒硬件看门狗</h3><p>主循环定时喂狗，任务卡死则复位。网络读写设 5 秒超时，避免无限等待。</p></div></div>
+<div class="panel"><small>MQ-2　 /　边缘告警状态机</small>
+<div class="metric">60 <small>s　上电预热</small></div>
+<p>预热读数可上报，不计入告警次数。</p>
+<div class="rule"><h3>三点中值 → 五点滑动平均</h3><p>先去除孤立尖峰，再平滑短时波动。</p></div>
+<div class="rule"><h3>迟滞判定</h3><p>触发与恢复使用不同阈值，减少临界点附近的反复鸣响。</p></div></div>
+</div></section>
+<section data-title="南向创新 02 · 声光引擎" data-note="举例说明 2700 Hz 对应周期计数 14814。图中频率是整数分频的理论边界。断网时本地报警独立运行，联网后危险未解除仍拒绝远程关断。">
+<h2>把低音降下来，把本地强报警锁住</h2>
+<p class="lead">PWM0 驱动无源蜂鸣器，15 曲共用一个非阻塞播放引擎。</p>
+<div class="split"><div class="panel">
+<b>16 位周期计数　 /　上限 65 535</b>
+<div class="metric">40 <small>MHz</small></div>
+<h3>分频计数 = ⌊40 000 000 / f⌋</h3>
+<svg viewBox="0 0 560 164" role="img" aria-label="时钟从160降至40兆赫，理论最低频率从2441降至610赫兹">
+<g font-size="22" fill="#475569"><text x="0" y="49">160 MHz</text><text x="0" y="121">40 MHz</text>
+<rect x="110" y="26" width="310" height="28" rx="7" fill="#bed1eb"/><rect x="110" y="98" width="78" height="28" rx="7" fill="#0a59f7"/>
+<text x="439" y="49">2 441 Hz</text><text x="208" y="121" fill="#0a59f7">610 Hz</text></g></svg>
+<small>最低频率 ≈ 时钟频率 / 65 535，固件下限取 620 Hz。</small></div>
+<div class="stack">
+<div><h3>每 20 ms 推进一步</h3><p>状态机按节拍切换音符与休止，主循环继续采样、处理网络和喂狗。</p></div>
+<div><h3>本地危险优先</h3><p>断网后，环境盒仍能触发声光报警。危险持续时，即使网络恢复，远程静音也会被板端拒绝。</p></div>
+<div class="call danger" style="padding:20px">拒绝原因　<code>LOCAL_ALARM_ACTIVE</code></div>
+</div></div></section>
+<section data-title="后端 01 · 权限与并发" data-note="配对码绑定设备，成员权限由仪器关系决定。两人同时控制同一执行器时，后到事务取得锁后重新检查在途命令。">
+<h2>同一台仪器，两人同时下令怎么办？</h2>
+<p class="lead">MySQL 8.0 的 14 张表围绕仪器组织，分别处理身份、数据和控制。</p>
+<div class="split">
+<div><h3>仪器级 RBAC</h3>
+<table style="margin:20px 0"><tr><th>成员角色</th><th>权限范围</th></tr>
+<tr><td>owner</td><td>管理成员、设备与演练</td></tr>
+<tr><td>operator</td><td>操作设施、处理告警</td></tr>
+<tr><td>viewer</td><td>查看状态与历史记录</td></tr></table>
+<p>手机输入 <b class="blue">6 位配对码</b> 绑定指定仪器，后续上报使用设备凭据。</p></div>
+<div class="panel"><h3>重复上报只记一次</h3>
+<p>遥测表用复合主键识别同一条采样的同一项指标，重传时幂等去重。</p><p><code class="blue">(sample_id, sensor_key)</code></p>
+<div class="rule"><h3>并发控机先取行锁</h3><p>事务内检查同一执行器的在途命令。第一条尚未结束时，第二条返回冲突。</p></div>
+<p class="red"><code>409 COMMAND_CONFLICT</code></p>
+</div></div></section>
+<section data-title="后端 02 · 冷热归档" data-note="示例中两批数据属于同一设备、指标和日期。日表保留均值与样本数，读历史趋势时按样本数合并。滚动策略限制热表规模，仍需监控总磁盘容量。">
+<h2>每天归档，为什么不能直接平均两批均值？</h2>
+<div class="split">
+<div class="panel"><b>同一天的两批温度样本　·　算例</b>
+<div class="track"><i style="width:90%"></i><i style="width:10%"></i></div>
+<div class="row"><span>90 条 × 20 °C</span><span class="blue">10 条 × 30 °C</span></div>
+<div style="margin:38px 0"><span class="red">等权平均　(20 + 30) / 2 = 25 °C</span></div>
+<h3>按样本数加权</h3>
+<div class="metric">21 <small>°C</small></div>
+<p>(90 × 20 + 10 × 30) / 100</p></div>
+<div class="stack"><div><h3>每批最多 500 行</h3><p>热表按 7 天或 20 万行上限滚动归档，跳过其他事务已锁定的行。</p><code class="blue">FOR UPDATE SKIP LOCKED</code></div>
+<div><h3>聚合和删除一起提交</h3><p>同一事务先更新日表的加权均值与计数，再删除热表明细。失败则整批回滚。</p></div>
+<div><h3>一条 SQL 读取冷热数据</h3><p><code>UNION ALL</code> 合并日汇总与剩余明细，查询端按总和除以总数计算均值。</p></div></div></div></section>
+<section data-title="智能中枢 · 虚拟急停" data-note="LOTO 在本项目中仅模拟上锁与复位流程。普通告警与火情联动是两条判断路径。演示用 owner 的 fire_estop 剧本，说明模拟标记和真实声光输出的区别。">
+<h2>火情优先，复位后仍保持断闸</h2>
+<p class="lead">v2.5 多源诊断　 /　v2.6 联锁加固　 /　虚拟 LOTO 上锁与复位流程</p>
+<div class="split" style="grid-template-columns:.85fr 1.15fr">
+<div><h3>七类规则按顺序判断</h3>
+<div style="font-size:27px;line-height:2.1;margin:18px 0"><b class="red">01　烟雾</b>　　 02　碰撞<br>03　声振　　 04　温振<br>05　夜间　　 06　高温<br>07　高湿</div>
+<div class="rule"><h3>五类数字孪生设施</h3><p>主电闸、照明、精密空调、排风机、除湿机均为软件状态。</p></div></div>
+<div class="panel stack">
+<div><h3 class="red">01　检测到有效烟雾超限</h3><p>火情联动抢占冲突指令，断开虚拟主电闸，锁定合闸操作。</p></div>
+<div><h3>02　拦截强行合闸</h3><p>烟雾告警仍活跃或软急停未复位时，拒绝合闸。</p><code class="red">409 SAFETY_INTERLOCK_ACTIVE</code></div>
+<div><h3 class="green">03　复位与合闸分开</h3><p>排险并处理告警后，操作员手动复位。电闸保持断开，合闸需再次确认。</p></div></div>
+</div></section>
+<section data-title="鸿蒙原生主控" data-note="先指出顶栏与设施状态，再沿曲线滑动，最后回桌面。服务卡片由主应用更新摘要，不能把它说成独立常驻采集程序。">
+<h2>鸿蒙主控从桌面摘要进入仪器详情</h2>
+<p class="lead">MatePad 11.5 S　 /　HarmonyOS Stage　 /　ArkUI · API 26.0.1</p>
+<div class="split" style="grid-template-columns:1.26fr 1fr">
+<div><div class="tablet">
+<div class="row"><b>仪器概览　 /　离心机 01</b><span class="green">●　双节点在线</span></div>
+<div class="chips"><span>主电闸</span><span>照明</span><span>空调</span><span>排风</span><span>除湿</span></div>
+<div class="screen"><div class="row"><b>温度趋势</b><span class="blue">24.6 °C</span></div>
+<svg viewBox="0 0 590 182" role="img" aria-label="示意温度趋势与触摸游标">
+<defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="#0a59f7" stop-opacity=".22"/><stop offset="1" stop-color="#0a59f7" stop-opacity="0"/></linearGradient></defs>
+<path d="M0 38H590M0 90H590M0 142H590" stroke="#d9e2ef"/>
+<path d="M0 116Q39 95 74 109T142 87T220 102T290 70T361 76T438 49T515 62T590 38V145H0Z" fill="url(#fade)"/>
+<path d="M0 116Q39 95 74 109T142 87T220 102T290 70T361 76T438 49T515 62T590 38" fill="none" stroke="#0a59f7" stroke-width="5"/>
+<path d="M438 6V145" stroke="#0a59f7" stroke-dasharray="5 4"/><circle cx="438" cy="49" r="8" fill="#0a59f7" stroke="white" stroke-width="3"/>
+<g font-size="18" fill="#475569"><text y="174">09:00</text><text x="415" y="174">09:45</text><text x="539" y="174">10:00</text></g></svg></div>
+</div><div class="caption">ArkUI 驾驶舱布局示意　·　示例数据</div></div>
+<div class="stack"><div><h3>固定顶栏，设施排成一行</h3><p>切换页面时保留仪器身份。五个设施胶囊用原生 SymbolGlyph 统一图标尺寸。</p></div>
+<div><h3>滑动查看历史读数</h3><p>Canvas 绘制趋势，手指沿曲线滑动，游标同步显示时间和数值。</p></div>
+<div><h3>2×4 桌面服务卡片</h3><p>主应用把最新摘要推到桌面。点按卡片即可进入概览或告警页。</p></div></div></div></section>
+<section data-title="安卓双模式 APK" data-note="用同一台手机切换模式，展示设备配对后如何作为传感节点。闪光灯和抓拍共用摄像头资源，语音播报时需防止麦克风回采。">
+<h2>一份 APK，让备用手机成为声振节点</h2>
+<p class="lead">监控台用于巡检，传感模式利用手机已有的麦克风、MEMS 加速度计与摄像头。</p>
+<div class="split"><div><div class="phones">
+<div class="phone"><span class="tag">模式 01</span><h3 style="margin:15px 0">监控台</h3><div class="screen">实验室主电闸<p class="red">已断开 · 急停</p></div>
+<div class="screen">设施状态<p class="green">照明　　　开启</p><p>空调　　　关闭</p><p class="green">排风　　　开启</p></div></div>
+<div class="phone" style="background:#eaf2ff"><span class="tag">模式 02</span><h3 style="margin:15px 0">声振节点</h3><div class="screen">相对声级
+<svg viewBox="0 0 182 84" aria-label="声级波形示意"><path d="M6 38v8m10-17v26m10-35v44m10-31v18m10-38v58m10-47v36m10-54v72m10-57v42m10-33v24m10-36v48m10-39v30m10-45v60m10-37v14m10-30v46m10-38v30m10-41v52m10-36v20m10-16v12" stroke="#0a59f7" stroke-width="6" stroke-linecap="round"/></svg>
+</div><div class="screen">离线队列<p><b class="blue">08</b> / 50 条</p></div></div>
+</div><div class="caption">同一 APK 的两种模式　·　界面与数据示意</div></div>
+<div class="stack"><div><h3>配对后即可采集</h3><p>手机上传相对声级与振动数据。掉线时最多缓存 50 条，恢复连接后按队列续传。</p></div>
+<div><h3>Java 桥接现场声光</h3><p>Camera2 控制闪光灯，TTS 播报中文告警。抓拍与闪光灯互斥，避免抢占摄像头。</p></div>
+<div><h3>现场直控数字孪生</h3><p>传感节点也能查看并切换五类设施。所有合闸请求都受服务端联锁约束。</p></div></div></div></section>
+<section data-title="四个工程故障" data-note="重点讲一次看似网络问题的断连和一次连接池卡死。12 路遥测叠加命令压测 10 个连接，结束后还要检查数据库是否继续响应。">
+<h2>四个真实故障，如何定位到代码？</h2>
+<p class="lead">从可观察的症状出发，逐步确认缓冲区、内存布局、连接和异步请求的生命周期。</p>
+<table style="font-size:23px"><colgroup><col style="width:23%"><col style="width:36%"><col></colgroup>
+<tr><th>现场症状</th><th>根因</th><th>修复与复查</th></tr>
+<tr><td>MQTT 频繁断连</td><td>板上 <code>sizeof(ptr) = 4</code>，指针大小被误当成接收缓冲区容量。</td><td>显式传入真实容量，检查长报文接收和连接稳定性。</td></tr>
+<tr><td>SoftAP 地址异常</td><td>LwIP 预编译库与头文件的 <code>struct netif</code> 字段偏移不一致。</td><td>用 <code>netifapi_netif_get_addr()</code> 读取地址，避开 ABI 布局差异。</td></tr>
+<tr><td>MySQL 连接池卡死</td><td>10 个连接被事务占满，后续写事件又申请新连接，形成循环等待。</td><td>提交后先归还连接，再写事件和派发命令。用 12 路遥测并发复测。</td></tr>
+<tr><td>安卓 P0 异步竞态</td><td>配对响应迟到，或松手后麦克风授权才返回，旧请求继续生效。</td><td>校验配对会话和请求序号。对讲松手即取消，迟到音频流立即停轨。</td></tr></table>
+</section>
+<section data-title="自动化验证" data-note="按仓库记录汇报，未在本次制稿中重新执行工程测试。v2.6 提交注明后端 25/25，HANDOFF.md 记录曲库与双板构建。以串口 LAB_BOOT、实物动作与视频验收最新版。">
+<h2>自动化验证通过了哪些环节？</h2>
+<p class="lead">按项目提交与交接记录区分软件回归、构建结果和真机验收。</p>
+<div class="cols" style="flex:.95">
+<div><div class="metric">25<small> / 25</small></div><h3>后端集成测试</h3><p>真实 MySQL 8.0 与 TCP MQTT，覆盖配对、并发控机、归档与联锁。</p></div>
+<div><div class="metric">15<small> / 15</small></div><h3>蜂鸣器曲库单测</h3><p>WSL2 下使用 <code>gcc -Werror</code>，检查 15 曲的播放逻辑与状态切换。</p></div>
+<div><div class="metric">2<small> 份 .bin</small></div><h3>WSL2 双板构建</h3><p>lab001 与 lab002 已生成固件。双固件 0 警告结论待补构建日志。</p></div>
+</div>
+<div class="stack" style="font-size:23px"><div><b class="green">真机记录　</b>MatePad 读取环境数据并控制蜂鸣器，Redmi K60 Pro 实机安装 APK 并连通公网 HTTPS。</div>
+<div class="call warn" style="padding:18px 22px">现场待补录　 最新固件烧录与启动串口、15 曲实响、断网强报警、安卓与平板联动视频。</div></div>
+<p class="small">依据　 v2.6 提交记录　 /　HANDOFF.md　 /　backend/test　 /　docs/deliverables</p>
+</section>
+<section data-title="工程边界与 v3.0" data-note="强调物理执行器仅包括实际连接的蜂鸣器、灯光和手机输出。软件电闸不能提供物理隔离。手机读数受机型、安装位置和环境影响。">
+<h2>哪些动作发生在现场，哪些只发生在软件里？</h2>
+<div class="split" style="align-items:stretch;margin:36px 0;gap:32px">
+<div class="panel" style="background:#eefaf6"><h3 class="green">实物感知与执行</h3>
+<p>环境盒接入 AHT20、MQ-2 与蜂鸣器。手机使用麦克风和加速度计采样，可通过闪光灯和扬声器告警。</p>
+<div class="rule" style="border-color:#059669"><b>测量边界</b><p>手机声振未标定，只能用于相对趋势与异常提示，不能直接给出故障结论。</p></div></div>
+<div class="panel"><h3>数字孪生与软急停</h3><p>电闸、照明、空调、排风和除湿只更新软件状态。虚拟 LOTO 可演示联锁逻辑，无法切断真实电源。</p>
+<div class="rule"><b>部署边界</b><p>Express 与 Aedes 同进程运行。扩展到多个实例前，需要协调消息路由和任务调度。</p></div></div>
+</div>
+<div class="row call"><b>v3.0 路线</b><span>01　mTLS 双向认证</span><span>02　真实继电器与反馈</span><span>03　声振标定与频谱分析</span></div>
+</section>
+<section data-title="120 秒演示与致谢" data-note="预先登录 owner 账号，准备已联网的环境盒和待配对手机。使用标记为模拟的火情剧本，核对 409。清除演练并按当前告警状态处理和复位，确认虚拟主电闸保持断开。">
+<h2>120 秒现场演示</h2>
+<p class="lead">一镜到底，从手机配对到虚拟急停复位。火情使用系统内置演练剧本。</p>
+<div class="steps">
+<div><b>00 – 15 s</b><h3>选仪器</h3><p>平板查看环境盒<br>核对实时读数</p></div>
+<div><b>15 – 35 s</b><h3>配手机</h3><p>输入六位码<br>确认双节点在线</p></div>
+<div><b>35 – 55 s</b><h3>看声振</h3><p>轻拍手机旁桌面<br>查看趋势变化</p></div>
+<div><b>55 – 75 s</b><h3>演练火情</h3><p>触发模拟烟雾<br>观察声光与断闸</p></div>
+<div><b>75 – 95 s</b><h3>验证联锁</h3><p>手机请求合闸<br>核对 409 拒绝</p></div>
+<div><b>95 – 120 s</b><h3>手动复位</h3><p>清演练、处理告警<br>复位后仍断闸</p></div>
+</div>
+<div class="row" style="border-top:1px solid var(--line);padding-top:40px;margin:auto 0">
+<div><h3 style="font-size:42px">恳请各位老师批评指正</h3><p>扬州大学信息工程学院　·　第 28 题</p></div>
+<a class="qr" href="https://github.com/cheng1308945785-hub/smart-lab-harmony" target="_blank" rel="noopener"><svg viewBox="-4 -4 45 45" shape-rendering="crispEdges" aria-label="二维码"><rect x="-4" y="-4" width="45" height="45" fill="white"/><path fill="#0f172a" d="M0 0h7v1H0zM8 0h1v1H8zM11 0h1v1H11zM14 0h1v1H14zM17 0h1v1H17zM19 0h5v1H19zM25 0h1v1H25zM27 0h2v1H27zM30 0h7v1H30zM0 1h1v1H0zM6 1h1v1H6zM9 1h2v1H9zM14 1h3v1H14zM18 1h1v1H18zM20 1h1v1H20zM23 1h1v1H23zM25 1h1v1H25zM28 1h1v1H28zM30 1h1v1H30zM36 1h1v1H36zM0 2h1v1H0zM2 2h3v1H2zM6 2h1v1H6zM8 2h2v1H8zM13 2h1v1H13zM16 2h2v1H16zM19 2h3v1H19zM25 2h1v1H25zM27 2h2v1H27zM30 2h1v1H30zM32 2h3v1H32zM36 2h1v1H36zM0 3h1v1H0zM2 3h3v1H2zM6 3h1v1H6zM11 3h1v1H11zM14 3h1v1H14zM17 3h1v1H17zM20 3h2v1H20zM23 3h4v1H23zM30 3h1v1H30zM32 3h3v1H32zM36 3h1v1H36zM0 4h1v1H0zM2 4h3v1H2zM6 4h1v1H6zM11 4h1v1H11zM18 4h1v1H18zM20 4h2v1H20zM24 4h1v1H24zM26 4h1v1H26zM30 4h1v1H30zM32 4h3v1H32zM36 4h1v1H36zM0 5h1v1H0zM6 5h1v1H6zM8 5h1v1H8zM10 5h3v1H10zM14 5h5v1H14zM24 5h3v1H24zM30 5h1v1H30zM36 5h1v1H36zM0 6h7v1H0zM8 6h1v1H8zM10 6h1v1H10zM12 6h1v1H12zM14 6h1v1H14zM16 6h1v1H16zM18 6h1v1H18zM20 6h1v1H20zM22 6h1v1H22zM24 6h1v1H24zM26 6h1v1H26zM28 6h1v1H28zM30 6h7v1H30zM9 7h1v1H9zM14 7h1v1H14zM17 7h1v1H17zM22 7h4v1H22zM27 7h2v1H27zM0 8h1v1H0zM2 8h1v1H2zM6 8h2v1H6zM9 8h1v1H9zM11 8h1v1H11zM13 8h3v1H13zM17 8h1v1H17zM20 8h4v1H20zM25 8h1v1H25zM28 8h1v1H28zM31 8h1v1H31zM34 8h1v1H34zM36 8h1v1H36zM0 9h1v1H0zM2 9h1v1H2zM9 9h2v1H9zM13 9h1v1H13zM17 9h1v1H17zM20 9h1v1H20zM22 9h1v1H22zM25 9h1v1H25zM28 9h4v1H28zM33 9h4v1H33zM0 10h1v1H0zM3 10h5v1H3zM11 10h1v1H11zM14 10h2v1H14zM17 10h1v1H17zM20 10h1v1H20zM22 10h2v1H22zM28 10h1v1H28zM30 10h1v1H30zM32 10h1v1H32zM34 10h1v1H34zM36 10h1v1H36zM2 11h1v1H2zM7 11h2v1H7zM10 11h2v1H10zM13 11h1v1H13zM18 11h3v1H18zM22 11h1v1H22zM26 11h5v1H26zM33 11h1v1H33zM3 12h1v1H3zM5 12h2v1H5zM8 12h1v1H8zM15 12h2v1H15zM22 12h3v1H22zM28 12h1v1H28zM30 12h2v1H30zM33 12h1v1H33zM36 12h1v1H36zM0 13h3v1H0zM7 13h2v1H7zM11 13h3v1H11zM15 13h2v1H15zM19 13h1v1H19zM21 13h4v1H21zM27 13h1v1H27zM30 13h2v1H30zM33 13h1v1H33zM36 13h1v1H36zM1 14h2v1H1zM4 14h3v1H4zM8 14h2v1H8zM13 14h3v1H13zM17 14h3v1H17zM23 14h8v1H23zM33 14h4v1H33zM0 15h1v1H0zM3 15h1v1H3zM5 15h1v1H5zM7 15h4v1H7zM14 15h1v1H14zM16 15h1v1H16zM18 15h4v1H18zM23 15h2v1H23zM26 15h2v1H26zM30 15h4v1H30zM1 16h1v1H1zM4 16h1v1H4zM6 16h1v1H6zM9 16h4v1H9zM16 16h4v1H16zM21 16h1v1H21zM24 16h5v1H24zM30 16h2v1H30zM36 16h1v1H36zM0 17h4v1H0zM5 17h1v1H5zM7 17h5v1H7zM16 17h3v1H16zM24 17h3v1H24zM30 17h2v1H30zM33 17h4v1H33zM0 18h1v1H0zM2 18h2v1H2zM6 18h6v1H6zM13 18h1v1H13zM16 18h4v1H16zM21 18h2v1H21zM24 18h2v1H24zM27 18h1v1H27zM29 18h1v1H29zM31 18h4v1H31zM36 18h1v1H36zM0 19h3v1H0zM4 19h1v1H4zM7 19h3v1H7zM15 19h2v1H15zM23 19h2v1H23zM26 19h1v1H26zM29 19h1v1H29zM32 19h2v1H32zM0 20h2v1H0zM4 20h3v1H4zM10 20h4v1H10zM16 20h1v1H16zM19 20h1v1H19zM22 20h1v1H22zM24 20h1v1H24zM26 20h1v1H26zM28 20h1v1H28zM30 20h2v1H30zM33 20h1v1H33zM35 20h1v1H35zM0 21h4v1H0zM5 21h1v1H5zM13 21h1v1H13zM15 21h5v1H15zM22 21h4v1H22zM27 21h4v1H27zM35 21h2v1H35zM2 22h2v1H2zM6 22h1v1H6zM8 22h2v1H8zM11 22h1v1H11zM15 22h1v1H15zM19 22h1v1H19zM21 22h3v1H21zM27 22h1v1H27zM33 22h2v1H33zM36 22h1v1H36zM0 23h1v1H0zM2 23h1v1H2zM4 23h2v1H4zM7 23h1v1H7zM9 23h5v1H9zM15 23h1v1H15zM17 23h1v1H17zM20 23h1v1H20zM22 23h1v1H22zM24 23h2v1H24zM28 23h2v1H28zM31 23h3v1H31zM36 23h1v1H36zM0 24h1v1H0zM3 24h4v1H3zM11 24h1v1H11zM13 24h3v1H13zM17 24h1v1H17zM19 24h5v1H19zM25 24h1v1H25zM27 24h1v1H27zM30 24h2v1H30zM35 24h2v1H35zM1 25h2v1H1zM5 25h1v1H5zM8 25h3v1H8zM13 25h1v1H13zM20 25h3v1H20zM25 25h1v1H25zM27 25h2v1H27zM30 25h2v1H30zM36 25h1v1H36zM0 26h2v1H0zM4 26h1v1H4zM6 26h1v1H6zM9 26h1v1H9zM11 26h1v1H11zM13 26h3v1H13zM17 26h1v1H17zM20 26h4v1H20zM27 26h2v1H27zM30 26h1v1H30zM32 26h1v1H32zM34 26h1v1H34zM36 26h1v1H36zM5 27h1v1H5zM9 27h1v1H9zM11 27h1v1H11zM13 27h1v1H13zM18 27h3v1H18zM26 27h3v1H26zM31 27h3v1H31zM0 28h2v1H0zM3 28h1v1H3zM6 28h6v1H6zM14 28h2v1H14zM22 28h3v1H22zM28 28h6v1H28zM35 28h1v1H35zM8 29h1v1H8zM10 29h3v1H10zM15 29h2v1H15zM19 29h1v1H19zM21 29h4v1H21zM27 29h2v1H27zM32 29h1v1H32zM35 29h2v1H35zM0 30h7v1H0zM8 30h1v1H8zM11 30h1v1H11zM13 30h3v1H13zM17 30h4v1H17zM23 30h4v1H23zM28 30h1v1H28zM30 30h1v1H30zM32 30h1v1H32zM36 30h1v1H36zM0 31h1v1H0zM6 31h1v1H6zM11 31h2v1H11zM14 31h3v1H14zM18 31h1v1H18zM20 31h2v1H20zM26 31h3v1H26zM32 31h1v1H32zM35 31h1v1H35zM0 32h1v1H0zM2 32h3v1H2zM6 32h1v1H6zM9 32h4v1H9zM14 32h1v1H14zM16 32h4v1H16zM21 32h1v1H21zM24 32h9v1H24zM35 32h2v1H35zM0 33h1v1H0zM2 33h3v1H2zM6 33h1v1H6zM13 33h2v1H13zM16 33h1v1H16zM18 33h1v1H18zM21 33h1v1H21zM24 33h1v1H24zM26 33h1v1H26zM29 33h1v1H29zM32 33h1v1H32zM35 33h2v1H35zM0 34h1v1H0zM2 34h3v1H2zM6 34h1v1H6zM8 34h3v1H8zM12 34h1v1H12zM14 34h1v1H14zM16 34h1v1H16zM18 34h2v1H18zM21 34h2v1H21zM24 34h1v1H24zM26 34h2v1H26zM29 34h1v1H29zM31 34h3v1H31zM35 34h2v1H35zM0 35h1v1H0zM6 35h1v1H6zM10 35h1v1H10zM13 35h1v1H13zM15 35h2v1H15zM22 35h3v1H22zM26 35h1v1H26zM28 35h3v1H28zM32 35h1v1H32zM0 36h7v1H0zM8 36h3v1H8zM12 36h2v1H12zM16 36h1v1H16zM18 36h2v1H18zM22 36h1v1H22zM24 36h1v1H24zM28 36h1v1H28zM31 36h1v1H31zM33 36h1v1H33zM36 36h1v1H36z"/></svg>GitHub 仓库 ↗</a><a class="qr" href="https://cheng1308945785-hub.github.io/smart-lab-harmony/architecture.html" target="_blank" rel="noopener"><svg viewBox="-4 -4 45 45" shape-rendering="crispEdges" aria-label="二维码"><rect x="-4" y="-4" width="45" height="45" fill="white"/><path fill="#0f172a" d="M0 0h7v1H0zM8 0h2v1H8zM12 0h2v1H12zM16 0h4v1H16zM22 0h1v1H22zM25 0h2v1H25zM30 0h7v1H30zM0 1h1v1H0zM6 1h1v1H6zM9 1h1v1H9zM12 1h2v1H12zM16 1h2v1H16zM19 1h1v1H19zM30 1h1v1H30zM36 1h1v1H36zM0 2h1v1H0zM2 2h3v1H2zM6 2h1v1H6zM8 2h2v1H8zM11 2h5v1H11zM17 2h2v1H17zM21 2h2v1H21zM24 2h3v1H24zM28 2h1v1H28zM30 2h1v1H30zM32 2h3v1H32zM36 2h1v1H36zM0 3h1v1H0zM2 3h3v1H2zM6 3h1v1H6zM9 3h1v1H9zM15 3h1v1H15zM17 3h1v1H17zM19 3h1v1H19zM21 3h2v1H21zM25 3h1v1H25zM28 3h1v1H28zM30 3h1v1H30zM32 3h3v1H32zM36 3h1v1H36zM0 4h1v1H0zM2 4h3v1H2zM6 4h1v1H6zM9 4h1v1H9zM13 4h2v1H13zM16 4h3v1H16zM21 4h1v1H21zM25 4h1v1H25zM28 4h1v1H28zM30 4h1v1H30zM32 4h3v1H32zM36 4h1v1H36zM0 5h1v1H0zM6 5h1v1H6zM8 5h1v1H8zM13 5h1v1H13zM20 5h1v1H20zM22 5h1v1H22zM24 5h2v1H24zM28 5h1v1H28zM30 5h1v1H30zM36 5h1v1H36zM0 6h7v1H0zM8 6h1v1H8zM10 6h1v1H10zM12 6h1v1H12zM14 6h1v1H14zM16 6h1v1H16zM18 6h1v1H18zM20 6h1v1H20zM22 6h1v1H22zM24 6h1v1H24zM26 6h1v1H26zM28 6h1v1H28zM30 6h7v1H30zM12 7h1v1H12zM15 7h1v1H15zM18 7h1v1H18zM20 7h1v1H20zM22 7h1v1H22zM24 7h1v1H24zM26 7h2v1H26zM0 8h1v1H0zM2 8h1v1H2zM6 8h2v1H6zM9 8h2v1H9zM13 8h1v1H13zM16 8h4v1H16zM22 8h1v1H22zM27 8h1v1H27zM31 8h1v1H31zM34 8h1v1H34zM36 8h1v1H36zM3 9h1v1H3zM5 9h1v1H5zM7 9h2v1H7zM10 9h1v1H10zM12 9h1v1H12zM16 9h3v1H16zM23 9h3v1H23zM27 9h2v1H27zM30 9h2v1H30zM33 9h4v1H33zM2 10h8v1H2zM11 10h2v1H11zM14 10h1v1H14zM16 10h1v1H16zM19 10h1v1H19zM21 10h1v1H21zM23 10h1v1H23zM25 10h3v1H25zM29 10h3v1H29zM33 10h2v1H33zM36 10h1v1H36zM0 11h2v1H0zM7 11h1v1H7zM9 11h3v1H9zM14 11h3v1H14zM22 11h1v1H22zM24 11h1v1H24zM29 11h2v1H29zM33 11h1v1H33zM1 12h1v1H1zM4 12h1v1H4zM6 12h2v1H6zM12 12h1v1H12zM19 12h1v1H19zM23 12h2v1H23zM26 12h2v1H26zM30 12h2v1H30zM33 12h1v1H33zM36 12h1v1H36zM0 13h1v1H0zM4 13h1v1H4zM11 13h2v1H11zM14 13h4v1H14zM19 13h3v1H19zM23 13h1v1H23zM25 13h3v1H25zM30 13h2v1H30zM33 13h1v1H33zM36 13h1v1H36zM1 14h1v1H1zM3 14h1v1H3zM5 14h3v1H5zM10 14h1v1H10zM12 14h1v1H12zM15 14h1v1H15zM19 14h2v1H19zM23 14h1v1H23zM25 14h3v1H25zM33 14h2v1H33zM36 14h1v1H36zM0 15h2v1H0zM3 15h1v1H3zM5 15h1v1H5zM10 15h2v1H10zM17 15h1v1H17zM24 15h1v1H24zM29 15h1v1H29zM31 15h3v1H31zM35 15h1v1H35zM1 16h2v1H1zM4 16h3v1H4zM10 16h1v1H10zM14 16h2v1H14zM17 16h1v1H17zM20 16h1v1H20zM23 16h1v1H23zM27 16h2v1H27zM30 16h1v1H30zM1 17h1v1H1zM3 17h2v1H3zM8 17h3v1H8zM12 17h1v1H12zM17 17h1v1H17zM20 17h1v1H20zM23 17h3v1H23zM27 17h2v1H27zM30 17h2v1H30zM35 17h2v1H35zM1 18h1v1H1zM4 18h4v1H4zM13 18h3v1H13zM17 18h2v1H17zM20 18h1v1H20zM22 18h6v1H22zM29 18h1v1H29zM32 18h1v1H32zM34 18h1v1H34zM36 18h1v1H36zM2 19h1v1H2zM8 19h1v1H8zM12 19h2v1H12zM18 19h3v1H18zM24 19h1v1H24zM26 19h3v1H26zM33 19h1v1H33zM4 20h4v1H4zM9 20h3v1H9zM13 20h1v1H13zM15 20h2v1H15zM20 20h1v1H20zM22 20h2v1H22zM26 20h1v1H26zM30 20h2v1H30zM33 20h1v1H33zM35 20h1v1H35zM1 21h1v1H1zM5 21h1v1H5zM7 21h3v1H7zM12 21h1v1H12zM15 21h2v1H15zM19 21h3v1H19zM23 21h1v1H23zM25 21h3v1H25zM30 21h1v1H30zM36 21h1v1H36zM3 22h2v1H3zM6 22h1v1H6zM9 22h1v1H9zM12 22h1v1H12zM15 22h1v1H15zM17 22h11v1H17zM33 22h4v1H33zM1 23h1v1H1zM5 23h1v1H5zM8 23h1v1H8zM10 23h1v1H10zM13 23h1v1H13zM16 23h1v1H16zM18 23h1v1H18zM20 23h1v1H20zM26 23h8v1H26zM1 24h1v1H1zM6 24h1v1H6zM10 24h1v1H10zM12 24h1v1H12zM14 24h1v1H14zM16 24h5v1H16zM27 24h2v1H27zM30 24h2v1H30zM36 24h1v1H36zM1 25h1v1H1zM4 25h2v1H4zM10 25h1v1H10zM16 25h3v1H16zM21 25h4v1H21zM26 25h2v1H26zM30 25h2v1H30zM36 25h1v1H36zM0 26h3v1H0zM5 26h2v1H5zM8 26h1v1H8zM13 26h1v1H13zM16 26h1v1H16zM19 26h2v1H19zM23 26h1v1H23zM25 26h1v1H25zM27 26h1v1H27zM30 26h4v1H30zM36 26h1v1H36zM2 27h1v1H2zM4 27h2v1H4zM8 27h2v1H8zM12 27h1v1H12zM15 27h2v1H15zM18 27h1v1H18zM20 27h1v1H20zM23 27h1v1H23zM29 27h1v1H29zM32 27h1v1H32zM35 27h1v1H35zM0 28h3v1H0zM4 28h1v1H4zM6 28h1v1H6zM8 28h1v1H8zM10 28h1v1H10zM12 28h2v1H12zM16 28h1v1H16zM18 28h1v1H18zM23 28h1v1H23zM26 28h1v1H26zM28 28h6v1H28zM35 28h1v1H35zM8 29h1v1H8zM10 29h2v1H10zM13 29h5v1H13zM19 29h2v1H19zM23 29h1v1H23zM26 29h1v1H26zM28 29h1v1H28zM32 29h1v1H32zM35 29h2v1H35zM0 30h7v1H0zM8 30h3v1H8zM13 30h1v1H13zM15 30h1v1H15zM19 30h1v1H19zM21 30h1v1H21zM23 30h1v1H23zM25 30h1v1H25zM28 30h1v1H28zM30 30h1v1H30zM32 30h1v1H32zM36 30h1v1H36zM0 31h1v1H0zM6 31h1v1H6zM12 31h2v1H12zM15 31h1v1H15zM17 31h1v1H17zM23 31h2v1H23zM27 31h2v1H27zM32 31h1v1H32zM36 31h1v1H36zM0 32h1v1H0zM2 32h3v1H2zM6 32h1v1H6zM9 32h2v1H9zM13 32h3v1H13zM17 32h1v1H17zM20 32h1v1H20zM23 32h2v1H23zM27 32h6v1H27zM35 32h2v1H35zM0 33h1v1H0zM2 33h3v1H2zM6 33h1v1H6zM9 33h1v1H9zM11 33h2v1H11zM17 33h1v1H17zM19 33h2v1H19zM23 33h2v1H23zM28 33h2v1H28zM32 33h3v1H32zM0 34h1v1H0zM2 34h3v1H2zM6 34h1v1H6zM8 34h3v1H8zM12 34h1v1H12zM15 34h1v1H15zM19 34h1v1H19zM23 34h1v1H23zM25 34h1v1H25zM29 34h1v1H29zM31 34h2v1H31zM34 34h1v1H34zM36 34h1v1H36zM0 35h1v1H0zM6 35h1v1H6zM9 35h1v1H9zM18 35h1v1H18zM20 35h1v1H20zM22 35h1v1H22zM24 35h1v1H24zM26 35h5v1H26zM32 35h2v1H32zM0 36h7v1H0zM8 36h1v1H8zM10 36h1v1H10zM12 36h2v1H12zM15 36h1v1H15zM20 36h1v1H20zM23 36h1v1H23zM26 36h1v1H26zM28 36h2v1H28zM31 36h1v1H31zM33 36h1v1H33zM36 36h1v1H36z"/></svg>在线白皮书 ↗</a></div>
+</section>
+<nav aria-label="演示控制">
+<button id="prev" aria-label="上一页">←</button><button id="grid" aria-pressed="false">总览 G</button><button id="notes" aria-pressed="false">备注 N</button><button id="full">全屏 F</button><button id="next" aria-label="下一页">→</button>
+</nav>
+<aside hidden aria-live="polite"></aside>
+<div id="overview" hidden></div>
+<div id="progress"></div>
+</main>
+<script>
+const one=s=>document.querySelector(s), slides=Array.from(document.querySelectorAll('section'));
+const menu=one('#overview'), note=one('aside'), pad=n=>String(n).padStart(2,'0');
+let current=0;
+slides.forEach((slide,i)=>{
+ const label=slide.dataset.title;
+ slide.insertAdjacentHTML('afterbegin','<header><div class="brand"><svg viewBox="0 0 44 36" aria-hidden="true"><path d="M2 19H10L15 8L22 30L29 4L34 19H42" stroke="currentColor" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>SMART LAB　/　HARMONY</div><span>'+(i?label:'扬州大学　 /　电子信息工程专业综合实习答辩')+'</span></header>');
+ slide.insertAdjacentHTML('beforeend','<footer><span>smart-lab-harmony　 ·　 v2.6 Hardened</span><span>'+pad(i+1)+'　/　'+slides.length+'</span></footer>');
+ const btn=document.createElement('button');
+ btn.innerHTML='<b>'+pad(i+1)+'</b>'+label;
+ btn.onclick=()=>{overview(false);show(i)};
+ menu.append(btn);
+});
+function show(index){
+ current=Math.max(0,Math.min(index,slides.length-1));
+ slides.forEach((s,i)=>{s.classList.toggle('on',i===current);menu.children[i].setAttribute('aria-current',String(i===current))});
+ note.textContent=slides[current].dataset.note;
+ one('#progress').style.width=(current+1)/slides.length*100+'%';
+ one('#prev').disabled=current===0;
+ one('#next').disabled=current===slides.length-1;
+}
+function overview(open){
+ menu.hidden=!open;
+ one('#grid').setAttribute('aria-pressed',String(open));
+ if(open){note.hidden=true;one('#notes').setAttribute('aria-pressed','false');menu.children[current].focus()}
+}
+function toggleNotes(){
+ overview(false);note.hidden=!note.hidden;
+ one('#notes').setAttribute('aria-pressed',String(!note.hidden));
+}
+async function fullscreen(){
+ try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
+ catch{one('#full').textContent='请按 F11'}
+}
+document.addEventListener('fullscreenchange',()=>{one('#full').textContent=document.fullscreenElement?'退出 F':'全屏 F';fit()});
+function move(n){overview(false);show(current+n)}
+one('#prev').onclick=()=>move(-1);one('#next').onclick=()=>move(1);
+one('#grid').onclick=()=>overview(menu.hidden);one('#notes').onclick=toggleNotes;one('#full').onclick=fullscreen;
+document.addEventListener('keydown',e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey)return;
+ const k=e.key.toLowerCase();
+ if(k==='g')overview(menu.hidden);
+ else if(k==='n')toggleNotes();
+ else if(k==='f')fullscreen();
+ else if(k==='escape'){overview(false);note.hidden=true;one('#notes').setAttribute('aria-pressed','false')}
+ else if(!menu.hidden){
+ const step={arrowleft:-1,arrowright:1,arrowup:-5,arrowdown:5}[k];
+ if(!step)return;
+ const idx=Array.from(menu.children).indexOf(document.activeElement);
+ menu.children[(idx+step+slides.length)%slides.length].focus();
+ }
+ else if(['arrowright','arrowdown',' ','pagedown'].includes(k))move(1);
+ else if(['arrowleft','arrowup','pageup'].includes(k))move(-1);
+ else if(k==='home')show(0);
+ else if(k==='end')show(slides.length-1);
+ else return;
+ e.preventDefault();
+});
+function fit(){document.documentElement.style.setProperty('--scale',Math.min(innerWidth/1440,innerHeight/810))}
+window.addEventListener('resize',fit);fit();show(0);
+</script></body></html>

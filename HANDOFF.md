@@ -157,9 +157,18 @@
     - 新增东八区定时 15 首曲库作息调度、Owner 专属 5 个一键答辩演练剧本、以及 `GET /api/v1/devices/:deviceId/facility-twin` 供备用安卓传感手机大屏实时显示 5 大设施运行灯与软急停警告；
     - 后端 **15/15 真 MySQL 8.0.45 + 真 TCP MQTT 集成测试全绿**；鸿蒙平板最新 `.hap` 已 `hdc install -r` 实装 MatePad 11.5 S；安卓最新 v2.5 APK 已由 GitHub Actions 编译通过并同步覆盖至桌面 `05_鸿蒙实习_烧录与工具\SmartLab-Android.apk`。
   - **正式工程文档同步**：已完成并同步至 v2.5 的正式文档包括 [系统设计说明书](docs/系统设计说明书.md)、[数据库设计说明书](docs/数据库设计说明书.md)、[CONTRACT.md](docs/CONTRACT.md)、[architecture.html](docs/architecture.html) 与 [README.md](README.md)。
-- [ ] **下一步终局收尾清单**：
-  1. **实物联调留证**：重启桌面 `02_一键启停服务` 拉起 v2.5 后端、用 HiBurn 烧录桌面最新版 `lab001_env_oled_allinone.bin` 实测 15 首蜂鸣器与一键演练四端联动、录制 2 分钟一镜到底答辩实物视频、导出保底 SQL 快照。
-  2. **终局文档收割（70% 成绩大头）**：补齐需求分析说明书、项目计划表、实习日记、5000+ 字个人实习报告与答辩 PPT → 打 `v1.0-release` 正式封板！
+- [x] **★ v2.6 企业级全栈安全/并发加固 + 3人全套课程交付物与答辩资产合龙（2026-12-26 落地，已全量推送 GitHub）**：
+  - **三路架构深审 + 全栈 P0/P1 加固（`f7e10a0`）**：
+    - **Hi3861 固件 6 项 P1 修复**：修复 49.7 天 32-bit 溢出重触发 MQ-2 预热、防抖/恢复次数=1 越界、滞回>=阈值死锁、改阈值清旧计数、PWM 停止失败状态污染及失败指令误入去重表伪造成功；WSL2 零警告重编双 `.bin` 并同步至桌面（`lab001` MD5 `125EDBB40A25F4E645097211476B410C`，`lab002` MD5 `FDEE9893EB19642549FE96FCF0461432`）。
+    - **后端 P0/P1 加固 + `25/25` 真库与 TCP MQTT 集成测试全绿**：根治 MySQL 10 连接池事务内调 `recordEvent` 死锁、`pullPendingCommands` 补齐回滚保护、统一历史防抖排除 `warming_up`、单点超标烟雾直接阻断急停复位/合闸、强阻断联锁期间手动静音返回 `409 LOCAL_ALARM_ACTIVE`、火情自动抢占冲突低优指令、`clear_demo` 绝不误合手动断闸且不覆盖真实故障、`redeemPairingCode` 统一先锁仪器防死锁、MQTT `/command-results` 接入 Zod 强校验。
+    - **双端 P0/P1 并发加固**：根除安卓 3 项 P0（配对中途退出卸载仍启采集、按住对讲松手权限回调仍录音上传、切服凭据泄露及 `/health` 去鉴权）+ A1 停机晚到指令；修复鸿蒙 H1/H2/H4/H7（新建仪器快照对齐、弹窗锁定目标值、列表轮询防乱序、切仪器清编辑锁）；最新签名 `.hap` 已直装 **MatePad 11.5 S (`73ZUN26121G08744`)**；GitHub Actions 已产出最新 v2.6 `SmartLab-Android.apk` 并同步覆盖至桌面目录。
+  - **70% 课程交付物（三人均分 `32% / 35% / 33%`）与展示资产全套完稿**：
+    - 团队文档（`docs/deliverables/`）：`01_项目计划表.md`（2,516 字）、`02_需求分析说明书.md`（4,882 字）、`09_答辩严厉评委30问反杀手册.md`（7,791 字）、`10_校招简历项目写法与高频面试深挖包.md`（5,676 字）；
+    - 3 人独立个人实习日记：`03` 成员A（3,612 字）/ `04` 成员B（3,728 字）/ `05` 成员C（3,782 字），预留 Day 6 现场实物验收槽位不造假；
+    - 3 人独立 7,800+ 字个人实习报告：`06` 成员A（7,860 字）/ `07` 成员B（7,875 字）/ `08` 成员C（7,902 字），每份含 4 张紧凑 A4 可读 Mermaid 图与全解读表格；
+    - 在线与答辩展示：`docs/defense_ppt.html`（15 页离线可用、Chrome 验证 15 页无溢出 PDF 导出答辩 PPT），以及 `docs/index.html` 与 `docs/architecture.html` 全量升级至 `v2.6`。
+- [ ] **唯一剩余实物现场收尾（零代码改动，仅实操留证）**：
+  1. **现场烧录与 120 秒一镜到底留证**：重启桌面 `02_一键启停服务` 拉起最新 `v2.6` 后端 → 用 HiBurn 烧录桌面最新 `lab001_env_oled_allinone.bin`（MD5 `125EDBB40A25F4E645097211476B410C`）→ 实测 15 首蜂鸣器与一键演练四端联动 → 录制 120 秒一镜到底视频、补填 3 份日记的 Day 6 实测记录并把 3 份占位姓名/学号替换为实名 → 导出 Word/PDF 提交！
 - **启动本地全栈 & 编译命令备忘**：
   - 一键启停全套（MySQL + 后端/MQTT + SakuraFrp）：`C:\Users\cheng\Tools\smartlab\start-all.cmd`（停：`stop-all.cmd`）
   - 单独启 MySQL：`C:\Users\cheng\Tools\mysql-8.0.45-winx64\start-mysql.cmd`（停：`stop-mysql.cmd`）
