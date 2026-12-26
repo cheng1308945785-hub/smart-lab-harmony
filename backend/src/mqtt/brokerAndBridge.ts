@@ -24,6 +24,14 @@ function reportInboundFailure(topic: string, error: unknown): void {
   console.error(`MQTT message handling failed for ${topic}`, error);
 }
 
+const commandResultSchema = z.object({
+  cmdId: z.string().min(1).max(64),
+  status: z.enum(['succeeded', 'failed']),
+  resultCode: z.string().min(1).max(32),
+  resultMessage: z.string().max(255).optional(),
+  actualState: z.record(z.string(), z.unknown())
+});
+
 const mqttTelemetrySchema = z.object({
   sampleId: z.string().min(1).max(36),
   bootId: z.string().min(1).max(64),
@@ -131,13 +139,8 @@ export async function startMqttBroker(options: { host?: string; port?: number } 
       }).catch(error => reportInboundFailure(packet.topic, error));
     } else {
       void Promise.resolve().then(() => {
-        const result = decodeJson(packet.payload);
-        return labService.submitCommandResult(deviceId, result.cmdId, {
-          status: result.status,
-          resultCode: result.resultCode,
-          resultMessage: result.resultMessage,
-          actualState: result.actualState
-        }, traceId);
+        const { cmdId, ...result } = commandResultSchema.parse(decodeJson(packet.payload));
+        return labService.submitCommandResult(deviceId, cmdId, result, traceId);
       }).catch(error => reportInboundFailure(packet.topic, error));
     }
   });

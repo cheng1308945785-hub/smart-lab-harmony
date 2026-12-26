@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import {
   clearAuth,
   getServerUrl,
+  getNodeConfig,
+  type NodeConfig,
   LOCAL_SERVER_URL,
   PUBLIC_SERVER_URL,
   setAccessToken,
@@ -11,6 +13,39 @@ import {
 import { checkHealth, HttpClientError, login, register } from '../services/httpClient';
 import { BrandMark, Chip, UiIcon } from '../components/Icons';
 import type { ModalRequest, User } from '../types';
+
+// getNodeConfig supplies demo credentials for missing or blank values.
+// Keep an explicit unpaired state across reloads until the next config save.
+const NODE_CONFIG_KEY = 'smart_lab_node_config';
+const UNPAIRED_CONFIG = JSON.stringify({ deviceId: '', deviceToken: '' });
+
+export function loadSensorConfig(): NodeConfig {
+  const config = getNodeConfig();
+  try {
+    if (localStorage.getItem(NODE_CONFIG_KEY) !== UNPAIRED_CONFIG) return config;
+  } catch {
+    // Storage unavailable. Stay unpaired.
+  }
+  return { deviceId: '', deviceToken: '', intervalMs: config.intervalMs };
+}
+
+function switchServer(next: string): boolean {
+  // Clear device data before publishing the URL, including switches from login/account.
+  const queueKey = 'smart_lab_offline_queue';
+  try {
+    const config = localStorage.getItem(NODE_CONFIG_KEY);
+    const queue = localStorage.getItem(queueKey);
+    localStorage.setItem(NODE_CONFIG_KEY, UNPAIRED_CONFIG);
+    localStorage.removeItem(queueKey);
+    if (setServerUrl(next)) return true;
+    if (config === null) localStorage.removeItem(NODE_CONFIG_KEY);
+    else localStorage.setItem(NODE_CONFIG_KEY, config);
+    if (queue !== null) localStorage.setItem(queueKey, queue);
+  } catch {
+    // Storage unavailable. Keep the existing server.
+  }
+  return false;
+}
 
 export function ServerPanel({
   signedIn = false,
@@ -39,6 +74,31 @@ export function ServerPanel({
       setStatus('请输入完整地址，例如 https://yd.frp-cat.com:51694');
       return false;
     }
+    let origin: string;
+    try {
+      origin = new URL(next).origin;
+    } catch {
+      setStatus('请输入有效的服务器地址');
+      return false;
+    }
+    const commit = (): boolean => {
+      const previous = getServerUrl();
+      const ok = next === previous || switchServer(next);
+      if (ok && next !== previous) {
+        let previousOrigin = '';
+        try {
+          previousOrigin = new URL(previous).origin;
+        } catch {
+          // Treat invalid legacy addresses as a change of origin.
+        }
+        if (signedIn || origin !== previousOrigin) clearAuth();
+        onServerSwitched?.();
+      }
+      setSavedServerUrl(getServerUrl());
+      setSuccess(ok);
+      setStatus(ok ? '地址已保存' : '地址保存失败');
+      return ok;
+    };
     if (signedIn && next !== serverUrl && onOpenModal) {
       onOpenModal(
         {
@@ -48,20 +108,11 @@ export function ServerPanel({
           cancelText: '取消',
           tone: 'warn',
         },
-        () => {
-          clearAuth();
-          setServerUrl(next);
-          setSavedServerUrl(next);
-          onServerSwitched?.();
-        },
+        () => { commit(); },
       );
       return false;
     }
-    const ok = setServerUrl(next);
-    setSavedServerUrl(getServerUrl());
-    setSuccess(ok);
-    setStatus(ok ? '地址已保存' : '地址保存失败');
-    return ok;
+    return commit();
   };
 
   const test = async () => {
@@ -276,7 +327,7 @@ export function LoginView({ onAuthenticated, onEnterSensorNode }: { onAuthentica
 
           <hr className="divider" />
           <ServerPanel locked={busy} />
-          <button type="button" className="login-sensor-entry" onClick={onEnterSensorNode}>
+          <button type="button" className="login-sensor-entry" disabled={busy} onClick={onEnterSensorNode}>
             <span className="login-sensor-icon">
               <UiIcon name="waveform" size={18} />
             </span>

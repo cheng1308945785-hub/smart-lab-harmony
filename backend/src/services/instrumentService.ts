@@ -693,21 +693,10 @@ export async function redeemPairingCode(
   let instrumentName = '';
   try {
     await conn.beginTransaction();
-    const [rows] = await conn.execute<mysql.RowDataPacket[]>(
-      'SELECT * FROM pairing_codes WHERE code_hash=? FOR UPDATE',
-      [codeHash]
-    );
-    const codeRow = rows[0];
-    if (
-      !codeRow ||
-      codeRow.consumed_at !== null ||
-      codeRow.node_kind !== 'phone' ||
-      new Date(codeRow.expires_at).getTime() <= Date.now()
-    ) {
-      throw new AppError(400, 'INVALID_PAIRING_CODE', 'Pairing code is invalid or expired');
-    }
-
-    instrumentId = Number(codeRow.instrument_id);
+    const [lookup] = await conn.execute<mysql.RowDataPacket[]>(
+      'SELECT instrument_id FROM pairing_codes WHERE code_hash=?', [codeHash]);
+    if (!lookup[0]) throw new AppError(400, 'INVALID_PAIRING_CODE', 'Pairing code is invalid or expired');
+    instrumentId = Number(lookup[0].instrument_id);
     const [instRows] = await conn.execute<mysql.RowDataPacket[]>(
       'SELECT instrument_id, name FROM instruments WHERE instrument_id=? FOR UPDATE',
       [instrumentId]
@@ -715,6 +704,20 @@ export async function redeemPairingCode(
     if (!instRows[0]) {
       throw new AppError(400, 'INVALID_PAIRING_CODE', 'Pairing code is invalid or expired');
     }
+    const [rows] = await conn.execute<mysql.RowDataPacket[]>(
+      'SELECT * FROM pairing_codes WHERE code_hash=? FOR UPDATE',
+      [codeHash]
+    );
+    const codeRow = rows[0];
+    if (
+      !codeRow || Number(codeRow.instrument_id) !== instrumentId ||
+      codeRow.consumed_at !== null ||
+      codeRow.node_kind !== 'phone' ||
+      new Date(codeRow.expires_at).getTime() <= Date.now()
+    ) {
+      throw new AppError(400, 'INVALID_PAIRING_CODE', 'Pairing code is invalid or expired');
+    }
+
     instrumentName = String(instRows[0].name);
     const ts = now();
 

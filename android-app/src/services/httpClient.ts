@@ -321,7 +321,7 @@ function buildQuery(params: Record<string, string | number | undefined>): string
   return pairs.length > 0 ? `?${pairs.join('&')}` : '';
 }
 
-export const checkHealth = () => request<HealthData>('/api/v1/health', 'GET');
+export const checkHealth = () => rawHttp<HealthData>('/api/v1/health', 'GET', {}, undefined, true, false);
 export const login = (payload: LoginRequest) => request<LoginData>('/api/v1/auth/login', 'POST', payload);
 export const register = (payload: RegisterRequest) => request<User>('/api/v1/auth/register', 'POST', payload);
 export const logout = () => request<LogoutResult>('/api/v1/auth/logout', 'POST');

@@ -1,8 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   MAX_OFFLINE_QUEUE,
   formatBeijingTime,
-  getNodeConfig,
   getOfflineQueue,
   getServerUrl,
   saveOfflineQueue,
@@ -26,7 +25,7 @@ import {
 } from '../services/httpClient';
 import type { DeviceFacilityTwin, FacilityKey } from '../types';
 import { Chip, UiIcon } from '../components/Icons';
-import { ServerPanel } from './LoginView';
+import { loadSensorConfig, ServerPanel } from './LoginView';
 
 interface NativeHardwareBridge {
   hasTorch?: () => boolean;
@@ -86,7 +85,7 @@ function speakChinese(text: string): boolean {
 }
 
 export function SensorNodeView({ onExit }: { onExit: () => void }) {
-  const [config, setConfig] = useState<NodeConfig>(() => getNodeConfig());
+  const [config, setConfig] = useState<NodeConfig>(loadSensorConfig);
   const isBound = Boolean(config.instrumentName || (config.deviceId && config.deviceId !== 'lab002' && config.deviceToken));
   const [running, setRunning] = useState(false);
   const [networkError, setNetworkError] = useState('');
@@ -122,6 +121,8 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
   const [twinBusyKey, setTwinBusyKey] = useState('');
   const [twinError, setTwinError] = useState('');
 
+  const mountedRef = useRef(false);
+  const sessionGenRef = useRef(0);
   const runningRef = useRef(false);
   const twinTimerRef = useRef<number | null>(null);
   const configRef = useRef(config);
@@ -151,9 +152,9 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
   const torchTimerRef = useRef<number | null>(null);
   const torchPhaseRef = useRef(false);
 
-  useEffect(() => {
-    configRef.current = config;
-  }, [config]);
+  const sessionActive = useCallback((gen: number, deviceId: string) =>
+    mountedRef.current && runningRef.current && sessionGenRef.current === gen &&
+    configRef.current.deviceId === deviceId, []);
 
   useEffect(() => {
     const nav = navigator as Navigator & {
@@ -265,6 +266,9 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
       if (!navigator.mediaDevices?.getUserMedia) return false;
       const cfg = configRef.current;
       if (!cfg.deviceId || !cfg.deviceToken) return false;
+      const gen = sessionGenRef.current;
+      const active = () => sessionActive(gen, cfg.deviceId);
+      if (!active()) return false;
       // Pause torch momentarily so back camera can open cleanly
       const wasTorch = torchTimerRef.current !== null;
       if (wasTorch) stopTorchStrobe();
@@ -276,14 +280,18 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
             audio: false,
           });
         } catch {
+          if (!active()) return false;
           stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
         }
+        if (!active()) return false;
         const video = document.createElement('video');
         video.srcObject = stream;
         video.muted = true;
         video.playsInline = true;
         await video.play();
+        if (!active()) return false;
         await new Promise((resolve) => window.setTimeout(resolve, 260));
+        if (!active()) return false;
         const vw = video.videoWidth || 640;
         const vh = video.videoHeight || 360;
         const targetW = Math.min(640, vw);
@@ -301,6 +309,7 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
           trigger,
           capturedAt: new Date().toISOString(),
         });
+        if (!active()) return false;
         setLastSnapLabel(
           `${trigger === 'preview' ? '看护帧' : trigger === 'alarm' ? '告警抓拍' : '手动抓拍'} · ${new Date().toLocaleTimeString('zh-CN', { hour12: false })}`,
         );
@@ -309,10 +318,10 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
         return false;
       } finally {
         stream?.getTracks().forEach((t) => t.stop());
-        if (wasTorch) startTorchStrobe();
+        if (wasTorch && active()) startTorchStrobe();
       }
     },
-    [startTorchStrobe, stopTorchStrobe],
+    [sessionActive, startTorchStrobe, stopTorchStrobe],
   );
 
   const stopPreviewLoop = useCallback(() => {
@@ -355,13 +364,14 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
 
   // Race-free queue flush: removes only explicitly synced sampleIds from live storage
   const flushOfflineQueue = useCallback(async (maxBatch = 10): Promise<boolean> => {
-    if (flushingRef.current) return false;
+    if (!mountedRef.current || flushingRef.current) return false;
     const snapshot = getOfflineQueue();
     if (snapshot.length === 0) {
       setQueueCount(0);
       return true;
     }
     const cfg = configRef.current;
+    const gen = sessionGenRef.current;
     flushingRef.current = true;
     setFlushing(true);
     const completedIds = new Set<string>();
@@ -376,8 +386,10 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
         if (halted || completedIds.size >= maxBatch) break;
         try {
           await postDeviceTelemetry(cfg.deviceId, cfg.deviceToken, item.payload);
+          if (!mountedRef.current || gen !== sessionGenRef.current) return false;
           completedIds.add(item.payload.sampleId);
         } catch (err) {
+          if (!mountedRef.current || gen !== sessionGenRef.current) return false;
           if (err instanceof HttpClientError && err.apiError.code === 'DUPLICATE_SAMPLE') {
             completedIds.add(item.payload.sampleId);
             continue;
@@ -418,16 +430,18 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
   }, [flushOfflineQueue]);
 
   const postReceipt = useCallback(async (command: NodeCommand, payload: DeviceCommandResultPayload) => {
+    const gen = sessionGenRef.current;
     try {
       const cfg = configRef.current;
       await postCommandResult(cfg.deviceId, cfg.deviceToken, command.cmdId, payload);
     } catch (err) {
+      if (!mountedRef.current || gen !== sessionGenRef.current) return;
       setNetworkError(err instanceof HttpClientError ? err.apiError.message : '回执上报失败');
     }
   }, []);
 
   const handleCommand = useCallback(
-    async (command: NodeCommand) => {
+    async (command: NodeCommand, active: () => boolean) => {
       if (handledCmdsRef.current.has(command.cmdId)) return;
       if (command.expiresAt && Date.parse(command.expiresAt) <= Date.now()) return;
       handledCmdsRef.current.add(command.cmdId);
@@ -492,16 +506,19 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
         }
         try {
           const dataUrl = await fetchDeviceVoiceClip(cfg.deviceId, cfg.deviceToken, clipId, desired.mimeType || 'audio/webm');
+          if (!active()) return;
           micMutedForPlaybackRef.current = true;
           setRemoteText('正在播放远程对讲语音…');
           const audio = new Audio(dataUrl);
           const resumeMic = () => {
+            if (!active()) return;
             micMutedForPlaybackRef.current = false;
             setRemoteText('INSTRUMENT NORMAL');
           };
           audio.onended = resumeMic;
           audio.onerror = resumeMic;
           await audio.play();
+          if (!active()) return;
           window.setTimeout(resumeMic, 12000);
           await postReceipt(command, {
             status: 'succeeded',
@@ -510,6 +527,7 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
             actualState: { clipId, played: true },
           });
         } catch {
+          if (!active()) return;
           micMutedForPlaybackRef.current = false;
           await postReceipt(command, {
             status: 'failed',
@@ -538,6 +556,7 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
           });
         } else {
           const ok = await captureAndUploadSnapshot('manual');
+          if (!active()) return;
           await postReceipt(command, {
             status: ok ? 'succeeded' : 'failed',
             resultCode: ok ? 'OK' : 'CAMERA_UNAVAILABLE',
@@ -561,16 +580,24 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
     if (!runningRef.current) return;
     try {
       const cfg = configRef.current;
-      const response = await pullPendingCommands(cfg.deviceId, cfg.deviceToken);
+      const gen = sessionGenRef.current;
+      const activeDeviceId = cfg.deviceId;
+      const active = () => sessionActive(gen, activeDeviceId);
+      const response = await pullPendingCommands(activeDeviceId, cfg.deviceToken);
+      if (!active()) return;
       const commands = Array.isArray(response.data) ? (response.data as NodeCommand[]) : [];
-      for (const command of commands) await handleCommand(command);
+      for (const command of commands) {
+        await handleCommand(command, active);
+        if (!active()) return;
+      }
     } catch {
       // telemetry loop reports network state & caches offline readings
     }
-  }, [handleCommand]);
+  }, [handleCommand, sessionActive]);
 
   const uploadWindow = useCallback(async () => {
     if (!runningRef.current || uploadInFlightRef.current) return;
+    const gen = sessionGenRef.current;
     uploadInFlightRef.current = true;
     try {
       const cfg = configRef.current;
@@ -613,6 +640,7 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
 
       if (getOfflineQueue().length > 0) {
         const ok = await flushOfflineQueue(10);
+        if (!sessionActive(gen, cfg.deviceId)) return;
         if (!ok) {
           enqueueOffline(cfg.deviceId, payload);
           setNetworkError(`网络离线 · 采样已自动缓存到本地队列（最多 ${MAX_OFFLINE_QUEUE} 条），恢复后自动补传`);
@@ -622,9 +650,11 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
 
       try {
         await postDeviceTelemetry(cfg.deviceId, cfg.deviceToken, payload);
+        if (!sessionActive(gen, cfg.deviceId)) return;
         setLastUpload(formatBeijingTime(timestamp).slice(-8));
         setNetworkError('');
       } catch (err) {
+        if (!sessionActive(gen, cfg.deviceId)) return;
         if (err instanceof HttpClientError && (err.statusCode === 401 || err.statusCode === 403 || err.statusCode === 404)) {
           setNetworkError(`[${err.apiError.code}] ${err.apiError.message}（设备已解绑或凭据失效，请重新配对）`);
           return;
@@ -639,7 +669,7 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
     } finally {
       uploadInFlightRef.current = false;
     }
-  }, [bootId, enqueueOffline, flushOfflineQueue]);
+  }, [bootId, enqueueOffline, flushOfflineQueue, sessionActive]);
 
   // Change-of-Value (COV) burst + local alarm auto-snap/TTS
   const triggerAnomalyActions = useCallback(
@@ -761,7 +791,7 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
     if (!cfg.deviceId || !cfg.deviceToken) return;
     try {
       const res = await fetchDeviceFacilityTwin(cfg.deviceId, cfg.deviceToken);
-      if (res.data) setFacilityTwin(res.data);
+      if (mountedRef.current && cfg === configRef.current && res.data) setFacilityTwin(res.data);
     } catch {
       // ignore transient twin sync error
     }
@@ -776,8 +806,9 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
     setTwinError('');
     try {
       const res = await controlDeviceFacility(cfg.deviceId, cfg.deviceToken, key, { on: !item.on });
-      if (res.data) setFacilityTwin(res.data);
+      if (mountedRef.current && cfg === configRef.current && res.data) setFacilityTwin(res.data);
     } catch (err) {
+      if (cfg !== configRef.current) return;
       setTwinError(err instanceof HttpClientError ? err.apiError.message : `${item.label}现场切换失败`);
     } finally {
       setTwinBusyKey('');
@@ -789,7 +820,12 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
   }, [config.deviceId, config.deviceToken, pollFacilityTwin]);
 
   const stop = useCallback(() => {
+    sessionGenRef.current++;
     runningRef.current = false;
+    setPairBusy(false);
+    micMutedForPlaybackRef.current = false;
+    stopBeep();
+    setStrobe(false);
     micGenRef.current += 1;
     setRunning(false);
     stopPreviewLoop();
@@ -809,10 +845,10 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
       void audioContextRef.current.close();
     }
     audioContextRef.current = null;
-  }, [onMotion, stopPreviewLoop, stopTorchStrobe]);
+  }, [onMotion, stopBeep, stopPreviewLoop, stopTorchStrobe]);
 
   const start = useCallback(async () => {
-    if (runningRef.current) return;
+    if (!mountedRef.current || runningRef.current || !configRef.current.deviceToken) return;
     runningRef.current = true;
     setRunning(true);
     setNetworkError('');
@@ -825,14 +861,42 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
     void pollFacilityTwin();
   }, [acquireMic, onMotion, pollCommands, pollFacilityTwin, uploadWindow]);
 
-  useEffect(
-    () => () => {
+  useLayoutEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
       stop();
-      stopBeep();
-      void audioContextRef.current?.close();
-    },
-    [stop, stopBeep],
-  );
+    };
+  }, [stop]);
+
+  const resetDeviceSession = () => {
+    stop();
+    handledCmdsRef.current.clear();
+    setFacilityTwin(null);
+    setTwinError('');
+    setNetworkError('');
+    setPairSuccess('');
+    setRemoteText('INSTRUMENT NORMAL');
+    setLastUpload('--');
+    setLastCommand('--');
+    setLastSnapLabel('--');
+    seqRef.current = 0;
+    setSeq(0);
+    saveOfflineQueue([]);
+    setQueueCount(0);
+    setFlushNotice('');
+  };
+
+  const handleServerSwitched = () => {
+    resetDeviceSession();
+    const next = loadSensorConfig();
+    configRef.current = next;
+    setConfig(next);
+    setDraft(next);
+    setPairCode('');
+    setPairAlias('');
+    setPairOpen(true);
+  };
 
   const handleRedeem = async () => {
     const cleanCode = pairCode.replace(/\D/g, '');
@@ -840,6 +904,7 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
       setNetworkError('请输入主控端生成的 6 位数字配对码');
       return;
     }
+    const gen = ++sessionGenRef.current;
     setPairBusy(true);
     setNetworkError('');
     setPairSuccess('');
@@ -848,13 +913,10 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
         pairingCode: cleanCode,
         deviceName: pairAlias.trim() || undefined,
       });
+      if (!mountedRef.current || sessionGenRef.current !== gen) return;
       const data = res.data;
       if (!data) throw new Error('配对响应异常');
-      stop();
-      seqRef.current = 0;
-      setSeq(0);
-      saveOfflineQueue([]);
-      setQueueCount(0);
+      resetDeviceSession();
       const next = setNodeConfig({
         deviceId: data.deviceId,
         deviceToken: data.deviceToken,
@@ -871,9 +933,10 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
       window.setTimeout(() => setPairSuccess(''), 5000);
       void start();
     } catch (err) {
+      if (!mountedRef.current || sessionGenRef.current !== gen) return;
       setNetworkError(err instanceof HttpClientError ? err.apiError.message : '配对失败，请确认配对码未过期且服务器可达');
     } finally {
-      setPairBusy(false);
+      if (mountedRef.current && sessionGenRef.current === gen) setPairBusy(false);
     }
   };
 
@@ -891,7 +954,14 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
   };
 
   const saveConfig = () => {
+    if (!draft.deviceId.trim() || !draft.deviceToken.trim()) {
+      setNetworkError('请输入设备编号和令牌');
+      return;
+    }
+    const changed = draft.deviceId.trim() !== config.deviceId || draft.deviceToken.trim() !== config.deviceToken;
+    if (changed) resetDeviceSession();
     const next = setNodeConfig({
+      ...(changed ? { instrumentName: undefined, pairedAt: undefined } : {}),
       deviceId: draft.deviceId,
       deviceToken: draft.deviceToken,
       intervalMs: draft.intervalMs,
@@ -1253,7 +1323,7 @@ export function SensorNodeView({ onExit }: { onExit: () => void }) {
                     onChange={(e) => setDraft({ ...draft, intervalMs: Number(e.target.value) })}
                   />
                 </label>
-                <ServerPanel />
+                <ServerPanel onServerSwitched={handleServerSwitched} />
                 <button type="button" className="btn btn-primary full btn-pill" onClick={saveConfig}>
                   保存配置
                 </button>

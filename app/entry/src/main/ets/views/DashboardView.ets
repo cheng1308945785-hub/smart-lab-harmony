@@ -511,29 +511,33 @@ export struct DashboardView {
       this.actionFeedback = '边缘安全联锁生效中：请先排查现场并复位软急停后再合闸';
       return;
     }
-    const targetOn: boolean = !item.on;
+    const pendingFacilityInstrumentId: number = this.selectedInstrumentId;
+    const pendingFacilityKey: string = key;
+    const pendingFacilityTargetOn: boolean = !item.on;
     this.onOpenModal({
-      title: `确认${targetOn ? '开启' : '关闭'}「${item.label}」？`,
+      title: `确认${pendingFacilityTargetOn ? '开启' : '关闭'}「${item.label}」？`,
       message: `${this.currentSummary()?.name ?? ''}\n当前状态：${item.on ? '已开启' : '已关闭'}（${item.mode}）\n将同步更新实验室数字孪生设施并投屏至传感手机。`,
-      confirmText: targetOn ? '确认开启' : '确认关闭',
+      confirmText: pendingFacilityTargetOn ? '确认开启' : '确认关闭',
       cancelText: '取消',
-      tone: key === 'power_breaker' && !targetOn ? 'critical' : 'primary'
-    }, () => { this.toggleFacility(key); });
+      tone: key === 'power_breaker' && !pendingFacilityTargetOn ? 'critical' : 'primary'
+    }, () => {
+      if (this.selectedInstrumentId !== pendingFacilityInstrumentId) return;
+      this.toggleFacility(pendingFacilityInstrumentId, pendingFacilityKey, pendingFacilityTargetOn);
+    });
   }
 
-  private async toggleFacility(key: string): Promise<void> {
+  private async toggleFacility(instrumentId: number, key: string, targetOn: boolean): Promise<void> {
     const auto: AutomationState | undefined = this.automationState();
     if (this.selectedInstrumentId <= 0 || auto === undefined || !this.canOperate() || this.facilityBusyKey.length > 0) return;
     const item: FacilityItem = this.facilityItem(auto, key);
-    if (key === 'power_breaker' && !item.on && (item.locked || auto.virtualEstop)) {
+    if (key === 'power_breaker' && targetOn && (item.locked || auto.virtualEstop)) {
       this.actionFeedback = '边缘安全联锁生效中：请先排查现场并复位软急停后再合闸';
       return;
     }
     this.facilityBusyKey = key;
     this.actionFeedback = '';
-    const targetOn: boolean = !item.on;
     try {
-      await controlFacility(this.selectedInstrumentId, key, { on: targetOn });
+      await controlFacility(instrumentId, key, { on: targetOn });
       this.actionFeedback = `${item.label}已${targetOn ? '开启' : '关闭'}`;
       this.onRefresh();
     } catch (error) {

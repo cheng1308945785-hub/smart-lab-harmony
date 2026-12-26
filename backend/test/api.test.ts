@@ -886,3 +886,212 @@ test('v2.5 facility RBAC, E-stop interlock, diagnosis, schedules and device twin
   assert.equal((await state()).facilities.lighting.on, false);
   await post(path + '/estop/reset', {});
 });
+
+// Each safety case owns its instrument, thresholds, command queue and automation state.
+function postJson(path: string, body: object, token?: string) {
+  return request(path, {
+    method: 'POST', body: JSON.stringify(body),
+    headers: token ? { 'x-device-token': token, 'content-type': 'application/json' } : headers()
+  });
+}
+
+async function safetyRig(kind: 'hi3861' | 'phone' = 'hi3861') {
+  const created = await postJson('/api/v1/instruments', { name: `Safety ${randomUUID()}` });
+  assert.equal(created.status, 201);
+  const instrumentId = created.body.data.instrumentId as number;
+  createdInstrumentIds.push(instrumentId);
+  const path = `/api/v1/instruments/${instrumentId}`;
+  const pairing = await postJson(path + '/pairing-codes', { nodeKind: kind });
+  assert.equal(pairing.status, 201);
+  const node = kind === 'phone'
+    ? await postJson('/api/v1/pairing/redeem', { pairingCode: pairing.body.data.pairingCode })
+    : pairing;
+  assert.equal(node.status, 201);
+  const { deviceId: id, deviceToken: token } = node.body.data as { deviceId: string; deviceToken: string };
+  createdDeviceIds.push(id);
+  await pool.execute("UPDATE devices SET status='online',last_seen_at=UTC_TIMESTAMP(3) WHERE device_id=?", [id]);
+  const device = `/api/v1/devices/${id}`;
+  let seq = 0;
+  return {
+    id, token, device, path,
+    detail: async () => (await request(path, { headers: headers() })).body.data,
+    simulate: (scenario: string) => postJson(path + '/automation/simulate', { scenario }),
+    command: (actuatorKey: string, desiredState: object) =>
+      postJson(device + '/commands', { actuatorKey, desiredState, ttlSec: 120 }),
+    pending: () => request(device + '/commands/pending', { headers: { 'x-device-token': token } }),
+    push: (value: number, quality = 'ok', sensorKey = 'smoke') => postJson(device + '/telemetry', {
+      sampleId: randomUUID(), bootId: suffix, seq: ++seq, boardProfile: 'ENV',
+      readings: [{ sensorKey, value, unit: 'adc', quality }]
+    }, token)
+  };
+}
+
+function assertBlocked(response: Awaited<ReturnType<typeof request>>, code = 'SAFETY_INTERLOCK_ACTIVE') {
+  assert.equal(response.status, 409);
+  assert.equal(response.body.error.code, code);
+}
+
+const commandDetail = async (id: string) => (await request('/api/v1/commands/' + id, { headers: headers() })).body.data;
+
+test('one live smoke reading blocks reset and breaker before three-sample debounce', async () => {
+  const rig = await safetyRig();
+  assert.equal((await rig.push(900)).status, 201);
+  await waitFor(async () => (await rig.detail()).automation.virtualEstop);
+  assert.equal((await rig.detail()).openAlarmCount, 0);
+  assertBlocked(await postJson(rig.path + '/estop/reset', {}));
+  assertBlocked(await postJson(rig.path + '/facilities/power_breaker', { on: true }));
+  assert.equal((await rig.push(0)).status, 201);
+  assert.equal((await postJson(rig.path + '/estop/reset', {})).status, 200);
+  assert.equal((await rig.detail()).automation.facilities.power_breaker.on, false);
+  // A new fire within the cooldown must replace the reset's silence command.
+  assert.equal((await rig.push(900)).status, 201);
+  await waitFor(async () => (await rig.detail()).automation.virtualEstop);
+  assert.ok((await rig.pending()).body.data.some((c: any) => c.desiredState.melody === 'siren_dual'));
+});
+
+test('E-stop and open smoke alarms independently prevent manual silence of both local alarms', async () => {
+  const rig = await safetyRig();
+  assert.equal((await rig.simulate('fire_estop')).status, 200);
+  for (const key of ['buzzer', 'alarm_strobe']) assertBlocked(await rig.command(key, { on: false }), 'LOCAL_ALARM_ACTIVE');
+  const clear = await rig.simulate('clear_demo');
+  assert.equal(clear.body.data.facilities.power_breaker.locked, false);
+  assert.equal(clear.body.data.facilities.power_breaker.on, false);
+  assert.equal(clear.body.data.facilities.power_breaker.mode, '演练已结束·待合闸');
+  await pool.execute(
+    "INSERT INTO alarms(device_id,sensor_key,threshold_version,severity,state,trigger_value,message,opened_at,last_seen_at) VALUES(?,'smoke',1,'critical','open',900,'smoke',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))", [rig.id]);
+  for (const key of ['buzzer', 'alarm_strobe']) assertBlocked(await rig.command(key, { on: false }), 'LOCAL_ALARM_ACTIVE');
+});
+
+test('real and simulated fire replace sent buzzer and queued OLED commands', async () => {
+  for (const simulated of [false, true]) {
+    const rig = await safetyRig();
+    const buzzer = await rig.command('buzzer', { on: true, melody: 'boot_ok' });
+    assert.equal((await rig.pending()).body.data[0].cmdId, buzzer.body.data.cmdId);
+    const oled = await rig.command('oled_msg', { text: 'routine' });
+    if (simulated) assert.equal((await rig.simulate('fire_estop')).status, 200);
+    else assert.equal((await rig.push(900)).status, 201);
+    await waitFor(async () => (await rig.detail()).automation.virtualEstop);
+    for (const old of [buzzer, oled]) {
+      const result = await commandDetail(old.body.data.cmdId);
+      assert.equal(result.status, 'failed');
+      assert.equal(result.resultCode, 'SUPERSEDED_BY_SAFETY');
+      assert.equal(result.resultMessage, 'Superseded by fire safety interlock');
+      assert.ok(result.completedAt);
+    }
+    const pending = (await rig.pending()).body.data;
+    assert.ok(pending.some((c: any) => c.desiredState.melody === 'siren_dual'));
+    assert.ok(pending.some((c: any) => c.desiredState.text === '!! FIRE ESTOP !!'));
+  }
+});
+
+test('12 concurrent telemetry requests and command traffic leave the 10-connection pool healthy', { timeout: 15000 }, async () => {
+  const rig = await safetyRig();
+  const responses = await Promise.all([
+    ...Array.from({ length: 12 }, () => rig.push(0)),
+    rig.command('camera_snap', { reason: 'load' }), rig.pending()
+  ]);
+  for (const response of responses.slice(0, -1)) assert.equal(response.status, 201, JSON.stringify(response.body));
+  assert.equal(responses.at(-1)!.status, 200);
+  assert.equal((await request('/api/v1/health')).status, 200);
+});
+
+test('demo cleanup preserves manual breaker OFF and demos cannot replace real mechanical diagnosis', async () => {
+  const rig = await safetyRig('phone');
+  assert.equal((await postJson(rig.path + '/facilities/power_breaker', { on: false })).status, 200);
+  assert.equal((await rig.simulate('temp_cooling')).status, 200);
+  const cleared = await rig.simulate('clear_demo');
+  assert.equal(cleared.body.data.facilities.power_breaker.on, false);
+  assert.equal(cleared.body.data.facilities.ac.on, false);
+  assert.equal(cleared.body.data.facilities.exhaust_fan.on, false);
+  assert.equal((await rig.push(4, 'ok', 'vib')).status, 201);
+  assert.equal((await rig.push(85, 'ok', 'noise')).status, 201);
+  await waitFor(async () => (await rig.detail()).automation.activeDiagnosis?.code === 'MECH_ABNORMAL');
+  for (const scenario of ['fire_estop', 'temp_cooling', 'clear_demo']) assertBlocked(await rig.simulate(scenario));
+  assert.equal((await rig.detail()).automation.activeDiagnosis.simulated, false);
+});
+
+test('device-token facility control toggles lighting and respects both E-stop and live smoke', async () => {
+  const rig = await safetyRig();
+  const control = (key: string, on: boolean) => postJson(rig.device + '/facilities/' + key, { on }, rig.token);
+  for (const on of [false, true]) assert.equal((await control('lighting', on)).body.data.facilities.lighting.on, on);
+  assert.equal((await rig.simulate('fire_estop')).status, 200);
+  assertBlocked(await control('power_breaker', true));
+  assert.equal((await rig.simulate('clear_demo')).status, 200);
+  // Exercise the interval between ingestion commit and asynchronous E-stop evaluation.
+  await pool.execute("INSERT INTO telemetry(sample_id,device_id,boot_id,seq,sensor_key,`value`,unit,quality,received_at) VALUES(?,?,'edge',1,'smoke',901,'adc','ok',UTC_TIMESTAMP(3))", [randomUUID(), rig.id]);
+  assert.equal((await rig.detail()).automation.virtualEstop, false);
+  assertBlocked(await control('power_breaker', true));
+  assertBlocked(await postJson(rig.path + '/facilities/power_breaker', { on: true }));
+});
+
+test('manual resolution clears openAlarmCount and a late ack cannot reopen the alarm', async () => {
+  const rig = await safetyRig();
+  for (let i = 0; i < 3; i++) assert.equal((await rig.push(40, 'ok', 'temp')).status, 201);
+  const detail = await rig.detail();
+  assert.equal(detail.openAlarmCount, 1);
+  const [rows] = await pool.execute<mysql.RowDataPacket[]>("SELECT alarm_id FROM alarms WHERE device_id=? AND state='open'", [rig.id]);
+  const path = '/api/v1/alarms/' + rows[0].alarm_id;
+  const result = await postJson(path + '/resolve', {});
+  assert.equal(result.status, 200);
+  assert.equal(result.body.data.state, 'resolved');
+  assert.equal((await postJson(path + '/ack', {})).body.data.state, 'resolved');
+  assert.equal((await postJson(path + '/resolve', {})).body.data.closedAt, result.body.data.closedAt);
+  assert.equal((await rig.detail()).openAlarmCount, 0);
+});
+
+test('command validation rejects breaker and unknown melody, accepts all 15 buzzer melodies', async () => {
+  const { melodies } = await import('../src/services/automationService.js');
+  const rig = await safetyRig();
+  assert.equal((await rig.command('power_breaker', { on: true })).status, 400);
+  assert.equal((await rig.command('buzzer', { on: true, melody: 'unknown' })).status, 400);
+  assert.equal(new Set(melodies).size, 15);
+  for (const melody of melodies) {
+    const result = await rig.command('buzzer', { on: true, melody });
+    assert.equal(result.status, 201, melody);
+    assert.equal((await postJson(rig.device + '/commands/' + result.body.data.cmdId + '/result',
+      { status: 'succeeded', resultCode: 'OK', actualState: { melody } }, rig.token)).status, 200);
+  }
+});
+
+test('TCP MQTT ignores malformed command results and accepts the next valid result', async t => {
+  const rig = await safetyRig();
+  const { cmdId } = (await rig.command('buzzer', { on: true })).body.data;
+  const client = mqtt.connect('mqtt://127.0.0.1:' + broker.port, {
+    username: rig.id, password: rig.token, reconnectPeriod: 0
+  });
+  const topic = `lab/v1/devices/${rig.id}/command-results`;
+  const publish = (payload: object) => client.publishAsync(topic, JSON.stringify(payload), { qos: 1 });
+  const valid = { cmdId, status: 'succeeded', resultCode: 'OK', actualState: { on: true } };
+  const originalError = console.error;
+  let rejected = 0;
+  t.mock.method(console, 'error', (...args: unknown[]) => {
+    if (String(args[0]).includes(topic)) rejected++;
+    else originalError(...args);
+  });
+  try {
+    await once(client, 'connect');
+    const invalid = [{ status: 'other' }, { actualState: [] }, { resultCode: '' }, { resultMessage: 'x'.repeat(256) }];
+    for (const fields of invalid) await publish({ ...valid, ...fields });
+    await waitFor(async () => rejected === invalid.length);
+    assert.equal((await commandDetail(cmdId)).status, 'queued');
+    await publish(valid);
+    await waitFor(async () => (await commandDetail(cmdId)).status === 'succeeded');
+    assert.deepEqual((await commandDetail(cmdId)).actualState, valid.actualState);
+  } finally {
+    await client.endAsync(true);
+  }
+});
+
+test('warming_up smoke neither triggers fire nor contributes to three-sample debounce', async () => {
+  const rig = await safetyRig();
+  const { evaluateInstrumentAutomation } = await import('../src/services/automationService.js');
+  for (let i = 0; i < 3; i++) assert.equal((await rig.push(900, 'warming_up')).status, 201);
+  await evaluateInstrumentAutomation(rig.id, suffix);
+  const detail = await rig.detail();
+  assert.equal(detail.openAlarmCount, 0);
+  assert.equal(detail.automation.virtualEstop, false);
+  assert.equal((await postJson(rig.path + '/estop/reset', {})).status, 200);
+  assert.equal((await rig.push(900)).status, 201);
+  await waitFor(async () => (await rig.detail()).automation.virtualEstop);
+  assert.equal((await rig.detail()).openAlarmCount, 0);
+});

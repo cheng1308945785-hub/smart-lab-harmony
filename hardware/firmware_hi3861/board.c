@@ -29,8 +29,9 @@ static int pwm0_write_tone(unsigned freq_hz, unsigned duty_pct)
     uint32_t div, duty;
     if (!freq_hz || !duty_pct) {
         if (!tone_hz && !tone_duty) return 0;
+        if (hi_pwm_stop(HI_PWM_PORT_PWM0) != HI_ERR_SUCCESS) return -1;
         tone_hz = tone_duty = 0;
-        return hi_pwm_stop(HI_PWM_PORT_PWM0) == HI_ERR_SUCCESS ? 0 : -1;
+        return 0;
     }
     if (freq_hz < 620U) freq_hz = 620U;
     if (freq_hz > 8000U) freq_hz = 8000U;
@@ -350,8 +351,9 @@ int sl_board_command(const char *key, const cJSON *desired, cJSON **actual, cons
             if (buzzer_write(1, duty)) { *code = "HARDWARE_ERROR"; return -1; }
             g_sl.manual_buzzer = 1; g_sl.manual_duty = duty;
         } else {
+            if (buzzer_write(0, 0)) { *code = "HARDWARE_ERROR"; return -1; }
             sl_melody_stop(); saved_manual_melody[0] = '\0'; g_sl.buzzer_melody[0] = '\0';
-            (void)pwm0_write_tone(0, 0); g_sl.manual_buzzer = 0; g_sl.buzzer_on = 0; g_sl.buzzer_duty = 0;
+            g_sl.manual_buzzer = 0;
         }
     } else if (!strcmp(key, "oled_msg")) {
         cJSON *t = cJSON_GetObjectItemCaseSensitive(desired, "text");
@@ -412,11 +414,17 @@ void sl_board_threshold(const cJSON *t)
         !cJSON_IsNumber(version) || version->valuedouble < 1 ||
         version->valuedouble > 2147483647.0 || version->valuedouble != version->valueint ||
         (unsigned)version->valueint <= g_sl.threshold_version || !cJSON_IsBool(enabled)) return;
-    if (!cJSON_IsNumber(high) || high->valuedouble < 0 || high->valuedouble > 4095 ||
-        !cJSON_IsNumber(h) || h->valuedouble < 0 || h->valuedouble > high->valuedouble ||
+    if (!cJSON_IsNumber(high) || !(high->valuedouble > 0 && high->valuedouble <= 4095) ||
+        !cJSON_IsNumber(h) || !(h->valuedouble >= 0 && h->valuedouble < high->valuedouble) ||
         !cJSON_IsNumber(debounce) || debounce->valueint < 1 || debounce->valueint > 100 ||
         debounce->valuedouble != debounce->valueint) return;
-    /* Updating a threshold keeps an active alarm latched until recovery. */
+    /* Distinct JSON numbers can round to the same float. */
+    if ((float)h->valuedouble >= (float)high->valuedouble) return;
+    /* Discard samples from the old configuration but keep active alarms latched. */
+    g_sl.smoke.over_count = 0;
+    g_sl.smoke.recovery_count = 0;
+    if (g_sl.smoke.state == EDGE_PENDING_ALARM) g_sl.smoke.state = EDGE_NORMAL;
+    else if (g_sl.smoke.state == EDGE_RECOVERY) g_sl.smoke.state = EDGE_ALARM;
     g_sl.smoke.high_threshold = (float)high->valuedouble;
     g_sl.smoke.hysteresis = (float)h->valuedouble;
     g_sl.smoke.debounce_n = (unsigned)debounce->valueint;

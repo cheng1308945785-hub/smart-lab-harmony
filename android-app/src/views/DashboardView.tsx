@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useEffect, useRef, useState } from 'react';
+﻿import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   formatBeijingTime,
   formatRefreshSeconds,
@@ -185,8 +185,8 @@ export function DashboardView({
   const [recordMs, setRecordMs] = useState(0);
   const [voiceBusy, setVoiceBusy] = useState(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
-  const recChunksRef = useRef<Blob[]>([]);
-  const recStartRef = useRef<number>(0);
+  const audioAcquireGenRef = useRef(0);
+  const pttHoldingRef = useRef(false);
   const recTimerRef = useRef<number | null>(null);
   const lastLoadedSnapIdRef = useRef<number>(0);
 
@@ -698,46 +698,96 @@ export function DashboardView({
     }
   };
 
-  const stopRecordingAndSend = useCallback(() => {
-    const rec = recorderRef.current;
-    if (!rec || rec.state === 'inactive') return;
-    setRecording(false);
+  const clearRecordingTimer = useCallback(() => {
     if (recTimerRef.current !== null) window.clearInterval(recTimerRef.current);
     recTimerRef.current = null;
-    rec.stop();
+    setRecording(false);
   }, []);
 
+  const cancelRecording = useCallback(() => {
+    audioAcquireGenRef.current++;
+    pttHoldingRef.current = false;
+    clearRecordingTimer();
+    const rec = recorderRef.current;
+    recorderRef.current = null;
+    if (rec) {
+      rec.onstop = null;
+      if (rec.state !== 'inactive') rec.stop();
+      rec.stream.getTracks().forEach((track) => track.stop());
+    }
+    setVoiceBusy(false);
+  }, [clearRecordingTimer]);
+
+  useLayoutEffect(() => cancelRecording, [cancelRecording, selectedInstrumentId, intercomOpen]);
+
+  const closeIntercom = () => {
+    cancelRecording();
+    setIntercomOpen(false);
+  };
+
+  const stopRecordingAndSend = useCallback(() => {
+    if (!pttHoldingRef.current) return;
+    const rec = recorderRef.current;
+    if (!rec || rec.state === 'inactive') {
+      cancelRecording();
+      return;
+    }
+    pttHoldingRef.current = false;
+    clearRecordingTimer();
+    setVoiceBusy(true);
+    rec.stop();
+  }, [cancelRecording, clearRecordingTimer]);
+
   const startRecording = async () => {
+    if (!intercomOpen || pttHoldingRef.current || recorderRef.current) return;
     if (!selectedInstrumentId || !phoneNode || phoneNode.status !== 'online' || recording || voiceBusy) return;
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       onToast('当前环境不支持网页录音，请使用下方中文文字喊话', 'warn');
       return;
     }
+    const gen = ++audioAcquireGenRef.current;
+    pttHoldingRef.current = true;
+    const isCurrent = () => gen === audioAcquireGenRef.current;
+    let stream: MediaStream | undefined;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!isCurrent() || !pttHoldingRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       const preferredMime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
         ? 'audio/webm'
         : MediaRecorder.isTypeSupported('audio/mp4')
           ? 'audio/mp4'
           : 'audio/webm';
       const recorder = new MediaRecorder(stream, { mimeType: preferredMime, audioBitsPerSecond: 24000 });
-      recChunksRef.current = [];
-      recStartRef.current = Date.now();
+      const chunks: Blob[] = [];
+      const startedAt = Date.now();
       setRecordMs(0);
       recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) recChunksRef.current.push(e.data);
+        if (e.data.size > 0) chunks.push(e.data);
       };
       recorder.onstop = () => {
-        stream.getTracks().forEach((t) => t.stop());
-        const durationMs = Math.max(400, Date.now() - recStartRef.current);
-        const blob = new Blob(recChunksRef.current, { type: preferredMime });
+        recorder.stream.getTracks().forEach((track) => track.stop());
+        if (!isCurrent()) return;
+        recorderRef.current = null;
+        if (pttHoldingRef.current) {
+          cancelRecording();
+          return;
+        }
+        const durationMs = Math.max(400, Date.now() - startedAt);
+        const blob = new Blob(chunks, { type: preferredMime });
         if (blob.size < 200) {
+          setVoiceBusy(false);
           onToast('按住时间太短，未发送语音', 'warn');
           return;
         }
-        setVoiceBusy(true);
         const reader = new FileReader();
+        reader.onerror = () => {
+          if (isCurrent()) setVoiceBusy(false);
+        };
         reader.onload = () => {
+          if (!isCurrent()) return;
           const dataUrl = String(reader.result || '');
           const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
           void sendVoiceBroadcast(selectedInstrumentId, {
@@ -745,9 +795,9 @@ export function DashboardView({
             mimeType: preferredMime,
             durationMs,
           })
-            .then(() => onToast(`🎙 语音已发往现场（${(durationMs / 1000).toFixed(1)}s · 约 1.5s 内播报）`, 'safe'))
-            .catch((err) => onToast(err instanceof HttpClientError ? err.apiError.message : '语音发送失败', 'critical'))
-            .finally(() => setVoiceBusy(false));
+            .then(() => isCurrent() && onToast(`🎙 语音已发往现场（${(durationMs / 1000).toFixed(1)}s · 约 1.5s 内播报）`, 'safe'))
+            .catch((err) => isCurrent() && onToast(err instanceof HttpClientError ? err.apiError.message : '语音发送失败', 'critical'))
+            .finally(() => { if (isCurrent()) setVoiceBusy(false); });
         };
         reader.readAsDataURL(blob);
       };
@@ -755,11 +805,14 @@ export function DashboardView({
       recorder.start();
       setRecording(true);
       recTimerRef.current = window.setInterval(() => {
-        const elapsed = Date.now() - recStartRef.current;
+        const elapsed = Date.now() - startedAt;
         setRecordMs(elapsed);
         if (elapsed >= 10_000) stopRecordingAndSend();
       }, 150);
     } catch {
+      if (!isCurrent()) return;
+      if (!recorderRef.current) stream?.getTracks().forEach((track) => track.stop());
+      cancelRecording();
       onToast('未获取到麦克风权限，可改用下方中文文字喊话', 'warn');
     }
   };
@@ -1546,7 +1599,7 @@ export function DashboardView({
 
       {/* Intercom (PTT + Chinese TTS) Modal */}
       {intercomOpen && (
-        <div className="modal-backdrop" onClick={() => { stopRecordingAndSend(); setIntercomOpen(false); }}>
+        <div className="modal-backdrop" onClick={closeIntercom}>
           <section className="modal-card order-sheet" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             <div className="modal-pill tone-primary" />
             <div className="card-head">
@@ -1568,7 +1621,7 @@ export function DashboardView({
               onPointerDown={() => void startRecording()}
               onPointerUp={stopRecordingAndSend}
               onPointerLeave={stopRecordingAndSend}
-              onPointerCancel={stopRecordingAndSend}
+              onPointerCancel={cancelRecording}
             >
               {voiceBusy
                 ? '正在发送语音…'
@@ -1610,7 +1663,7 @@ export function DashboardView({
             </div>
 
             <div className="modal-actions">
-              <button type="button" className="btn-modal-cancel" onClick={() => { stopRecordingAndSend(); setIntercomOpen(false); }}>
+              <button type="button" className="btn-modal-cancel" onClick={closeIntercom}>
                 关闭
               </button>
             </div>

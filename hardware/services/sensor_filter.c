@@ -35,6 +35,10 @@ sensor_quality_t sensor_filter_push(sensor_filter_t *filter, float raw, float mi
     if (filter->average_count < SENSOR_AVERAGE_WINDOW) ++filter->average_count;
     for (i = 0; i < filter->average_count; ++i) sum += filter->average_values[i];
     *filtered = sum / (float)filter->average_count;
-    if (is_mq2 && now_ms - filter->mq2_warmup_started_ms < filter->mq2_warmup_ms) return SENSOR_QUALITY_WARMING_UP;
+    if (is_mq2 && filter->mq2_warmup_ms) {
+        if (now_ms - filter->mq2_warmup_started_ms < filter->mq2_warmup_ms)
+            return SENSOR_QUALITY_WARMING_UP;
+        filter->mq2_warmup_ms = 0; /* Stay ready across timer wraparound. */
+    }
     return SENSOR_QUALITY_OK;
 }

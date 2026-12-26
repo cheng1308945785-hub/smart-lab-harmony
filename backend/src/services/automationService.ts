@@ -125,14 +125,14 @@ async function boundNodes(instrumentId: number) {
   const [nodes] = await pool.execute<Node[]>('SELECT device_id,node_kind,control_mode,status FROM devices WHERE instrument_id=?', [instrumentId]);
   return nodes;
 }
-async function tryDispatchAutoCommand(deviceId: string, payload: { actuatorKey: string; desiredState: Record<string, unknown>; ttlSec: number }, actorUserId: number, traceId: string) {
-  try { await lab.createCommand(deviceId, payload, actorUserId, traceId); }
+async function tryDispatchAutoCommand(deviceId: string, payload: { actuatorKey: string; desiredState: Record<string, unknown>; ttlSec: number }, actorUserId: number, traceId: string, opts?: { allowSafetyOverride: true }) {
+  try { await lab.createCommand(deviceId, payload, actorUserId, traceId, opts); }
   catch (error) {
     if (error instanceof AppError && ['DEVICE_OFFLINE', 'COMMAND_CONFLICT', 'LOCAL_ALARM_ACTIVE'].includes(error.code)) return;
     console.info('Automation command skipped', deviceId, payload.actuatorKey, error);
   }
 }
-async function dispatch(instrumentId: number, actions: Action[], traceId: string, actorUserId?: number) {
+async function dispatch(instrumentId: number, actions: Action[], traceId: string, actorUserId?: number, opts?: { allowSafetyOverride: true }) {
   const nodes = await boundNodes(instrumentId);
   if (actorUserId === undefined) {
     const [rows] = await pool.execute<mysql.RowDataPacket[]>('SELECT owner_user_id FROM instruments WHERE instrument_id=?', [instrumentId]);
@@ -141,14 +141,27 @@ async function dispatch(instrumentId: number, actions: Action[], traceId: string
   }
   for (const action of actions) {
     const node = nodes.find(n => n.node_kind === action.node && n.status === 'online');
-    if (node) await tryDispatchAutoCommand(node.device_id, { actuatorKey: action.key, desiredState: action.state, ttlSec: 60 }, actorUserId, traceId);
+    if (node) await tryDispatchAutoCommand(node.device_id, { actuatorKey: action.key, desiredState: action.state, ttlSec: 60 }, actorUserId, traceId, opts);
   }
 }
-async function hasSmoke(c: mysql.PoolConnection, instrumentId: number, includeAcked: boolean) {
+async function hasLiveSmokeHazard(c: mysql.PoolConnection, instrumentId: number, includeAcked: boolean) {
+  // Serialize with ingestion before taking the transaction's first consistent read.
+  await c.execute('SELECT device_id FROM devices WHERE instrument_id=? FOR UPDATE', [instrumentId]);
   const [rows] = await c.execute<mysql.RowDataPacket[]>(
     `SELECT a.alarm_id FROM alarms a JOIN devices d ON d.device_id=a.device_id
       WHERE d.instrument_id=? AND a.sensor_key='smoke' AND a.state IN (${includeAcked ? "'open','acked'" : "'open'"}) LIMIT 1`, [instrumentId]);
-  return rows.length > 0;
+  if (rows.length) return true;
+  const [hazards] = await c.execute<mysql.RowDataPacket[]>(
+    `SELECT 1 FROM devices d JOIN thresholds th ON th.device_id=d.device_id
+      WHERE d.instrument_id=? AND th.sensor_key='smoke' AND th.enabled=1
+        AND th.high_value < (
+          SELECT t.\`value\` FROM telemetry t
+           WHERE t.device_id=d.device_id AND t.sensor_key='smoke'
+             AND t.received_at>=DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 60 SECOND)
+             AND t.quality NOT IN ('invalid','warming','warming_up')
+           ORDER BY t.received_at DESC, t.sample_id DESC LIMIT 1
+        ) LIMIT 1`, [instrumentId]);
+  return hazards.length > 0;
 }
 function interlock(message = '边缘安全联锁生效中：请先排查火情/烟雾并复位软急停后再合闸'): never {
   throw new AppError(409, 'SAFETY_INTERLOCK_ACTIVE', message);
@@ -160,7 +173,7 @@ export async function controlFacility(instrumentId: number, facilityKey: Facilit
   await assertInstrumentRole(userId, instrumentId, 'operator');
   if (!facilityKeys.includes(facilityKey)) throw new AppError(400, 'VALIDATION_ERROR', 'Unknown facility');
   const result = await mutate(instrumentId, async (s, c) => {
-    if (facilityKey === 'power_breaker' && input.on && (s.virtualEstop || await hasSmoke(c, instrumentId, true))) interlock();
+    if (facilityKey === 'power_breaker' && input.on && (s.virtualEstop || await hasLiveSmokeHazard(c, instrumentId, true))) interlock();
     if (facilityKey === 'power_breaker' && s.virtualEstop) {
       // A manual OFF request must not silently release a fire-triggered lock.
       setFacility(s, facilityKey, false, s.facilities.power_breaker.mode, 'manual', true);
@@ -180,6 +193,35 @@ const stopActions = (): Action[] => [
   { node: 'hi3861', key: 'oled_msg', state: { text: 'LAB SAFE' } },
   { node: 'phone', key: 'oled_msg', state: { text: 'LAB SAFE' } }
 ];
+// Reserve the critical actuators under the same device locks used by createCommand.
+type AfterCommit = () => Promise<unknown>;
+async function queueFireCommands(c: mysql.PoolConnection, instrumentId: number, actions: Action[],
+  traceId: string, publish: AfterCommit[], actorId?: number) {
+  const [nodes] = await c.execute<Node[]>(
+    'SELECT device_id,node_kind,status FROM devices WHERE instrument_id=? FOR UPDATE', [instrumentId]);
+  await c.execute(
+    `UPDATE commands cmd JOIN devices d ON d.device_id=cmd.device_id
+        SET cmd.status='failed', cmd.completed_at=UTC_TIMESTAMP(3), cmd.result_code='SUPERSEDED_BY_SAFETY',
+            cmd.result_message='Superseded by fire safety interlock'
+      WHERE d.instrument_id=? AND cmd.actuator_key IN ('buzzer','oled_msg','alarm_strobe')
+        AND cmd.status IN ('queued','dispatched','sent','acknowledged')`, [instrumentId]);
+  if (actorId === undefined) {
+    const [owners] = await c.execute<mysql.RowDataPacket[]>('SELECT owner_user_id FROM instruments WHERE instrument_id=?', [instrumentId]);
+    actorId = Number(owners[0].owner_user_id);
+  }
+  const remaining: Action[] = [];
+  for (const action of actions) {
+    if (!['buzzer', 'oled_msg', 'alarm_strobe'].includes(action.key)) {
+      remaining.push(action);
+      continue;
+    }
+    const node = nodes.find(n => n.node_kind === action.node && n.status === 'online');
+    if (node) publish.push(await lab.enqueueLockedCommand(c, node.device_id,
+      { actuatorKey: action.key, desiredState: action.state, ttlSec: 60 }, actorId, traceId));
+  }
+  return remaining;
+}
+
 async function clearInflightStopTargets(c: mysql.PoolConnection, instrumentId: number) {
   await c.execute(
     `UPDATE commands cmd JOIN devices d ON d.device_id=cmd.device_id
@@ -193,12 +235,12 @@ async function clearInflightStopTargets(c: mysql.PoolConnection, instrumentId: n
 export async function resetVirtualEstop(instrumentId: number, userId: number, traceId: string) {
   await assertInstrumentRole(userId, instrumentId, 'operator');
   const result = await mutate(instrumentId, async (s, c) => {
-    if (await hasSmoke(c, instrumentId, false)) interlock('检测到未确认烟雾告警，请先排查并确认/解除烟雾告警后再复位软急停');
+    if (await hasLiveSmokeHazard(c, instrumentId, false)) interlock('烟雾读数超限或存在未确认烟雾告警，请排查后再复位软急停');
     await clearInflightStopTargets(c, instrumentId);
     s.virtualEstop = false; s.estopReason = null; s.estopAt = null; s.activeDiagnosis = null;
     setFacility(s, 'power_breaker', false, '已解锁·待合闸', 'manual');
   });
-  await dispatch(instrumentId, stopActions(), traceId, userId);
+  await dispatch(instrumentId, stopActions(), traceId, userId, { allowSafetyOverride: true });
   await lab.recordEvent('ESTOP_RESET', 'Virtual emergency stop reset, breaker remains off', traceId, 'user', String(userId), undefined, { instrumentId });
   return result;
 }
@@ -265,6 +307,7 @@ export async function evaluateInstrumentAutomation(deviceId: string, traceId: st
     if (!devices[0]?.instrument_id) return;
     const instrumentId = Number(devices[0].instrument_id);
     let actions: Action[] = [];
+    const publish: AfterCommit[] = [];
     let triggered: RuleCode | undefined;
     await mutate(instrumentId, async (s, c) => {
       const [nodes] = await c.execute<Node[]>('SELECT device_id,node_kind,control_mode,status FROM devices WHERE instrument_id=?', [instrumentId]);
@@ -306,11 +349,16 @@ export async function evaluateInstrumentAutomation(deviceId: string, traceId: st
         else return false;
         return;
       }
+      const newFire = code === 'FIRE_SMOKE_HAZARD' && (!s.virtualEstop || s.activeDiagnosis?.simulated);
       const commands = applyRule(s, code);
-      if (Date.now() - (s.cooldowns[code] ?? 0) >= 60_000) {
-        s.cooldowns[code] = Date.now(); actions = commands; triggered = code;
+      if (newFire || Date.now() - (s.cooldowns[code] ?? 0) >= 60_000) {
+        s.cooldowns[code] = Date.now(); triggered = code;
+        actions = code === 'FIRE_SMOKE_HAZARD'
+          ? await queueFireCommands(c, instrumentId, commands, traceId, publish)
+          : commands;
       }
     });
+    await Promise.all(publish.map(send => send()));
     if (triggered) await lab.recordEvent('AUTOMATION_TRIGGERED', triggered, traceId, 'system', undefined, deviceId, { instrumentId, code: triggered });
     await dispatch(instrumentId, actions, traceId);
   } catch (error) { console.error('Instrument automation evaluation failed', deviceId, error); }
@@ -319,26 +367,34 @@ export async function evaluateInstrumentAutomation(deviceId: string, traceId: st
 export async function triggerSimulatedScenario(instrumentId: number, scenario: Scenario, userId: number, traceId: string) {
   await assertInstrumentRole(userId, instrumentId, 'owner');
   let actions: Action[] = [];
+  const publish: AfterCommit[] = [];
   const rules: Record<Exclude<Scenario, 'clear_demo'>, RuleCode> = {
     fire_estop: 'FIRE_SMOKE_HAZARD', temp_cooling: 'TEMP_OVERHEAT', impact_collision: 'IMPACT_COLLISION', night_intrusion: 'NIGHT_INTRUSION'
   };
   const result = await mutate(instrumentId, async (s, c) => {
-    // Demo cleanup must never erase a real diagnosis or re-energize during a smoke alarm.
+    if ((s.activeDiagnosis && !s.activeDiagnosis.simulated) ||
+        (s.virtualEstop && !s.activeDiagnosis?.simulated) || await hasLiveSmokeHazard(c, instrumentId, true)) interlock();
     if (scenario === 'clear_demo') {
-      if (await hasSmoke(c, instrumentId, true) || (s.activeDiagnosis && !s.activeDiagnosis.simulated)) interlock();
+      if (!s.activeDiagnosis?.simulated) return false;
       await clearInflightStopTargets(c, instrumentId);
       s.virtualEstop = false; s.estopReason = null; s.estopAt = null; s.activeDiagnosis = null;
       const defaults = defaultFacilities();
-      for (const key of facilityKeys) s.facilities[key] = defaults[key];
+      const breaker = s.facilities.power_breaker;
+      if (breaker.locked) setFacility(s, 'power_breaker', false, '演练已结束·待合闸');
+      for (const key of ['lighting', 'ac', 'exhaust_fan', 'dehumidifier'] as const) {
+        s.facilities[key] = defaults[key];
+      }
       actions = stopActions();
     } else {
       if (!(scenario in rules)) throw new AppError(400, 'VALIDATION_ERROR', 'Unknown scenario');
-      if (s.virtualEstop && !s.activeDiagnosis?.simulated) interlock();
       if (s.virtualEstop && scenario !== 'fire_estop') interlock();
       actions = applyRule(s, rules[scenario], true);
+      if (scenario === 'fire_estop') actions = await queueFireCommands(c, instrumentId, actions, traceId, publish, userId);
     }
   });
-  await dispatch(instrumentId, actions, traceId, userId);
+  await Promise.all(publish.map(send => send()));
+  if (actions.length) await dispatch(instrumentId, actions, traceId, userId,
+    scenario === 'clear_demo' ? { allowSafetyOverride: true } : undefined);
   await lab.recordEvent('AUTOMATION_SIMULATED', 'Owner automation demonstration', traceId, 'user', String(userId), undefined, { instrumentId, scenario });
   return result;
 }
@@ -377,7 +433,7 @@ export async function controlFacilityByDevice(deviceId: string, facilityKey: Fac
   if (!rows[0]) throw new AppError(403, 'FORBIDDEN', 'Device is not bound to an instrument');
   const instrumentId = Number(rows[0].instrument_id);
   const result = await mutate(instrumentId, async (s, c) => {
-    if (facilityKey === 'power_breaker' && input.on && (s.virtualEstop || await hasSmoke(c, instrumentId, true))) interlock();
+    if (facilityKey === 'power_breaker' && input.on && (s.virtualEstop || await hasLiveSmokeHazard(c, instrumentId, true))) interlock();
     if (facilityKey === 'power_breaker' && s.virtualEstop) {
       setFacility(s, facilityKey, false, s.facilities.power_breaker.mode, 'manual', true);
       return;

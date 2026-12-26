@@ -34,7 +34,9 @@ export struct ThresholdsAlarmsView {
   @State validation: string = '';
   @State split: boolean = false;
   @State selectedAlarm: Alarm | null = null;
-  private lastSig: string = '';
+  private contextSig: string = '';
+  private contextGen: number = 0;
+  private loadGen: number = 0;
 
   aboutToAppear(): void {
     this.load(true);
@@ -45,7 +47,7 @@ export struct ThresholdsAlarmsView {
   }
 
   private nodes(): InstrumentNode[] {
-    return this.detail !== null ? this.detail.nodes : [];
+    return this.detail !== null && this.detail.instrumentId === this.instrumentId ? this.detail.nodes : [];
   }
 
   private isReadOnly(): boolean {
@@ -63,12 +65,27 @@ export struct ThresholdsAlarmsView {
 
   private async load(force: boolean): Promise<void> {
     const list: InstrumentNode[] = this.nodes();
-    const sig: string = `${this.instrumentId}:${this.filter}:${list.map((n: InstrumentNode) => n.deviceId).join(',')}`;
-    if (!force && sig === this.lastSig) return;
-    this.lastSig = sig;
-    if (list.length === 0) {
+    const sig: string = `${this.instrumentId}:${list.map((n: InstrumentNode) => n.nodeKind + ':' + n.deviceId).sort().join(',')}`;
+    if (sig !== this.contextSig) {
+      this.contextSig = sig;
+      this.contextGen++;
+      this.editKey = '';
+      this.low = '';
+      this.high = '';
+      this.band = '';
+      this.active = true;
+      this.validation = '';
+      this.selectedAlarm = null;
+      this.message = '';
+      this.failed = false;
       this.thresholds = [];
       this.alarms = [];
+    } else if (!force) {
+      return;
+    }
+    const gen: number = ++this.loadGen;
+    if (list.length === 0) {
+      this.busy = false;
       return;
     }
     this.busy = true;
@@ -79,7 +96,9 @@ export struct ThresholdsAlarmsView {
       for (let i = 0; i < list.length; i++) {
         const node: InstrumentNode = list[i];
         const aRes = await fetchAlarms(node.deviceId, this.filter === 'all' ? undefined : this.filter);
+        if (gen !== this.loadGen) return;
         const tRes = await fetchThresholds(node.deviceId);
+        if (gen !== this.loadGen) return;
         const aList: Alarm[] = aRes.data ?? [];
         const tList: Threshold[] = tRes.data ?? [];
         for (let j = 0; j < aList.length; j++) mergedAlarms.push(aList[j]);
@@ -97,52 +116,62 @@ export struct ThresholdsAlarmsView {
       }
       this.onUpdate();
     } catch (error) {
+      if (gen !== this.loadGen) return;
       this.message = '同步失败，请检查服务器连接';
       this.failed = true;
     } finally {
-      this.busy = false;
+      if (gen === this.loadGen) this.busy = false;
     }
   }
 
   private async ack(id: number): Promise<void> {
     if (this.isReadOnly()) return;
+    const context: number = this.contextGen;
     this.busy = true;
     try {
       await ackAlarm(id);
+      if (context !== this.contextGen) return;
       await this.load(true);
+      if (context !== this.contextGen) return;
       if (!this.failed) this.message = '告警 #' + id + ' 已确认，首页红标已清除';
     } catch (error) {
+      if (context !== this.contextGen) return;
       this.message = error instanceof HttpClientError ? error.apiError.message : '确认失败，请刷新后重试';
       this.failed = true;
     } finally {
-      this.busy = false;
+      if (context === this.contextGen) this.busy = false;
     }
   }
 
   private confirmResolve(alarm: Alarm): void {
     if (this.isReadOnly() || this.busy) return;
+    const context: number = this.contextGen;
     this.onOpenModal({
       title: `手动解除告警 #${alarm.alarmId}？`,
       message: `${sensorName(alarm.sensorKey)} (${alarm.deviceId})\n解除后告警立即归档为「已恢复」，若节点后续仍持续超限将重新触发。`,
       confirmText: '确认解除',
       cancelText: '取消',
       tone: 'primary'
-    }, () => { this.doResolve(alarm.alarmId); });
+    }, () => { if (context === this.contextGen) this.doResolve(alarm.alarmId); });
   }
 
   private async doResolve(id: number): Promise<void> {
     if (this.isReadOnly()) return;
+    const context: number = this.contextGen;
     this.busy = true;
     try {
       await resolveAlarm(id);
+      if (context !== this.contextGen) return;
       if (this.selectedAlarm?.alarmId === id) this.selectedAlarm = null;
       await this.load(true);
+      if (context !== this.contextGen) return;
       if (!this.failed) this.message = '告警 #' + id + ' 已手动解除';
     } catch (error) {
+      if (context !== this.contextGen) return;
       this.message = error instanceof HttpClientError ? error.apiError.message : '解除失败，请刷新后重试';
       this.failed = true;
     } finally {
-      this.busy = false;
+      if (context === this.contextGen) this.busy = false;
     }
   }
 
@@ -182,16 +211,20 @@ export struct ThresholdsAlarmsView {
       cooldownSeconds: item.rule.cooldownSeconds,
       enabled: this.active
     };
+    const context: number = this.contextGen;
     this.busy = true;
     try {
       const result = await updateThreshold(item.deviceId, item.rule.sensorKey, payload);
+      if (context !== this.contextGen) return;
       this.editKey = '';
       await this.load(true);
+      if (context !== this.contextGen) return;
       if (!this.failed) this.message = `规则已保存 · ${item.deviceId} v${result.data?.version ?? '--'}`;
     } catch (error) {
+      if (context !== this.contextGen) return;
       this.validation = error instanceof HttpClientError ? error.apiError.message : '保存失败，请重试';
     } finally {
-      this.busy = false;
+      if (context === this.contextGen) this.busy = false;
     }
   }
 

@@ -293,6 +293,8 @@ struct Index {
   private confirmAction: () => void = () => {};
   private retryTimer: number = -1;
   private delayMs: number = 1000;
+  private listReqGen: number = 0;
+  private sessionGen: number = 0;
   private disposed: boolean = false;
 
   @State tab: string = 'dashboard';
@@ -335,6 +337,10 @@ struct Index {
 
   aboutToDisappear(): void {
     this.disposed = true;
+    this.listReqGen++;
+    this.sessionGen++;
+    this.inflightDetail.clear();
+    this.pollingNow = false;
     clearTimeout(this.retryTimer);
     clearInterval(this.timer);
   }
@@ -401,6 +407,10 @@ struct Index {
   }
 
   sessionChanged(): void {
+    this.listReqGen++;
+    this.sessionGen++;
+    this.inflightDetail.clear();
+    this.pollingNow = false;
     this.closeModal(false);
     this.tab = 'dashboard';
     this.user = getUserProfile();
@@ -476,17 +486,19 @@ struct Index {
   }
 
   private async fullPoll(): Promise<void> {
+    const gen: number = ++this.listReqGen;
     if (this.networkOffline || this.authState !== 'authenticated') return;
-    await this.loadInstruments();
+    await this.loadInstruments(gen);
+    if (this.disposed || gen !== this.listReqGen) return;
     if (this.selectedInstrumentId > 0) {
       await this.fetchDetail(this.selectedInstrumentId);
     }
   }
 
-  private async loadInstruments(): Promise<void> {
+  private async loadInstruments(gen: number): Promise<void> {
     try {
       const result = await fetchInstruments();
-      if (this.disposed) return;
+      if (this.disposed || gen !== this.listReqGen) return;
       this.rawInstruments = result.data ?? [];
       const ordered: InstrumentSummary[] = sortInstrumentsByOrder(this.rawInstruments, this.instrumentOrder);
       this.instruments = ordered;
@@ -517,15 +529,16 @@ struct Index {
 
   private async fetchDetail(instrumentId: number): Promise<void> {
     if (this.inflightDetail.has(instrumentId) || instrumentId <= 0 || this.networkOffline) return;
+    const session: number = this.sessionGen;
     this.inflightDetail.add(instrumentId);
     if (instrumentId === this.selectedInstrumentId) this.pollingNow = true;
     const old: InstrumentSnapshot = this.snapshotCache.get(instrumentId) ?? emptySnapshot();
 
     try {
       const detailRes = await fetchInstrumentDetail(instrumentId);
-      if (this.disposed) return;
+      if (this.disposed || session !== this.sessionGen || instrumentId !== this.selectedInstrumentId) return;
       const detail: InstrumentDetail | null = detailRes.data;
-      if (detail === null) return;
+      if (detail === null || detail.instrumentId !== instrumentId) return;
 
       const envNode: InstrumentNode | undefined = detail.nodes.find((n: InstrumentNode) => n.nodeKind === 'hi3861');
       const phoneNode: InstrumentNode | undefined = detail.nodes.find((n: InstrumentNode) => n.nodeKind === 'phone');
@@ -546,6 +559,7 @@ struct Index {
         }
       }
 
+      if (this.disposed || session !== this.sessionGen || instrumentId !== this.selectedInstrumentId) return;
       const updatedTime: string = formatBeijingTime(new Date().toISOString()).slice(-8);
       const snap: InstrumentSnapshot = {
         detail,
@@ -556,13 +570,11 @@ struct Index {
         chartError: nextChartError
       };
       this.snapshotCache.set(instrumentId, snap);
-      if (!this.disposed && instrumentId === this.selectedInstrumentId) {
-        this.currentSnapshot = snap;
-        this.openAlarmCount = detail.openAlarms.filter((a: Alarm) => a.state === 'open').length;
-        this.pollingNow = false;
-        this.pushWidgetSnapshot(detail, updatedTime);
-      }
+      this.currentSnapshot = snap;
+      this.openAlarmCount = detail.openAlarms.filter((a: Alarm) => a.state === 'open').length;
+      this.pushWidgetSnapshot(detail, updatedTime);
     } catch (error) {
+      if (this.disposed || session !== this.sessionGen || instrumentId !== this.selectedInstrumentId) return;
       const errSnap: InstrumentSnapshot = {
         detail: old.detail,
         points: old.points,
@@ -572,12 +584,12 @@ struct Index {
         chartError: old.chartError
       };
       this.snapshotCache.set(instrumentId, errSnap);
-      if (!this.disposed && instrumentId === this.selectedInstrumentId) {
-        this.currentSnapshot = errSnap;
-        this.pollingNow = false;
-      }
+      this.currentSnapshot = errSnap;
     } finally {
-      this.inflightDetail.delete(instrumentId);
+      if (session === this.sessionGen) {
+        this.inflightDetail.delete(instrumentId);
+        if (instrumentId === this.selectedInstrumentId) this.pollingNow = false;
+      }
     }
   }
 
@@ -594,11 +606,10 @@ struct Index {
   }
 
   private handleInstrumentCreated(inst: InstrumentSummary): void {
-    this.explicitSelect = true;
-    this.selectedInstrumentId = inst.instrumentId;
     this.rawInstruments = this.rawInstruments.concat([inst]);
     this.instruments = sortInstrumentsByOrder(this.rawInstruments, this.instrumentOrder);
     this.instrumentsLoaded = true;
+    this.selectInstrument(inst.instrumentId);
     this.fullPoll();
   }
 

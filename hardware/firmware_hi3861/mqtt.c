@@ -151,6 +151,7 @@ static int publish_command_result(int fd, const cJSON *command, int duplicate)
         osMutexAcquire(g_sl.mutex, osWaitForever);
         succeeded = sl_board_command(key->valuestring, desired, &actual, &code) == 0;
         osMutexRelease(g_sl.mutex);
+        if (succeeded) cmd_dedup_remember(&command_dedup, cmd_id->valuestring);
     }
     cJSON_AddStringToObject(result, "cmdId", cmd_id->valuestring);
     cJSON_AddStringToObject(result, "status", succeeded ? "succeeded" : "failed");
@@ -187,7 +188,6 @@ static int handle_publish(int fd, unsigned char *packet, size_t length)
         cmd = cJSON_GetObjectItemCaseSensitive(json, "cmdId");
         if (cJSON_IsString(cmd)) {
             int duplicate = cmd_dedup_seen(&command_dedup, cmd->valuestring);
-            if (!duplicate) cmd_dedup_remember(&command_dedup, cmd->valuestring);
             publish_command_result(fd, json, duplicate);
         }
     } else if ((topic.lenstring.len >= (int)(sizeof("/thresholds") - 1) &&
